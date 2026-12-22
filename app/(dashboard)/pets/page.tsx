@@ -47,7 +47,7 @@ import { PetAura } from "@/components/PetAura";
 import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
 import { HatchFilm } from "@/components/PetHatchFilm";
-import { hasPetFeedFilm, PetFeedFilm, petFeedSound } from "@/components/PetFeedFilm";
+import { hasPetCareFilm, PetFeedFilm, petCareSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 
 function ShamrockIcon({ className }: { className?: string }) {
@@ -129,6 +129,7 @@ function RaiseArt({
   rebirths,
   luck,
   feeding = false,
+  careFilm = "feed",
   onFeedDone,
 }: {
   pet: PetKind;
@@ -138,6 +139,7 @@ function RaiseArt({
   rebirths: number;
   luck: number;
   feeding?: boolean;
+  careFilm?: PetCareFilmKind;
   onFeedDone?: () => void;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
@@ -146,7 +148,9 @@ function RaiseArt({
       <PetCardTitle name={pet.name} variation={variation.name} large />
       <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
         <PetAura variation={variation.name} age={age} hidePet={feeding} />
-        {feeding && onFeedDone && <PetFeedFilm age={age} variation={variation.name} onDone={onFeedDone} />}
+        {feeding && onFeedDone && (
+          <PetFeedFilm key={`${careFilm}-${age}`} age={age} variation={variation.name} kind={careFilm} onDone={onFeedDone} />
+        )}
         <AgingName age={age} />
         {!special && (
           <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-money">
@@ -227,6 +231,7 @@ export default function PetsPage() {
   const [me, setMe] = useState("");
   const [busy, setBusy] = useState(false);
   const [feeding, setFeeding] = useState(false);
+  const [careFilm, setCareFilm] = useState<{ kind: PetCareFilmKind; age: number } | null>(null);
   const [hatching, setHatching] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
   const [rebirthWarn, setRebirthWarn] = useState(false);
@@ -314,13 +319,15 @@ export default function PetsPage() {
       economy.raise[action],
       economy.raise.age * 20 + economy.raise.water + economy.raise.feed + economy.raise.play + economy.raise.train
     );
-    const feedFilm = action === "feed" && hasPetFeedFilm(economy.raise.age);
+    const filmKind: PetCareFilmKind | null =
+      (action === "feed" || action === "water") && hasPetCareFilm(action, economy.raise.age) ? action : null;
     aimDebit(button);
     setBusy(true);
-    if (feedFilm) {
+    if (filmKind) {
       setFeeding(true);
+      setCareFilm({ kind: filmKind, age: economy.raise.age });
       armSounds();
-      void playEffect(petFeedSound(economy.raise.age), { volume: 0.95 });
+      void playEffect(petCareSound(filmKind, economy.raise.age), { volume: 0.95 });
     }
     const { data, error } = await supabase.rpc("deez_care_pet", {
       p_action: action,
@@ -329,6 +336,7 @@ export default function PetsPage() {
     setBusy(false);
     if (error) {
       setFeeding(false);
+      setCareFilm(null);
       openSiteNotice(error.message.toLowerCase().includes("not enough credit") ? "Not enough credit" : "Pets", error.message);
       return;
     }
@@ -548,12 +556,16 @@ export default function PetsPage() {
                     <RaiseArt
                       pet={raised.pet}
                       variation={raised.variation}
-                      age={raise.age}
+                      age={careFilm?.age ?? raise.age}
                       points={raise.points}
                       rebirths={raise.rebirth_count}
                       luck={raise.luck_bonus}
                       feeding={feeding}
-                      onFeedDone={() => setFeeding(false)}
+                      careFilm={careFilm?.kind ?? "feed"}
+                      onFeedDone={() => {
+                        setFeeding(false);
+                        setCareFilm(null);
+                      }}
                     />
                   </button>
                   {!raise.ready && (
