@@ -2,28 +2,43 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
 import { createBrowserClient } from "@supabase/ssr";
+import { openSiteNotice } from "@/components/SiteNotice";
+import { PET_ECONOMY_EVENT, type PetEconomyState } from "@/lib/pets";
+import { profileNeedsDetails } from "@/lib/profileSetup";
 
 const MAX_ALLOWED_SECONDS = 200000 * 86400; // 200,000 days ceiling to prevent bigint overflow
 const MAX_ALLOWED_MS = MAX_ALLOWED_SECONDS * 1000;
 
+// Seconds since membership started, plus any time an admin added on top. Keeps ticking while signed out.
+export function membershipSeconds(startedAt: string | number | null | undefined, bonusSeconds = 0, now = Date.now()) {
+  const start = typeof startedAt === "number" ? startedAt : startedAt ? new Date(startedAt).getTime() : NaN;
+  const bonus = Number.isFinite(Number(bonusSeconds)) ? Math.floor(Number(bonusSeconds)) : 0;
+  if (!Number.isFinite(start)) return Math.min(MAX_ALLOWED_SECONDS, Math.max(0, bonus));
+  return Math.min(MAX_ALLOWED_SECONDS, Math.max(0, Math.floor((now - start) / 1000) + bonus));
+}
+
 const SessionContext = createContext<{ 
   accumulatedMs: number; 
   pendingBalanceCents: number; 
+  pendingWholeCents: number;
+  pendingTenthCents: number;
   multiplier: number;
   totalDays: number;
   claimPendingBalance: () => Promise<boolean>;
-  resetSession: () => Promise<void>;
   addSessionDays: (days: number) => Promise<boolean>;
   addSessionTime: (days: number, hours: number, minutes: number, seconds: number) => Promise<boolean>;
+  clockReady: boolean;
 }>({ 
   accumulatedMs: 0, 
   pendingBalanceCents: 0, 
+  pendingWholeCents: 0,
+  pendingTenthCents: 0,
   multiplier: 1.00,
   totalDays: 0,
   claimPendingBalance: async () => false,
-  resetSession: async () => {},
   addSessionDays: async () => false,
-  addSessionTime: async () => false
+  addSessionTime: async () => false,
+  clockReady: false
 });
 
 export function useSessionTimer() {
@@ -38,49 +53,93 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
 
   const [accumulatedMs, setAccumulatedMs] = useState<number>(0);
   const [pendingClaimedCents, setPendingClaimedCents] = useState<number>(0);
+  const [petCarePoints, setPetCarePoints] = useState<number>(0);
+  const [petPendingCents, setPetPendingCents] = useState<number>(0);
+  const [petCheckpointSeconds, setPetCheckpointSeconds] = useState<number>(0);
+  const [liveUsername, setLiveUsername] = useState("");
+  const [clockReady, setClockReady] = useState(false);
 
   const totalSeconds = Math.floor(accumulatedMs / 1000);
   const totalDays = Math.floor(totalSeconds / 86400);
-  const multiplier = Number((1 + (totalDays * 0.01)).toFixed(2));
-  
-  // Rate: $0.06 per 30 seconds (0.2 cents per second)
-  const totalEarnedCentsPrecise = (totalSeconds * 0.2) * multiplier;
-  const unclaimedCentsPrecise = Math.max(0, totalEarnedCentsPrecise - (pendingClaimedCents || 0));
-  const pendingBalanceCents = Number((unclaimedCentsPrecise / 100).toFixed(5));
+  const membershipMultiplier = 1 + totalDays * 0.1;
+  const multiplier = membershipMultiplier + petCarePoints;
+
+  // Membership days still reprice the whole clock. Pet care points earn only from the click onward.
+  const membershipEarnedCents = (totalSeconds * 0.2) * membershipMultiplier;
+  const petEarnedCents = petPendingCents + Math.max(0, totalSeconds - petCheckpointSeconds) * 0.2 * petCarePoints;
+  const totalEarnedCentsPrecise = membershipEarnedCents + petEarnedCents;
+  // Whole cents and the sub-cent part are kept apart so tiny time earnings still show on huge (overflow) balances.
+  const earnedWholeCents = Math.floor(totalEarnedCentsPrecise);
+  const rawPendingWholeCents = earnedWholeCents - Math.round(pendingClaimedCents || 0);
+  const pendingWholeCents = Math.max(0, rawPendingWholeCents);
+  const pendingTenthCents = rawPendingWholeCents < 0 ? 0 : Math.min(9, Math.floor((totalEarnedCentsPrecise - earnedWholeCents) * 10));
+  const pendingBalanceCents = Number(((pendingWholeCents + pendingTenthCents / 10) / 100).toFixed(5));
 
   const usernameRef = useRef<string>("");
   const sessionTokenRef = useRef<string>("");
   const isApprovedRef = useRef<boolean>(false);
   const isSessionActiveRef = useRef<boolean>(false);
+  // Stops heartbeats from writing old local time back after an admin reset.
+  const resetPausedRef = useRef<boolean>(false);
 
   // Wall-clock tracking refs to prevent background tab throttling drift/resets
   const baseMsRef = useRef<number>(0);
   const localAnchorTimeRef = useRef<number>(Date.now());
+  const membershipStartMsRef = useRef<number | null>(null);
+  const bonusSecondsRef = useRef(0);
+
+  const shownMs = () => {
+    const start = membershipStartMsRef.current;
+    if (start == null) return Math.min(MAX_ALLOWED_MS, baseMsRef.current + (Date.now() - localAnchorTimeRef.current));
+    return Math.min(MAX_ALLOWED_MS, membershipSeconds(start, bonusSecondsRef.current) * 1000);
+  };
+
+  const applyServerSeconds = useCallback((numericSeconds: number) => {
+    const clampedSeconds = Math.min(Math.max(0, numericSeconds), MAX_ALLOWED_SECONDS);
+    const start = membershipStartMsRef.current;
+    if (start != null) {
+      const wall = Math.floor((Date.now() - start) / 1000);
+      if (clampedSeconds > wall + bonusSecondsRef.current) bonusSecondsRef.current = clampedSeconds - wall;
+      baseMsRef.current = membershipSeconds(start, bonusSecondsRef.current) * 1000;
+    } else {
+      baseMsRef.current = clampedSeconds * 1000;
+    }
+    localAnchorTimeRef.current = Date.now();
+    setAccumulatedMs(Math.min(baseMsRef.current, MAX_ALLOWED_MS));
+  }, []);
 
   const clearSessionState = useCallback(() => {
     usernameRef.current = "";
     sessionTokenRef.current = "";
     isApprovedRef.current = false;
     isSessionActiveRef.current = false;
+    resetPausedRef.current = false;
     baseMsRef.current = 0;
+    membershipStartMsRef.current = null;
+    bonusSecondsRef.current = 0;
     setAccumulatedMs(0);
     setPendingClaimedCents(0);
+    setPetCarePoints(0);
+    setPetPendingCents(0);
+    setPetCheckpointSeconds(0);
+    setLiveUsername("");
+    setClockReady(false);
   }, []);
 
-  const resetSession = useCallback(async () => {
-    if (!usernameRef.current) return;
-    try {
-      await supabase.rpc("reset_user_session_time", {
-        target_username: usernameRef.current,
-      });
+  useEffect(() => {
+    const onAdminReset = () => {
+      resetPausedRef.current = true;
+      isSessionActiveRef.current = false;
       baseMsRef.current = 0;
+      membershipStartMsRef.current = Date.now();
+      bonusSecondsRef.current = 0;
       localAnchorTimeRef.current = Date.now();
       setAccumulatedMs(0);
       setPendingClaimedCents(0);
-    } catch (err) {
-      console.error("Failed to reset session on server:", err);
-    }
-  }, [supabase]);
+    };
+    window.addEventListener("deez-admin-reset", onAdminReset);
+    return () => window.removeEventListener("deez-admin-reset", onAdminReset);
+  }, []);
 
   const addSessionDays = useCallback(async (days: number): Promise<boolean> => {
     if (!usernameRef.current || days <= 0) return false;
@@ -95,10 +154,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
 
       const numericSeconds = Number(newSeconds);
       if (!error && !isNaN(numericSeconds)) {
-        const clampedSeconds = Math.min(numericSeconds, MAX_ALLOWED_SECONDS);
-        baseMsRef.current = clampedSeconds * 1000;
-        localAnchorTimeRef.current = Date.now();
-        setAccumulatedMs(baseMsRef.current);
+        applyServerSeconds(numericSeconds);
         return true;
       }
       return false;
@@ -106,7 +162,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       console.error("Failed to add session days:", err);
       return false;
     }
-  }, [supabase]);
+  }, [supabase, applyServerSeconds]);
 
   const addSessionTime = useCallback(async (days: number, hours: number, minutes: number, seconds: number): Promise<boolean> => {
     if (!usernameRef.current) return false;
@@ -121,10 +177,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
 
       const numericSeconds = Number(newSeconds);
       if (!error && !isNaN(numericSeconds)) {
-        const clampedSeconds = Math.min(numericSeconds, MAX_ALLOWED_SECONDS);
-        baseMsRef.current = clampedSeconds * 1000;
-        localAnchorTimeRef.current = Date.now();
-        setAccumulatedMs(baseMsRef.current);
+        applyServerSeconds(numericSeconds);
         return true;
       }
       return false;
@@ -132,7 +185,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       console.error("Failed to add session time:", err);
       return false;
     }
-  }, [supabase]);
+  }, [supabase, applyServerSeconds]);
 
   const claimPendingBalance = useCallback(async (): Promise<boolean> => {
     if (!usernameRef.current) return false;
@@ -168,6 +221,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
           .eq("username", usernameRef.current)
           .single();
         
+        window.dispatchEvent(new CustomEvent("deez-balance", { detail: numericBalance }));
         if (profile) {
           setPendingClaimedCents(profile.pending_claimed_cents ?? 0);
           if (profile.accumulated_session_seconds !== null && profile.accumulated_session_seconds !== undefined) {
@@ -185,7 +239,14 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       }
 
       if (error) {
-        alert(error.message);
+        if (/maximum/i.test(error.message)) {
+          openSiteNotice(
+            "Wallet full",
+            "Your wallet has reached its $90,071,992,547,409.91 limit, so nothing more can be claimed right now. Your pending balance is safe and keeps growing — claim it once you've spent or sent some money."
+          );
+        } else {
+          openSiteNotice("Claim", error.message);
+        }
       }
       return false;
     } catch (err) {
@@ -196,6 +257,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
 
   // Non-expiring heartbeat: syncs time with server and prevents backwards regression
   const sendHeartbeat = useCallback(async () => {
+    if (resetPausedRef.current) return;
     if (!usernameRef.current || !sessionTokenRef.current || !isApprovedRef.current) return;
     try {
       const { data: serverSeconds, error } = await supabase.rpc("record_session_heartbeat", {
@@ -204,43 +266,87 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       });
 
       const numericSeconds = Number(serverSeconds);
-      if (!error && !isNaN(numericSeconds) && numericSeconds >= 0 && isSessionActiveRef.current) {
-        const clampedSeconds = Math.min(numericSeconds, MAX_ALLOWED_SECONDS);
-        const serverMs = clampedSeconds * 1000;
-        const currentLocalMs = baseMsRef.current + (Date.now() - localAnchorTimeRef.current);
-
-        // Protect against regression if server heartbeat returns capped/lagged time
-        baseMsRef.current = Math.max(serverMs, currentLocalMs);
-        localAnchorTimeRef.current = Date.now();
-        setAccumulatedMs(baseMsRef.current);
+      if (!error && !isNaN(numericSeconds) && numericSeconds >= 0 && isSessionActiveRef.current && !resetPausedRef.current) {
+        const { data: petRow } = await supabase
+          .from("profiles")
+          .select("pet_care_points, pet_pending_cents, pet_checkpoint_seconds")
+          .eq("username", usernameRef.current)
+          .maybeSingle();
+        if (petRow) {
+          setPetCarePoints(Number(petRow.pet_care_points) || 0);
+          setPetPendingCents(Number(petRow.pet_pending_cents) || 0);
+          setPetCheckpointSeconds(Number(petRow.pet_checkpoint_seconds) || 0);
+        }
+        if (membershipStartMsRef.current != null) {
+          applyServerSeconds(numericSeconds);
+        } else {
+          const clampedSeconds = Math.min(numericSeconds, MAX_ALLOWED_SECONDS);
+          const serverMs = clampedSeconds * 1000;
+          const currentLocalMs = baseMsRef.current + (Date.now() - localAnchorTimeRef.current);
+          baseMsRef.current = Math.max(serverMs, currentLocalMs);
+          localAnchorTimeRef.current = Date.now();
+          setAccumulatedMs(baseMsRef.current);
+        }
       }
     } catch (err) {
       console.error("Session heartbeat sync failed:", err);
     }
-  }, [supabase]);
+  }, [supabase, applyServerSeconds]);
+
+  useEffect(() => {
+    const onPetEconomy = (event: Event) => {
+      const detail = (event as CustomEvent<PetEconomyState>).detail;
+      if (!detail) return;
+      setPetCarePoints(Number(detail.care_points) || 0);
+      setPetPendingCents(Number(detail.pending_cents) || 0);
+      setPetCheckpointSeconds(Number(detail.checkpoint_seconds) || 0);
+    };
+    window.addEventListener(PET_ECONOMY_EVENT, onPetEconomy);
+    return () => window.removeEventListener(PET_ECONOMY_EVENT, onPetEconomy);
+  }, []);
 
   // Realtime listener for instant admin resets on active user accounts
   useEffect(() => {
-    if (!usernameRef.current) return;
+    if (!liveUsername) return;
 
     const channel = supabase
-      .channel(`profile-reset-listener-${usernameRef.current}`)
+      .channel(`profile-reset-listener-${liveUsername}`)
       .on(
         "postgres_changes",
         {
           event: "UPDATE",
           schema: "public",
           table: "profiles",
-          filter: `username=eq.${usernameRef.current}`,
+          filter: `username=eq.${liveUsername}`,
         },
         (payload) => {
           const updated = payload.new as any;
-          if (updated && updated.accumulated_session_seconds === 0 && updated.balance_cents === 0) {
+          // Only reload when time this page had counted gets wiped; a fresh session after a reset also writes zeros.
+          const localMs = baseMsRef.current + (Date.now() - localAnchorTimeRef.current);
+          if (updated && updated.accumulated_session_seconds === 0 && updated.balance_cents === 0 && !updated.active_session_id) {
+            const wasCounting = localMs > 15000;
             baseMsRef.current = 0;
             localAnchorTimeRef.current = Date.now();
             setAccumulatedMs(0);
             setPendingClaimedCents(0);
-            window.location.reload();
+            setPetCarePoints(0);
+            setPetPendingCents(0);
+            setPetCheckpointSeconds(0);
+            if (wasCounting) window.location.reload();
+            return;
+          }
+          // Overflow from a full wallet lowers pending_claimed_cents, which raises the pending balance.
+          if (updated && updated.pending_claimed_cents !== null && updated.pending_claimed_cents !== undefined) {
+            setPendingClaimedCents(Number(updated.pending_claimed_cents));
+          }
+          if (updated && updated.pet_care_points !== null && updated.pet_care_points !== undefined) {
+            setPetCarePoints(Number(updated.pet_care_points) || 0);
+          }
+          if (updated && updated.pet_pending_cents !== null && updated.pet_pending_cents !== undefined) {
+            setPetPendingCents(Number(updated.pet_pending_cents) || 0);
+          }
+          if (updated && updated.pet_checkpoint_seconds !== null && updated.pet_checkpoint_seconds !== undefined) {
+            setPetCheckpointSeconds(Number(updated.pet_checkpoint_seconds) || 0);
           }
         }
       )
@@ -249,7 +355,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [supabase]);
+  }, [supabase, liveUsername]);
 
   useEffect(() => {
     let isMounted = true;
@@ -265,19 +371,28 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       let targetUser = "";
       let approved = false;
 
-      if (email.toLowerCase() === "lambertdavid1992@gmail.com") {
+      if (email.toLowerCase() === "admin@admin.com") {
         targetUser = "KingDavid";
         approved = true;
       } else {
         const { data: profile } = await supabase
           .from("profiles")
-          .select("username, is_approved")
+          .select("username, is_approved, first_name, last_name, dob, religion, city, country, employment_status, photo_url")
           .eq("user_id", session.user.id)
           .single();
 
         if (profile) {
           targetUser = profile.username;
-          approved = Boolean(profile.is_approved);
+          approved = true;
+          if (!profile.is_approved) {
+            await supabase.from("profiles").update({ is_approved: true }).eq("user_id", session.user.id);
+          }
+          if (profileNeedsDetails(profile)) {
+            if (isMounted) {
+              clearSessionState();
+            }
+            return;
+          }
         }
       }
 
@@ -288,23 +403,25 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
         return;
       }
 
-      let currentActiveToken = sessionStorage.getItem("socialtime_active_token");
+      let currentActiveToken = sessionStorage.getItem("deezchats_active_token");
       if (!currentActiveToken) {
         currentActiveToken = `token_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        sessionStorage.setItem("socialtime_active_token", currentActiveToken);
+        sessionStorage.setItem("deezchats_active_token", currentActiveToken);
       }
 
       sessionTokenRef.current = currentActiveToken;
       usernameRef.current = targetUser;
+      setLiveUsername(targetUser);
       isApprovedRef.current = true;
       isSessionActiveRef.current = true;
+      setClockReady(true);
 
       const [startRes, profileRes] = await Promise.all([
         supabase.rpc("start_session", {
           target_username: targetUser,
           session_token: currentActiveToken,
         }),
-        supabase.from("profiles").select("accumulated_session_seconds, pending_claimed_cents").eq("username", targetUser).single()
+        supabase.from("profiles").select("accumulated_session_seconds, pending_claimed_cents, membership_started_at, membership_bonus_seconds, pet_care_points, pet_pending_cents, pet_checkpoint_seconds").eq("username", targetUser).single()
       ]);
 
       if (!isMounted) return;
@@ -312,25 +429,45 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       const dbSeconds = Number(profileRes.data?.accumulated_session_seconds ?? 0);
       const rpcSeconds = Number(startRes.data ?? 0);
       const resolvedSeconds = Math.min(Math.max(isNaN(dbSeconds) ? 0 : dbSeconds, isNaN(rpcSeconds) ? 0 : rpcSeconds), MAX_ALLOWED_SECONDS);
-      const resolvedMs = resolvedSeconds * 1000;
+      const startedAt = profileRes.data?.membership_started_at as string | null | undefined;
+      const startedMs = startedAt ? new Date(startedAt).getTime() : NaN;
+      const bonus = Number(profileRes.data?.membership_bonus_seconds ?? 0);
 
-      const currentLocalMs = baseMsRef.current + (Date.now() - localAnchorTimeRef.current);
-      baseMsRef.current = Math.max(resolvedMs, currentLocalMs);
+      // After admin reset, trust the server clock only — never keep stale local time.
+      const trustServer = sessionStorage.getItem("deez-trust-server-time") === "1";
+      if (trustServer) sessionStorage.removeItem("deez-trust-server-time");
+      if (Number.isFinite(startedMs)) {
+        membershipStartMsRef.current = startedMs;
+        bonusSecondsRef.current = Number.isFinite(bonus) ? bonus : 0;
+        const wall = Math.floor((Date.now() - startedMs) / 1000);
+        if (resolvedSeconds > wall + bonusSecondsRef.current) bonusSecondsRef.current = resolvedSeconds - wall;
+        baseMsRef.current = membershipSeconds(startedMs, bonusSecondsRef.current) * 1000;
+      } else {
+        membershipStartMsRef.current = null;
+        const currentLocalMs = baseMsRef.current + (Date.now() - localAnchorTimeRef.current);
+        baseMsRef.current = trustServer ? resolvedSeconds * 1000 : Math.max(resolvedSeconds * 1000, currentLocalMs);
+      }
       localAnchorTimeRef.current = Date.now();
-      setAccumulatedMs(baseMsRef.current);
+      resetPausedRef.current = false;
+      setAccumulatedMs(Math.min(baseMsRef.current, MAX_ALLOWED_MS));
 
       if (profileRes.data && profileRes.data.pending_claimed_cents !== null) {
         setPendingClaimedCents(Number(profileRes.data.pending_claimed_cents));
       }
+      setPetCarePoints(Number(profileRes.data?.pet_care_points) || 0);
+      setPetPendingCents(Number(profileRes.data?.pet_pending_cents) || 0);
+      setPetCheckpointSeconds(Number(profileRes.data?.pet_checkpoint_seconds) || 0);
     }
 
     initializeSession();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") {
         clearSessionState();
       } else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
-        initializeSession();
+        window.setTimeout(() => {
+          if (isMounted) void initializeSession();
+        }, 0);
       }
     });
 
@@ -343,9 +480,12 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
   // Throttle-proof wall-clock ticker: calculates true absolute elapsed time against Date.now() anchor and enforces ceiling
   useEffect(() => {
     const uiTickInterval = setInterval(() => {
+      if (resetPausedRef.current) return;
       if (isApprovedRef.current && usernameRef.current) {
-        const elapsedSinceAnchor = Date.now() - localAnchorTimeRef.current;
-        const totalCalcMs = baseMsRef.current + elapsedSinceAnchor;
+        const start = membershipStartMsRef.current;
+        const totalCalcMs = start == null
+          ? baseMsRef.current + (Date.now() - localAnchorTimeRef.current)
+          : membershipSeconds(start, bonusSecondsRef.current) * 1000;
         setAccumulatedMs(Math.min(totalCalcMs, MAX_ALLOWED_MS));
       }
     }, 100);
@@ -376,7 +516,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
   }, [sendHeartbeat]);
 
   return (
-    <SessionContext.Provider value={{ accumulatedMs, pendingBalanceCents, multiplier, totalDays, claimPendingBalance, resetSession, addSessionDays, addSessionTime }}>
+    <SessionContext.Provider value={{ accumulatedMs, pendingBalanceCents, pendingWholeCents, pendingTenthCents, multiplier, totalDays, claimPendingBalance, addSessionDays, addSessionTime, clockReady }}>
       {children}
     </SessionContext.Provider>
   );

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="coat" x1="20" y1="40" x2="110" y2="90" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b45309"/>
+      <stop offset=".55" stop-color="#92400e"/>
+      <stop offset="1" stop-color="#78350f"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="64" cy="108" rx="40" ry="6" fill="#000" fill-opacity=".2"/>
+  <!-- long body -->
+  <rect x="28" y="58" width="72" height="28" rx="14" fill="url(#coat)"/>
+  <!-- head -->
+  <ellipse cx="28" cy="64" rx="16" ry="14" fill="url(#coat)"/>
+  <!-- snout -->
+  <ellipse cx="14" cy="68" rx="10" ry="7" fill="#a16207"/>
+  <ellipse cx="8" cy="69" rx="3.2" ry="2.4" fill="#1c1917"/>
+  <!-- eye -->
+  <circle cx="24" cy="60" r="2.4" fill="#1c1917"/>
+  <circle cx="24.7" cy="59.3" r="0.8" fill="#fff"/>
+  <!-- ears (floppy) -->
+  <path d="M22 52c-2-10 4-16 10-12 2 8-2 14-8 14-1 0-2-1-2-2Z" fill="#78350f"/>
+  <path d="M30 50c2-9 10-12 14-6-1 8-6 12-12 10-1 0-2-2-2-4Z" fill="#92400e"/>
+  <!-- legs -->
+  <rect x="36" y="82" width="7" height="18" rx="3.5" fill="#78350f"/>
+  <rect x="50" y="82" width="7" height="18" rx="3.5" fill="#78350f"/>
+  <rect x="72" y="82" width="7" height="18" rx="3.5" fill="#78350f"/>
+  <rect x="86" y="82" width="7" height="18" rx="3.5" fill="#78350f"/>
+  <!-- tail -->
+  <path d="M100 66c10-2 16 6 12 14" stroke="#92400e" stroke-width="6" stroke-linecap="round" fill="none"/>
+  <!-- belly highlight -->
+  <ellipse cx="64" cy="78" rx="28" ry="6" fill="#fde68a" fill-opacity=".25"/>
+</svg>

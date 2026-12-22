@@ -1,0 +1,1065 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CARE_CLICKS_NEEDED,
+  PETS,
+  PET_OP_NO,
+  PET_OP_VARIATION,
+  PET_SECRET_VARIATION,
+  formatCarePoints,
+  isSpecialPet,
+  nextPetName,
+  normalizePetEconomy,
+  ownsOpRecipe,
+  ownsSecretRecipe,
+  petAgeName,
+  petCarePriceCents,
+  petCollectionBonusCents,
+  petLook,
+  petMergeCostCents,
+  petNumber,
+  petRebirthOdds,
+  petRehatchPriceCents,
+  petVariationTotal,
+  secretVariationFor,
+  variationNumber,
+  publishPetEconomy,
+  type CareActionId,
+  type PetEconomyState,
+  type PetKind,
+  type PetRaiseState,
+  type PetVariation,
+} from "@/lib/pets";
+import { createClient } from "@/lib/supabase/client";
+import { readSession } from "@/lib/authSession";
+import { formatMoney } from "@/lib/money";
+import { aimDebit, showDebit } from "@/lib/replyCharge";
+import { armSounds, playEffect } from "@/lib/sfx";
+import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
+import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
+import { ActionMenu } from "@/components/ActionMenu";
+import { MiniMessenger } from "@/components/ReplyChat";
+import { PetTradeCard } from "@/components/PetTradeCard";
+import { PetTradeDialog } from "@/components/PetTradeDialog";
+import { PetCardTitle, PetCollectionArt, petCopyLabel } from "@/components/PetCollectionArt";
+import { PetAura } from "@/components/PetAura";
+import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
+import { PetSellDialog } from "@/components/PetSellDialog";
+import { HatchFilm } from "@/components/PetHatchFilm";
+import { hasPetFeedFilm, PetFeedFilm, petFeedSound } from "@/components/PetFeedFilm";
+import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
+
+function ShamrockIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M12 10.4c-.7-2.6-3.3-3.8-5.1-2.4C5.2 9.4 5.4 12 7.4 13.1c-2.2.4-3.3 2.8-2.1 4.5 1.3 1.8 3.9 1.5 5-0.3.4 2.1 2.7 3.4 4.5 2.3 1.8-1.1 1.8-3.7.1-4.8 2.2-.5 3.4-3 2.2-4.8-1.3-1.8-3.9-1.6-5.1.4Z" />
+      <path d="M11.4 17.2c.2 1.8.1 3.3-.6 4.6h2.4c-.6-1.3-.7-2.8-.5-4.6Z" />
+    </svg>
+  );
+}
+
+function CareFraction({ count }: { count: number }) {
+  return <span className="block text-[8px] font-black leading-none">{count}/{CARE_CLICKS_NEEDED}</span>;
+}
+
+function CrackedEggIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <path d="M32 6c-11.2 0-19 11.4-19 23.2 0 3.4.8 6.5 2.2 9.1L21 33.2l5.2 6.4 6.3-7.4 6.2 7.2 5.4-6.3 6.7 5.2c1.4-2.6 2.2-5.7 2.2-9.1C51 17.4 43.2 6 32 6Z" />
+      <path d="M15.4 40.2c2.4 9.4 8.8 16.8 16.6 16.8s14.2-7.4 16.6-16.8L42.2 35l-5.4 6.3-6.2-7.2-6.3 7.4L21 33.2l-5.6 7Z" />
+    </svg>
+  );
+}
+
+function PawIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <ellipse cx="6.2" cy="8.4" rx="2" ry="2.5" />
+      <ellipse cx="10.3" cy="6.2" rx="2" ry="2.5" />
+      <ellipse cx="14.6" cy="6.2" rx="2" ry="2.5" />
+      <ellipse cx="18.2" cy="8.6" rx="2" ry="2.5" />
+      <path d="M12.2 11.1c-3.4 0-6.2 2.3-6.2 5.2 0 2.2 1.8 3.8 4.2 3.8.8 0 1.4-.3 2-.3s1.2.3 2 .3c2.4 0 4.2-1.6 4.2-3.8 0-2.9-2.8-5.2-6.2-5.2Z" />
+    </svg>
+  );
+}
+
+const PETS_TABS = [
+  { id: "raising", label: "Raising pet" },
+  { id: "collections", label: "Collections" },
+  { id: "trades", label: "Trades" },
+] as const;
+
+type PetsTab = (typeof PETS_TABS)[number]["id"];
+
+const CARE_ACTIONS: PetCareAction[] = ["water", "feed", "play", "train"];
+
+function stamp() {
+  const now = new Date();
+  const datePart = now.toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
+  const timePart = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
+  return `${datePart}, ${timePart}`;
+}
+
+function AgingName({ age }: { age: number }) {
+  const name = petAgeName(age);
+  const [shown, setShown] = useState(name);
+  const [motion, setMotion] = useState(false);
+  if (shown !== name) {
+    setShown(name);
+    setMotion(true);
+  }
+  useEffect(() => {
+    if (!motion) return;
+    const id = window.setTimeout(() => setMotion(false), 1400);
+    return () => window.clearTimeout(id);
+  }, [motion, name]);
+  return (
+    <span className={`absolute left-2 top-2 z-10 origin-top-left text-[11px] font-black leading-none text-white${motion ? " pet-age-name" : ""}`}>
+      {name}
+    </span>
+  );
+}
+
+function RaiseArt({
+  pet,
+  variation,
+  age,
+  points,
+  rebirths,
+  luck,
+  feeding = false,
+  onFeedDone,
+}: {
+  pet: PetKind;
+  variation: PetVariation;
+  age: number;
+  points: number;
+  rebirths: number;
+  luck: number;
+  feeding?: boolean;
+  onFeedDone?: () => void;
+}) {
+  const special = variation.name === "Secret" || variation.name === "Rainbow";
+  return (
+    <div className="bg-white text-center">
+      <PetCardTitle name={pet.name} variation={variation.name} large />
+      <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
+        <PetAura variation={variation.name} age={age} hidePet={feeding} />
+        {feeding && onFeedDone && <PetFeedFilm age={age} variation={variation.name} onDone={onFeedDone} />}
+        <AgingName age={age} />
+        {!special && (
+          <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-money">
+            <ShamrockIcon className="h-4 w-4" />
+            <span className="text-[10px] font-black">{luck}%</span>
+          </span>
+        )}
+        <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
+          x{formatCarePoints(points)}
+        </span>
+        {!special && <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{rebirths}</span>}
+      </div>
+    </div>
+  );
+}
+
+function CollectionArt({
+  pet,
+  variation,
+  copies,
+  points,
+}: {
+  pet: PetKind;
+  variation: PetVariation;
+  copies: number;
+  points: number;
+}) {
+  const owned = copies > 0;
+  if (owned) {
+    return <PetCollectionArt petNo={petNumber(pet.id)} variation={variationNumber(variation.id)} copies={copies} points={points} menu />;
+  }
+  return (
+    <div className="bg-white text-center">
+      <PetCardTitle name={pet.name} variation={variation.name} />
+      <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-slate-200 text-slate-500 grayscale">
+        <span className="text-4xl font-black leading-none">?</span>
+      </div>
+      <p className="px-1.5 py-1 text-[10px] font-black text-gray-500">{petCopyLabel(0)}</p>
+    </div>
+  );
+}
+
+function RehatchArt({
+  pet,
+  variation,
+  age,
+  points,
+}: {
+  pet: PetKind;
+  variation: PetVariation;
+  age: number;
+  points: number;
+}) {
+  return (
+    <div className="bg-white text-center">
+      <PetCardTitle name={pet.name} variation={variation.name} large />
+      <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
+        <PetAura variation={variation.name} age={age} />
+        <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
+          x{formatCarePoints(points)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function raiseLookup(raise: PetRaiseState) {
+  return petLook(raise.pet_no, raise.variation);
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+export default function PetsPage() {
+  const supabase = useMemo(() => createClient(), []);
+  const [economy, setEconomy] = useState<PetEconomyState | null>(null);
+  const [me, setMe] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [feeding, setFeeding] = useState(false);
+  const [hatching, setHatching] = useState(false);
+  const [finishOpen, setFinishOpen] = useState(false);
+  const [rebirthWarn, setRebirthWarn] = useState(false);
+  const [rehatchWarn, setRehatchWarn] = useState(false);
+  const [mergeAsk, setMergeAsk] = useState<{ kind: "secret"; petNo: number } | { kind: "op" } | null>(null);
+  const [sellAsk, setSellAsk] = useState<{ petNo: number; variation: number } | null>(null);
+  const [tradeAsk, setTradeAsk] = useState<{ petNo: number; variation: number } | null>(null);
+  const [messageTo, setMessageTo] = useState("");
+  const [petsTab, setPetsTab] = useState<PetsTab>("raising");
+  const [tradeSide, setTradeSide] = useState<"sent" | "received">("sent");
+  const [detail, setDetail] = useState<PetDetailView | null>(null);
+  const [egg, setEgg] = useState<{ variation: string; data: unknown } | null>(null);
+  const eggRef = useRef(egg);
+  const eggOpen = useRef(false);
+  eggRef.current = egg;
+
+  function applyState(value: unknown) {
+    const next = normalizePetEconomy(value);
+    setEconomy(next);
+    publishPetEconomy(next);
+    return next;
+  }
+
+  async function loadPets() {
+    const { data, error } = await supabase.rpc("deez_pet_state");
+    if (error) {
+      openSiteNotice("Pets", error.message);
+      return;
+    }
+    applyState(data);
+  }
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const session = await readSession(supabase);
+      if (session?.user.email?.toLowerCase() === "admin@admin.com") setMe("KingDavid");
+      else if (session?.user.id) {
+        const { data: profile } = await supabase.from("profiles").select("username").eq("user_id", session.user.id).single();
+        if (profile?.username) setMe(profile.username);
+      }
+      const { data, error } = await supabase.rpc("deez_pet_state");
+      if (!alive) return;
+      if (error) {
+        openSiteNotice("Pets", error.message);
+        return;
+      }
+      applyState(data);
+    })();
+    const refresh = () => {
+      void loadPets();
+    };
+    window.addEventListener("deez-pet-economy-refresh", refresh);
+    return () => {
+      alive = false;
+      window.removeEventListener("deez-pet-economy-refresh", refresh);
+    };
+  }, [supabase]);
+
+  async function hatch() {
+    if (busy || hatching || economy?.raise) return;
+    setBusy(true);
+    setHatching(true);
+    armSounds();
+    void playEffect("/sfx/pet-hatch.wav", { volume: 0.95, maxMs: 1200 });
+    const started = Date.now();
+    const { data, error } = await supabase.rpc("deez_hatch_pet");
+    const remain = 900 - (Date.now() - started);
+    if (remain > 0) await wait(remain);
+    setBusy(false);
+    setHatching(false);
+    if (error) {
+      openSiteNotice("Pets", error.message);
+      return;
+    }
+    showEgg(data);
+  }
+
+  async function care(action: CareActionId, button: HTMLElement) {
+    if (busy || feeding || !economy?.raise || economy.raise.ready) return;
+    const price = petCarePriceCents(
+      economy.raise.pet_no,
+      economy.raise.variation,
+      economy.raise.age,
+      economy.raise[action],
+      economy.raise.age * 20 + economy.raise.water + economy.raise.feed + economy.raise.play + economy.raise.train
+    );
+    const feedFilm = action === "feed" && hasPetFeedFilm(economy.raise.age);
+    aimDebit(button);
+    setBusy(true);
+    if (feedFilm) {
+      setFeeding(true);
+      armSounds();
+      void playEffect(petFeedSound(economy.raise.age), { volume: 0.95 });
+    }
+    const { data, error } = await supabase.rpc("deez_care_pet", {
+      p_action: action,
+      p_timestamp_str: stamp(),
+    });
+    setBusy(false);
+    if (error) {
+      setFeeding(false);
+      openSiteNotice(error.message.toLowerCase().includes("not enough credit") ? "Not enough credit" : "Pets", error.message);
+      return;
+    }
+    showDebit(price);
+    applyState(data);
+  }
+
+  async function commit() {
+    if (busy) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("deez_commit_pet");
+    setBusy(false);
+    setFinishOpen(false);
+    setRebirthWarn(false);
+    if (error) {
+      openSiteNotice("Pets", error.message);
+      return;
+    }
+    applyState(data);
+  }
+
+  async function rebirth() {
+    if (busy) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("deez_rebirth_pet");
+    setBusy(false);
+    setFinishOpen(false);
+    setRebirthWarn(false);
+    if (error) {
+      openSiteNotice("Pets", error.message);
+      return;
+    }
+    armSounds();
+    void playEffect("/sfx/pet-hatch.wav", { volume: 0.95, maxMs: 1200 });
+    showEgg(data);
+  }
+
+  async function rehatch() {
+    const price = petRehatchPriceCents(economy?.rehatch_count ?? 0);
+    if (busy || price == null) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("deez_rehatch_pet", { p_timestamp_str: stamp() });
+    setBusy(false);
+    setRehatchWarn(false);
+    if (error) {
+      if (error.message.toLowerCase().includes("not enough credit")) openCreditNotice("Not enough credit in your balance.");
+      else openSiteNotice("Pets", error.message);
+      return;
+    }
+    showDebit(price);
+    armSounds();
+    void playEffect("/sfx/pet-hatch.wav", { volume: 0.95, maxMs: 1200 });
+    showEgg(data);
+  }
+
+  async function claimCollection(petNo: number) {
+    if (busy) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("deez_claim_pet_collection", {
+      p_pet_no: petNo,
+      p_timestamp_str: stamp(),
+    });
+    setBusy(false);
+    if (error) {
+      openSiteNotice("Pets", error.message);
+      return;
+    }
+    applyState(data);
+  }
+
+  async function mergePets() {
+    if (busy || !mergeAsk) return;
+    const price = mergeAsk.kind === "op" ? petMergeCostCents(PET_OP_NO, PET_OP_VARIATION) : petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION);
+    setBusy(true);
+    const { data, error } = mergeAsk.kind === "op"
+      ? await supabase.rpc("deez_merge_op_pet", { p_timestamp_str: stamp() })
+      : await supabase.rpc("deez_merge_secret_pet", { p_pet_no: mergeAsk.petNo, p_timestamp_str: stamp() });
+    setBusy(false);
+    setMergeAsk(null);
+    if (error) {
+      if (error.message.toLowerCase().includes("not enough credit")) openCreditNotice("Not enough credit in your balance.");
+      else openSiteNotice("Pets", error.message);
+      return;
+    }
+    showDebit(price);
+    armSounds();
+    void playEffect("/sfx/pet-hatch.wav", { volume: 0.95, maxMs: 1200 });
+    showEgg(data);
+  }
+
+  function finishEgg() {
+    if (!eggOpen.current) return;
+    eggOpen.current = false;
+    const current = eggRef.current;
+    setEgg(null);
+    if (current) applyState(current.data);
+  }
+
+  function showEgg(data: unknown) {
+    const state = normalizePetEconomy(data);
+    const look = state.raise ? petLook(state.raise.pet_no, state.raise.variation) : null;
+    if (!look) {
+      applyState(data);
+      return;
+    }
+    eggOpen.current = true;
+    setPetsTab("raising");
+    setEgg({ variation: look.variation.name, data });
+  }
+
+  useEffect(() => {
+    if (!egg) return;
+    const timer = window.setTimeout(finishEgg, 4500);
+    return () => window.clearTimeout(timer);
+  }, [egg]);
+
+  const raise = economy?.raise ?? null;
+  const raised = raise ? raiseLookup(raise) : null;
+  const collected = economy?.collection.reduce((sum, row) => sum + row.copies, 0) ?? 0;
+  const owned = new Map((economy?.collection ?? []).map((row) => [`${row.pet_no}-${row.variation}`, row]));
+  const claimed = new Set(economy?.claimed ?? []);
+  const specialRaise = Boolean(raise && isSpecialPet(raise.pet_no, raise.variation));
+  const rehatchPrice = specialRaise ? null : petRehatchPriceCents(economy?.rehatch_count ?? 0);
+  const rehatchLeft = Math.max(0, 3 - (economy?.rehatch_count ?? 0));
+  const raisingNow = Boolean(raise);
+  const collectionRows = economy?.collection ?? [];
+  const canMergeOp = ownsOpRecipe(collectionRows);
+  const sentTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() === me.toLowerCase());
+  const receivedTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() !== me.toLowerCase());
+  const visibleTrades = tradeSide === "sent" ? sentTrades : receivedTrades;
+
+  return (
+    <div className="space-y-4">
+      <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between bg-black px-5 py-3 text-white">
+          <h1 className="flex items-center gap-2 text-sm font-black">
+            <PawIcon className="h-4 w-4" />
+            Pets
+          </h1>
+          <span className="max-w-[70%] text-right text-[10px] font-bold leading-tight text-gray-300 sm:text-[11px]">
+            {economy ? `TOTAL MONEY MULTIPLIER BONUS: x${economy.care_points.toFixed(2)}` : "Loading…"}
+          </span>
+        </div>
+        <div className="h-1 bg-brand" />
+        <div role="tablist" aria-label="Pets" className="grid grid-cols-3 gap-1 p-1.5">
+          {PETS_TABS.map((tab) => {
+            const selected = petsTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setPetsTab(tab.id)}
+                className={`cursor-pointer rounded-lg px-2 py-2 text-[11px] font-black ${
+                  selected ? "bg-brand text-gray-900 shadow-xs" : "text-gray-600 hover:bg-gray-100"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {petsTab === "raising" && (
+        <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+          {egg ? (
+            <div className="mx-auto max-w-[19.6rem] p-3">
+              <div className="overflow-hidden rounded-lg border border-gray-200">
+                <HatchFilm variation={egg.variation} onDone={finishEgg} />
+              </div>
+            </div>
+          ) : economy && !raise && !hatching ? (
+            <div className="px-5 py-4">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void hatch()}
+                className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-black text-gray-900 shadow-xs cursor-pointer disabled:opacity-60"
+              >
+                <CrackedEggIcon className="h-5 w-5" />
+                Hatch pet
+              </button>
+            </div>
+          ) : hatching || (raise && raised) ? (
+            hatching || !raise || !raised ? (
+              <div className="mx-auto max-w-[19.6rem] p-3">
+                <div className="aspect-square overflow-hidden rounded-lg border border-gray-200 bg-black" />
+              </div>
+            ) : (
+              <div className="mx-auto flex max-w-[19.6rem] flex-col items-center gap-2 p-3">
+                <div className="w-full overflow-hidden rounded-lg border border-gray-200">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const held = owned.get(`${raise.pet_no}-${raise.variation}`);
+                      setDetail({
+                        petNo: raise.pet_no,
+                        variation: raise.variation,
+                        age: raise.age,
+                        copies: held?.copies ?? 0,
+                        points: held?.points ?? 0,
+                        raising: {
+                          points: raise.points,
+                          rebirths: raise.rebirth_count,
+                          luck: raise.luck_bonus,
+                          water: raise.water,
+                          feed: raise.feed,
+                          play: raise.play,
+                          train: raise.train,
+                        },
+                      });
+                    }}
+                    className="block w-full cursor-pointer text-left"
+                  >
+                    <RaiseArt
+                      pet={raised.pet}
+                      variation={raised.variation}
+                      age={raise.age}
+                      points={raise.points}
+                      rebirths={raise.rebirth_count}
+                      luck={raise.luck_bonus}
+                      feeding={feeding}
+                      onFeedDone={() => setFeeding(false)}
+                    />
+                  </button>
+                  {!raise.ready && (
+                    <div className="border-t border-gray-200 bg-gray-50 p-1.5">
+                      <div className={`grid gap-1.5 ${rehatchPrice != null ? "grid-cols-5" : "grid-cols-4"}`}>
+                        {rehatchPrice != null && (
+                          <button
+                            type="button"
+                            disabled={busy || feeding}
+                            aria-label="Rehatch"
+                            onClick={(event) => {
+                              aimDebit(event.currentTarget);
+                              setRehatchWarn(true);
+                            }}
+                            className="flex min-h-[2.75rem] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md border border-scarlet-dark bg-scarlet text-white shadow-sm hover:bg-scarlet-dark disabled:cursor-default"
+                          >
+                            <CrackedEggIcon className="h-4 w-4" />
+                            <span className="text-[9px] font-black leading-none">Rehatch</span>
+                          </button>
+                        )}
+                        {CARE_ACTIONS.map((action) => {
+                          const count = raise[action];
+                          const done = count >= CARE_CLICKS_NEEDED;
+                          return (
+                            <button
+                              key={action}
+                              type="button"
+                              disabled={busy || feeding || done}
+                              aria-label={`${PET_CARE_LABEL[action]} ${count}/${CARE_CLICKS_NEEDED}`}
+                              onClick={(event) => void care(action, event.currentTarget)}
+                              className={`relative flex min-h-[2.75rem] items-center justify-center overflow-hidden rounded-md border text-white shadow-sm ${
+                                done
+                                  ? "cursor-default border-money/40 bg-money/50"
+                                  : "cursor-pointer border-money-dark bg-money hover:bg-money-dark"
+                              }`}
+                            >
+                              <span className="pointer-events-none absolute left-[3px] top-[2px] text-white">
+                                <CareFraction count={count} />
+                              </span>
+                              <PetCareGlyph action={action} className="h-5 w-5" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className={`mt-1 grid gap-1.5 ${rehatchPrice != null ? "grid-cols-5" : "grid-cols-4"}`}>
+                        {rehatchPrice != null && (
+                          <span className="text-center text-[8px] font-bold text-red-600">
+                            {formatMoney(rehatchPrice)}
+                          </span>
+                        )}
+                        {CARE_ACTIONS.map((action) => {
+                          const count = raise[action];
+                          const clickPrice = petCarePriceCents(
+                            raise.pet_no,
+                            raise.variation,
+                            raise.age,
+                            count,
+                            raise.age * 20 + raise.water + raise.feed + raise.play + raise.train
+                          );
+                          return (
+                            <span key={action} className="text-center text-[8px] font-bold text-red-600">
+                              {formatMoney(clickPrice)}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {raise.ready && (
+                    <div className="border-t border-gray-200 bg-gray-50 p-1.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setRebirthWarn(false);
+                          setFinishOpen(true);
+                        }}
+                        className="w-full cursor-pointer rounded-md bg-brand px-4 py-2.5 text-sm font-black text-gray-900 shadow-xs disabled:cursor-default disabled:opacity-60"
+                      >
+                        {specialRaise ? "Collect" : "Collect or rebirth"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {rehatchPrice == null && !specialRaise && !raise.ready && (
+                  <p className="text-center text-[11px] font-bold text-gray-500">Raise this pet fully and collect it to rehatch again.</p>
+                )}
+              </div>
+            )
+          ) : (
+            <p className="px-5 py-4 text-center text-[11px] font-bold text-gray-500">Loading…</p>
+          )}
+        </section>
+      )}
+
+      {petsTab === "trades" && (
+        <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+          <div role="tablist" aria-label="Pet trades" className="grid grid-cols-2 gap-1 p-1.5">
+            {([
+              { id: "sent", label: "Sent" },
+              { id: "received", label: "Received" },
+            ] as const).map((tab) => {
+              const selected = tradeSide === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setTradeSide(tab.id)}
+                  className={`cursor-pointer rounded-lg px-2 py-2 text-[11px] font-black ${
+                    selected ? "bg-brand text-gray-900 shadow-xs" : "text-gray-600 hover:bg-gray-100"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+          {visibleTrades.length > 0 && me ? (
+            <div className="grid gap-3 p-4 sm:grid-cols-2">
+              {visibleTrades.map((trade) => (
+                <PetTradeCard
+                  key={trade.id}
+                  tradeId={trade.id}
+                  viewer={me}
+                  sender={trade.sender}
+                  recipient={trade.recipient}
+                  fallbackName={`${trade.pet_name} - ${trade.variation_name}`}
+                  fallbackCents={trade.cents}
+                  fallbackPetNo={trade.pet_no}
+                  fallbackVariation={trade.variation}
+                  onOpened={() => void loadPets()}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="px-5 py-4 text-center text-[11px] font-bold text-gray-500">
+              {tradeSide === "sent" ? "No sent pet trades." : "No received pet trades."}
+            </p>
+          )}
+        </section>
+      )}
+
+      {petsTab === "collections" && (
+      <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3">
+          <h2 className="text-sm font-black text-gray-900">Collections</h2>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">{collected} collected</span>
+        </div>
+        <div className="space-y-4 p-4">
+          {PETS.map((pet, petIndex) => {
+            const petNo = petIndex + 1;
+            const complete = pet.variations.every((_, variationIndex) => (owned.get(`${petNo}-${variationIndex + 1}`)?.copies ?? 0) > 0);
+            const already = claimed.has(petNo);
+            const bonus = petCollectionBonusCents(petNo);
+            const secret = secretVariationFor(pet);
+            const secretRow = owned.get(`${petNo}-${PET_SECRET_VARIATION}`);
+            const canMergeSecret = ownsSecretRecipe(collectionRows, petNo);
+            const cards = [...pet.variations, secret];
+            return (
+              <div key={pet.id} className="border-t border-gray-200 pt-4">
+                <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  {cards.map((variation, variationIndex) => {
+                    const variationNo = variationIndex < pet.variations.length ? variationIndex + 1 : PET_SECRET_VARIATION;
+                    const row = variationNo === PET_SECRET_VARIATION ? secretRow : owned.get(`${petNo}-${variationNo}`);
+                    const copies = row?.copies ?? 0;
+                    return (
+                      <div key={variation.id} className="relative overflow-visible rounded-lg border border-gray-200 bg-white shadow-xs">
+                        <button
+                          type="button"
+                          onClick={() => setDetail({
+                            petNo,
+                            variation: variationNo,
+                            age: 11,
+                            copies,
+                            points: row?.points ?? 0,
+                          })}
+                          className="block w-full cursor-pointer text-left"
+                        >
+                          <div className="overflow-hidden rounded-lg">
+                            <CollectionArt
+                              pet={pet}
+                              variation={variation}
+                              copies={copies}
+                              points={row?.points ?? 0}
+                            />
+                          </div>
+                        </button>
+                        {copies > 0 && (
+                          <div className="absolute right-1 top-1 z-10">
+                            <ActionMenu
+                              dock
+                              faint
+                              choices={[
+                                {
+                                  label: "Sell pet",
+                                  icon: <PetPawIcon className="h-3 w-3" />,
+                                  onClick: () => setSellAsk({
+                                    petNo,
+                                    variation: variationNo,
+                                  }),
+                                },
+                                {
+                                  label: "Trade",
+                                  icon: <PetTradeHandIcon className="h-3 w-3" />,
+                                  onClick: () => {
+                                    setTradeAsk({ petNo, variation: variationNo });
+                                  },
+                                },
+                              ]}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {(complete || already || canMergeSecret) && (
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    {complete && !already ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void claimCollection(petNo)}
+                        className="cursor-pointer rounded-lg bg-money px-4 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
+                      >
+                        Claim {formatMoney(bonus)}
+                      </button>
+                    ) : already ? (
+                      <p className="text-center text-[11px] font-bold text-gray-400">Claimed</p>
+                    ) : null}
+                    {canMergeSecret && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setMergeAsk({ kind: "secret", petNo })}
+                        className="cursor-pointer rounded-lg bg-scarlet px-4 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
+                      >
+                        Pet merge
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <div className="border-t border-gray-200 pt-4">
+            <div className="mx-auto max-w-[12rem] overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setDetail({
+                    petNo: PET_OP_NO,
+                    variation: PET_OP_VARIATION,
+                    age: 11,
+                    copies: owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0,
+                    points: owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0,
+                  })}
+                  className="block w-full cursor-pointer text-left"
+                >
+                  <CollectionArt
+                    pet={{ id: "pet-11", name: "OP", variations: [{ id: "pet-11-1", name: "Rainbow", image: "" }] }}
+                    variation={{ id: "pet-11-1", name: "Rainbow", image: "" }}
+                    copies={owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0}
+                    points={owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0}
+                  />
+                </button>
+                {(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 && (
+                  <div className="absolute right-1 top-1 z-10">
+                    <ActionMenu
+                      dock
+                      faint
+                      choices={[
+                        {
+                          label: "Sell pet",
+                          icon: <PetPawIcon className="h-3 w-3" />,
+                          onClick: () => setSellAsk({ petNo: PET_OP_NO, variation: PET_OP_VARIATION }),
+                        },
+                        {
+                          label: "Trade",
+                          icon: <PetTradeHandIcon className="h-3 w-3" />,
+                          onClick: () => setTradeAsk({ petNo: PET_OP_NO, variation: PET_OP_VARIATION }),
+                        },
+                      ]}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+            {canMergeOp && (
+              <div className="mt-3 flex justify-center">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setMergeAsk({ kind: "op" })}
+                  className="cursor-pointer rounded-lg bg-scarlet px-4 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
+                >
+                  Pet merge
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+      )}
+
+      {detail && <PetDetailDialog pet={detail} onClose={() => setDetail(null)} />}
+
+      {sellAsk && (
+        <PetSellDialog
+          petNo={sellAsk.petNo}
+          variation={sellAsk.variation}
+          onClose={() => setSellAsk(null)}
+          onSold={(state) => applyState(state)}
+        />
+      )}
+
+      {tradeAsk && me && (
+        <PetTradeDialog
+          viewer={me}
+          petNo={tradeAsk.petNo}
+          variation={tradeAsk.variation}
+          onClose={() => setTradeAsk(null)}
+          onSent={(recipient) => {
+            setTradeAsk(null);
+            setMessageTo(recipient);
+            void loadPets();
+          }}
+        />
+      )}
+
+      {rehatchWarn && raise && raised && rehatchPrice != null && (
+        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+            <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
+              <h3 className="text-base font-bold text-white">Rehatch</h3>
+              <button
+                type="button"
+                onClick={() => setRehatchWarn(false)}
+                className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="h-1 bg-brand" />
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+              <div className="mx-auto w-full max-w-[16rem] overflow-hidden rounded-lg border border-gray-200">
+                <RehatchArt pet={raised.pet} variation={raised.variation} age={raise.age} points={raise.points} />
+              </div>
+              <p className="text-xs font-medium leading-relaxed text-gray-700">
+                Rehatch wipes the raise progress on {raised.pet.name} - {raised.variation.name} and rolls a new pet. Any money multiplier bonus from this raise is lost. This rehatch costs {formatMoney(rehatchPrice)}. You can rehatch {rehatchLeft} more {rehatchLeft === 1 ? "time" : "times"} before this pet must be raised fully and collected. A rebirth does not reset rehatch uses.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void rehatch()}
+                className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
+              >
+                Rehatch now
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setRehatchWarn(false)}
+                className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {finishOpen && raise && raised && (
+        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+            <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
+              <h3 className="text-base font-bold text-white">{rebirthWarn ? "Rebirth warning" : specialRaise ? "Collect" : "Collect or rebirth"}</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setFinishOpen(false);
+                  setRebirthWarn(false);
+                }}
+                className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="h-1 bg-brand" />
+            <div className="space-y-3 p-5">
+              {rebirthWarn ? (
+                <>
+                  <p className="text-xs font-medium leading-relaxed text-gray-700">
+                    Rebirth {raised.pet.name} back to Hatchling. Any money multiplier bonus from your current pet raise is deducted until you re-raise your pet. BEWARE!! your pet can stay the same, get better or get worse from rebirth.
+                  </p>
+                  <ul className="space-y-0.5 text-[11px] font-bold text-gray-700">
+                    {raised.pet.variations.map((variation, index) => (
+                      <li key={variation.id} className="flex justify-between gap-3">
+                        <span>{variation.name}</span>
+                        <span>{petRebirthOdds(raise.pet_no, raise.variation, raise.luck_bonus)[index]}%</span>
+                      </li>
+                    ))}
+                    {raise.variation === 5 && nextPetName(raise.pet_no) && (
+                      <li className="flex justify-between gap-3">
+                        <span>{nextPetName(raise.pet_no)} Nature</span>
+                        <span>{petRebirthOdds(raise.pet_no, raise.variation, raise.luck_bonus)[5]}%</span>
+                      </li>
+                    )}
+                  </ul>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void rebirth()}
+                    className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
+                  >
+                    Rebirth now
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setRebirthWarn(false)}
+                    className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800"
+                  >
+                    Back
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs font-medium leading-relaxed text-gray-700">
+                    {raised.pet.name} - {raised.variation.name} is now fully grown and giving {petVariationTotal(raise.pet_no, raise.variation)}x money multiplier bonus to your pending balance. Collect locks this pet and variation.{specialRaise ? "" : " BEWARE!! Rebirth keeps the same raise and rolls a new result which could be the same, better or worse."}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void commit()}
+                    className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
+                  >
+                    Collect
+                  </button>
+                  {!specialRaise && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setRebirthWarn(true)}
+                      className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800"
+                    >
+                      Rebirth
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mergeAsk && (
+        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+            <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
+              <h3 className="text-base font-bold text-white">Pet merge</h3>
+              <button
+                type="button"
+                onClick={() => setMergeAsk(null)}
+                className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="h-1 bg-brand" />
+            <div className="space-y-3 p-5">
+              <p className="text-xs font-medium leading-relaxed text-gray-700">
+                {mergeAsk.kind === "op"
+                  ? `Merge one of every normal pet and variation into the rainbow OP pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts the OP pet as a Hatchling.`
+                  : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`}
+              </p>
+              {raisingNow && (
+                <p className="text-xs font-bold leading-relaxed text-scarlet">
+                  Warning: merging now will erase all current raising pet progress.
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void mergePets()}
+                className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
+              >
+                Merge now
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setMergeAsk(null)}
+                className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {messageTo && me && <MiniMessenger viewer={me} username={messageTo} onClose={() => setMessageTo("")} />}
+    </div>
+  );
+}

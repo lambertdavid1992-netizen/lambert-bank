@@ -1,12 +1,52 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Handle, { atName } from "@/components/AdminBadge";
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
+import { ageFromDob, isOnline, loadCard, PublicCard, pushAlert, withPrivateInfo } from "@/lib/socialUpgrade";
+import { openPayDialog } from "@/components/PaySomeone";
+import { gemBorderStyle } from "@/components/ProfileRanks";
+import { openSiteNotice } from "@/components/SiteNotice";
+import { readSession } from "@/lib/authSession";
+import FastField from "@/components/FastField";
+import { TrashMenuIcon } from "@/components/ActionMenu";
+import {
+  MORE_MATCHES_HINT,
+  SEARCHING_TEXT,
+  SEARCH_RESULT_LIMIT,
+  cleanTextFilterInput,
+  cleanUserSearchInput,
+  moveHighlight,
+  scrollHighlightIntoView,
+  startsWithText,
+  userSearchFilter,
+  userSearchMatches,
+  userSearchMissingText,
+} from "@/lib/search";
+
+function AddFriendCircle({ disabled, label, onClick }: { disabled?: boolean; label: string; onClick?: () => void }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full shadow-xs transition sm:h-7 sm:w-7 ${
+        disabled ? "cursor-not-allowed bg-gray-300 text-gray-500" : "cursor-pointer bg-money text-white hover:bg-money-dark disabled:opacity-50"
+      }`}
+    >
+      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 sm:h-4 sm:w-4" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+    </button>
+  );
+}
 
 interface ConfirmModalState {
   isOpen: boolean;
-  type: "reject" | "cancel" | "remove" | "delete_user" | null;
+  type: "add" | "reject" | "cancel" | "remove" | "delete_user" | null;
   relationId: string | null;
   targetName: string | null;
   targetUserId?: string | null;
@@ -20,6 +60,15 @@ export default function MembersPage() {
   );
 
   const [members, setMembers] = useState<any[]>([]);
+  const [cards, setCards] = useState<Record<string, PublicCard>>({});
+  const [genderFilter, setGenderFilter] = useState("all");
+  const [memberSearch, setMemberSearch] = useState("");
+  const [searchActive, setSearchActive] = useState(0);
+  const [onlineOnly, setOnlineOnly] = useState(false);
+  const [cityQuery, setCityQuery] = useState("");
+  const [interestQuery, setInterestQuery] = useState("");
+  const [minAge, setMinAge] = useState(18);
+  const [maxAge, setMaxAge] = useState(120);
   const [currentUsername, setCurrentUsername] = useState<string>("");
   const [isApproved, setIsApproved] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
@@ -39,6 +88,31 @@ export default function MembersPage() {
   });
 
   const isAdmin = currentUsername.toLowerCase() === "kingdavid";
+  const openPhoto = (person: any, username: string) => {
+    if (!username) return;
+    if (isAdmin) withPrivateInfo(supabase, person).then(setAdminModalProfile);
+    else router.push(`/user/${username}`);
+  };
+
+  const visibleMembers = [...members]
+    .filter((member) => {
+      const age = ageFromDob(member.dob);
+      if (age !== null && (age < 18 || age < minAge || age > maxAge)) return false;
+      if (genderFilter !== "all" && member.gender?.toLowerCase() !== genderFilter) return false;
+      const card = cards[member.username.toLowerCase()];
+      if (onlineOnly && !isOnline(card?.lastSeen)) return false;
+      if (!startsWithText(member.city, cityQuery)) return false;
+      if (interestQuery.trim() && !(card?.interests || []).some((item) => startsWithText(item, interestQuery))) return false;
+      return true;
+    });
+
+  const searchActiveText = userSearchFilter(memberSearch) !== "";
+  const searchMatches = searchActiveText
+    ? members
+        .filter((member) => userSearchMatches(member, memberSearch))
+        .sort((a, b) => a.username.localeCompare(b.username))
+    : [];
+  const searchResults = searchMatches.slice(0, SEARCH_RESULT_LIMIT);
 
   const calculateAge = (dobString: string) => {
     if (!dobString) return "N/A";
@@ -50,7 +124,8 @@ export default function MembersPage() {
   };
 
   const loadMembersData = useCallback(async (isInitial = false) => {
-    const { data: { user } } = await supabase.auth.getUser();
+    const session = await readSession(supabase);
+    const user = session?.user;
     if (!user) {
       router.push("/login");
       return;
@@ -65,7 +140,7 @@ export default function MembersPage() {
     if (!profile) return;
     const myUsername = profile.username;
     setCurrentUsername(myUsername);
-    setIsApproved(Boolean(profile.is_approved));
+    setIsApproved(true);
 
     const { data: friendships } = await supabase
       .from("friendships")
@@ -85,7 +160,6 @@ export default function MembersPage() {
     const { data: allProfiles } = await supabase
       .from("profiles")
       .select("*")
-      .eq("is_approved", true);
 
     if (allProfiles) {
       const filtered = allProfiles.filter((p) => p.username.toLowerCase() !== myUsername.toLowerCase());
@@ -99,6 +173,11 @@ export default function MembersPage() {
         };
       });
       setMembers(enrichedMembers);
+      const loaded: Record<string, PublicCard> = {};
+      await Promise.all(enrichedMembers.map(async (member) => {
+        loaded[member.username.toLowerCase()] = await loadCard(supabase, member.username);
+      }));
+      setCards(loaded);
     }
 
     if (isInitial) setLoading(false);
@@ -127,10 +206,6 @@ export default function MembersPage() {
   }, [supabase, loadMembersData]);
 
   const handleAddMember = async (targetUsername: string) => {
-    if (!isApproved) {
-      alert("Account pending approval. Adding members is locked.");
-      return;
-    }
     if (actionLoadingId) return;
 
     setActionLoadingId(targetUsername);
@@ -142,7 +217,9 @@ export default function MembersPage() {
     });
 
     if (error && error.code !== "23505") {
-      alert("Failed to send request: " + error.message);
+      openSiteNotice("Friend request", "Failed to send request: " + error.message);
+    } else if (!error) {
+      pushAlert(supabase, targetUsername, `${atName(currentUsername)} sent a friend request`, currentUsername);
     }
 
     await loadMembersData(false);
@@ -172,7 +249,7 @@ export default function MembersPage() {
       .eq("id", relationId);
 
     if (error) {
-      alert(`Failed to ${actionType} request: ` + error.message);
+      openSiteNotice("Friend request", `Failed to ${actionType} request: ` + error.message);
     } else {
       await loadMembersData(false);
     }
@@ -215,10 +292,13 @@ export default function MembersPage() {
         await supabase.from("profiles").delete().eq("user_id", userIdToDelete);
       }
 
-      await supabase.rpc("admin_delete_user", { target_user_id: userIdToDelete });
+      const { error: authError } = await supabase.rpc("admin_delete_user", { target_user_id: userIdToDelete });
+      if (authError) {
+        openSiteNotice("Couldn't delete user", "The member was removed, but the sign-in is still there: " + authError.message);
+      }
       await loadMembersData(false);
     } catch (err: any) {
-      alert("Failed to delete user entirely: " + (err.message || err));
+      openSiteNotice("Couldn't delete user", "Failed to delete user entirely: " + (err.message || err));
     } finally {
       setDeleteLoadingUserId(null);
     }
@@ -226,10 +306,6 @@ export default function MembersPage() {
 
   const handleAcceptRequest = async (relationId: string) => {
     if (actionLoadingId) return;
-    if (!isApproved) {
-      alert("Account pending approval.");
-      return;
-    }
 
     setActionLoadingId(relationId);
     const { error } = await supabase
@@ -238,7 +314,7 @@ export default function MembersPage() {
       .eq("id", relationId);
 
     if (error) {
-      alert("Failed to accept request: " + error.message);
+      openSiteNotice("Friend request", "Failed to accept request: " + error.message);
     } else {
       await loadMembersData(false);
     }
@@ -247,43 +323,110 @@ export default function MembersPage() {
 
   return (
     <div className="space-y-6">
-      {!isApproved && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-center justify-between shadow-xs print:hidden">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center font-bold text-base">
-              ⏳
-            </div>
-            <div>
-              <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wide">Account Pending Approval</h3>
-              <p className="text-[11px] text-amber-700">You can view active members, but adding new connections is locked until KingDavid approves your account.</p>
-            </div>
-          </div>
-        </div>
-      )}
-
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden p-6 space-y-6">
-        <div className="flex justify-between items-center border-b border-gray-100 pb-4">
+        <div className="flex flex-wrap gap-2 text-[11px]">
+          <select value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)} className="border border-gray-200 rounded px-2 py-1">
+            <option value="all">All genders</option>
+            <option value="female">Women</option>
+            <option value="male">Men</option>
+          </select>
+          <input type="number" min={18} value={minAge} onChange={(e) => setMinAge(Number(e.target.value) || 18)} className="w-16 border border-gray-200 rounded px-2 py-1" title="Minimum age" />
+          <input type="number" min={18} value={maxAge} onChange={(e) => setMaxAge(Number(e.target.value) || 120)} className="w-16 border border-gray-200 rounded px-2 py-1" title="Maximum age" />
+          <FastField value={cityQuery} clean={cleanTextFilterInput} onValue={setCityQuery} placeholder="City" className="border border-gray-200 rounded px-2 py-1" />
+          <FastField value={interestQuery} clean={cleanTextFilterInput} onValue={setInterestQuery} placeholder="Interest" className="border border-gray-200 rounded px-2 py-1" />
+          <label className="flex items-center gap-1"><input type="checkbox" checked={onlineOnly} onChange={(e) => setOnlineOnly(e.target.checked)} /> Online</label>
+        </div>
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-gray-100 pb-4 gap-4">
           <div>
             <h2 className="text-base font-bold text-gray-900 uppercase">Platform Members</h2>
             <p className="text-xs text-gray-500">Discover active members.</p>
           </div>
-          <button 
-            onClick={() => router.push("/friends")} 
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition cursor-pointer"
-          >
-            View Friends →
-          </button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-72">
+              <FastField
+                type="text"
+                value={memberSearch}
+                clean={cleanUserSearchInput}
+                onValue={(value) => {
+                  setMemberSearch(value);
+                  setSearchActive(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setMemberSearch("");
+                    return;
+                  }
+                  const next = moveHighlight(e.key, searchActive, searchResults.length);
+                  if (next !== null) {
+                    e.preventDefault();
+                    setSearchActive(next);
+                    scrollHighlightIntoView("members", next);
+                  } else if (e.key === "Enter" && searchResults[searchActive]) {
+                    e.preventDefault();
+                    router.push(`/user/${searchResults[searchActive].username}`);
+                  }
+                }}
+                placeholder="Search users..."
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-brand font-medium bg-gray-50/50"
+              />
+              {searchActiveText && (
+                <div data-search-list="members" className="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-xl z-20 max-h-64 overflow-y-auto">
+                  {loading ? (
+                    <p className="px-3 py-2.5 text-xs text-gray-400">{SEARCHING_TEXT}</p>
+                  ) : searchResults.length === 0 ? (
+                    <p className="px-3 py-2.5 text-xs text-gray-500">{userSearchMissingText(memberSearch)}</p>
+                  ) : (
+                    searchResults.map((u, index) => (
+                      <div
+                        key={u.username}
+                        data-search-index={index}
+                        onMouseEnter={() => setSearchActive(index)}
+                        className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${index === searchActive ? "bg-amber-50" : "hover:bg-gray-50"}`}
+                      >
+                        <button type="button" onClick={() => router.push(`/user/${u.username}`)} className="flex min-w-0 items-center gap-2 text-left cursor-pointer">
+                          <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full border-2 bg-gray-200" style={gemBorderStyle(u.balance_cents)}>
+                            {u.photo_url ? (
+                              <img src={u.photo_url} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-gray-600">{u.username.charAt(0).toUpperCase()}</span>
+                            )}
+                          </span>
+                          <span className="truncate font-bold hover:underline">{isAdmin ? `${u.first_name} ${u.last_name}` : <Handle name={u.username} />}</span>
+                        </button>
+                        {u.friendshipStatus === "accepted" ? (
+                          <span className="shrink-0 text-[10px] font-bold uppercase text-money">Friends</span>
+                        ) : u.friendshipStatus === "pending" ? (
+                          <span className="shrink-0 text-[10px] font-bold uppercase text-gray-400">Pending</span>
+                        ) : (
+                          <AddFriendCircle
+                            disabled={actionLoadingId === u.username}
+                            label={`Add ${atName(u.username)} as a friend`}
+                            onClick={() => setConfirmModal({ isOpen: true, type: "add", relationId: null, targetName: u.username })}
+                          />
+                        )}
+                      </div>
+                    ))
+                  )}
+                  {searchMatches.length > SEARCH_RESULT_LIMIT && (
+                    <p className="px-3 py-2 text-center text-[10px] text-gray-400">{MORE_MATCHES_HINT}</p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         {loading ? (
           <p className="text-xs text-gray-500 text-center py-12">Loading members...</p>
-        ) : members.length === 0 ? (
+        ) : visibleMembers.length === 0 ? (
           <div className="bg-gray-50 p-10 rounded-xl text-center space-y-2 border border-gray-200">
             <p className="text-xs font-bold text-gray-500 uppercase">No available members found.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {members.map((m) => {
+            {visibleMembers.map((m) => {
               const isAcceptedFriend = m.friendshipStatus === "accepted";
               const isPending = m.friendshipStatus === "pending";
               const isSender = isPending && m.friendshipSender?.toLowerCase() === currentUsername.toLowerCase();
@@ -307,22 +450,19 @@ export default function MembersPage() {
                         targetName: m.username,
                         targetUserId: m.user_id,
                       })}
-                      className="absolute top-2 right-2 w-5 h-5 bg-[#800000] hover:bg-[#660000] text-white rounded-sm text-[10px] font-black flex items-center justify-center transition cursor-pointer shadow-xs disabled:opacity-50"
+                      className="absolute top-2 right-2 w-5 h-5 bg-scarlet hover:bg-scarlet-dark text-white rounded-sm text-[10px] font-black flex items-center justify-center transition cursor-pointer shadow-xs disabled:opacity-50"
                       title="Delete user entirely"
                     >
-                      {isDeleting ? "..." : "✕"}
+                      {isDeleting ? "..." : <TrashMenuIcon className="h-3 w-3" />}
                     </button>
                   )}
 
                   <div className="flex items-center gap-3">
                     <div 
-                      onClick={() => {
-                        if (isAdmin) setAdminModalProfile(m);
-                      }}
-                      className={`w-14 h-14 rounded-lg bg-gray-200 overflow-hidden shrink-0 border border-gray-300 ${
-                        isAdmin ? "cursor-pointer hover:opacity-80 transition" : ""
-                      }`}
-                      title={isAdmin ? "View complete signup info" : ""}
+                      onClick={() => openPhoto(m, m.username)}
+                      style={gemBorderStyle(m?.balance_cents)}
+                      className="w-14 h-14 cursor-pointer rounded-lg bg-gray-200 overflow-hidden shrink-0 border-[3px] transition hover:opacity-80"
+                      title={isAdmin ? "View complete signup info" : "View profile"}
                     >
                       {m.photo_url ? (
                         <img src={m.photo_url} alt="" className="w-full h-full object-cover" />
@@ -333,29 +473,29 @@ export default function MembersPage() {
 
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 
+                        <h3
                           onClick={() => router.push(`/user/${m.username}`)}
                           className={`text-xs font-black uppercase cursor-pointer hover:underline inline-block px-2 py-0.5 rounded shadow-2xs ${
                             isFemaleMember ? "bg-pink-200 text-gray-900" : "bg-blue-200 text-gray-900"
                           }`}
                         >
-                          {m.first_name} {m.last_name}
+                          {isAdmin ? `${m.first_name} ${m.last_name}` : <Handle name={m.username} />}
                         </h3>
                       </div>
-                      <p className="text-[10px] font-mono text-gray-600 font-bold mt-1">@{m.username}</p>
-                      <p className="text-[10px] text-gray-500 mt-0.5">Age: {calculateAge(m.dob)}</p>
+                      <button type="button" onClick={() => openPayDialog(m.username)} className="text-[10px] font-mono text-gray-600 font-bold mt-1 cursor-pointer hover:underline"><Handle name={m.username} /></button>
+                      <p className="text-[10px] text-gray-500 mt-0.5">Age: {calculateAge(m.dob)} · {m.city || "City not set"}{isOnline(cards[m.username.toLowerCase()]?.lastSeen) ? " · Online" : ""}</p>
                     </div>
                   </div>
 
                   {isAcceptedFriend ? (
                     <div className="flex flex-col items-end gap-1">
-                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase rounded-full">
+                      <span className="px-2 py-0.5 bg-money-100 text-money-800 text-[9px] font-black uppercase rounded-full">
                         Friend
                       </span>
                       <button
                         disabled={isProcessing}
                         onClick={() => handleRemoveMember(m.friendshipId, m.username)}
-                        className="px-2.5 py-0.5 bg-[#800000] hover:bg-[#660000] text-white rounded text-[9px] font-black uppercase tracking-wider transition cursor-pointer shadow-xs disabled:opacity-50"
+                        className="px-2.5 py-0.5 bg-scarlet hover:bg-scarlet-dark text-white rounded text-[9px] font-black uppercase tracking-wider transition cursor-pointer shadow-xs disabled:opacity-50"
                         title="Remove from friends"
                       >
                         {isProcessing ? "..." : "Remove"}
@@ -374,7 +514,7 @@ export default function MembersPage() {
                           relationId: m.friendshipId,
                           targetName: m.username,
                         })}
-                        className="px-2.5 py-0.5 bg-gray-200 hover:bg-[#800000] hover:text-white text-gray-700 rounded text-[9px] font-black uppercase tracking-wider transition cursor-pointer shadow-xs disabled:opacity-50"
+                        className="px-2.5 py-0.5 bg-gray-200 hover:bg-scarlet hover:text-white text-gray-700 rounded text-[9px] font-black uppercase tracking-wider transition cursor-pointer shadow-xs disabled:opacity-50"
                         title="Cancel sent friend request"
                       >
                         {isProcessing ? "..." : "Cancel"}
@@ -382,14 +522,14 @@ export default function MembersPage() {
                     </div>
                   ) : isReceiver ? (
                     <div className="flex flex-col items-end gap-1">
-                      <span className="px-2 py-0.5 bg-red-100 text-red-700 text-[9px] font-black uppercase rounded-full">
+                      <span className="px-2 py-0.5 bg-scarlet-100 text-scarlet-dark text-[9px] font-black uppercase rounded-full">
                         Pending
                       </span>
                       <div className="flex gap-1">
                         <button
                           disabled={isProcessing || !isApproved}
                           onClick={() => handleAcceptRequest(m.friendshipId)}
-                          className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50"
+                          className="px-2 py-0.5 bg-money hover:bg-money-dark text-white rounded text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50"
                           title="Accept request"
                         >
                           ✓
@@ -402,7 +542,7 @@ export default function MembersPage() {
                             relationId: m.friendshipId,
                             targetName: m.username,
                           })}
-                          className="px-2 py-0.5 bg-[#800000] hover:bg-[#660000] text-white rounded text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50"
+                          className="px-2 py-0.5 bg-scarlet hover:bg-scarlet-dark text-white rounded text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50"
                           title="Reject request"
                         >
                           ✕
@@ -410,20 +550,13 @@ export default function MembersPage() {
                       </div>
                     </div>
                   ) : isApproved ? (
-                    <button
+                    <AddFriendCircle
                       disabled={isProcessing}
-                      onClick={() => handleAddMember(m.username)}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition cursor-pointer shadow-xs disabled:opacity-50"
-                    >
-                      {isProcessing ? "..." : "Add"}
-                    </button>
+                      label={`Add ${atName(m.username)} as a friend`}
+                      onClick={() => setConfirmModal({ isOpen: true, type: "add", relationId: null, targetName: m.username })}
+                    />
                   ) : (
-                    <button
-                      disabled
-                      className="px-4 py-2 bg-gray-300 text-gray-500 rounded-lg text-xs font-bold uppercase tracking-wider cursor-not-allowed shadow-xs"
-                    >
-                      Add
-                    </button>
+                    <AddFriendCircle disabled label="Add as a friend" />
                   )}
                 </div>
               );
@@ -447,11 +580,11 @@ export default function MembersPage() {
                 ✕
               </button>
             </div>
-            <div className="h-1 bg-[#e7b833]" />
+            <div className="h-1 bg-brand" />
 
             <div className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
               <div className="flex items-center gap-4 pb-4 border-b border-gray-100">
-                <div className="w-20 h-24 rounded-lg bg-gray-100 border border-gray-300 overflow-hidden shrink-0 flex items-center justify-center">
+                <div style={gemBorderStyle(adminModalProfile?.balance_cents)} className="w-20 h-24 rounded-lg bg-gray-100 border-[3px] overflow-hidden shrink-0 flex items-center justify-center">
                   {adminModalProfile.photo_url ? (
                     <img src={adminModalProfile.photo_url} alt="Profile" className="w-full h-full object-cover" />
                   ) : (
@@ -460,7 +593,7 @@ export default function MembersPage() {
                 </div>
                 <div className="space-y-1 text-xs">
                   <p><span className="font-bold text-gray-400 uppercase text-[10px]">Full Name:</span> {adminModalProfile.first_name} {adminModalProfile.last_name}</p>
-                  <p><span className="font-bold text-gray-400 uppercase text-[10px]">Username:</span> @{adminModalProfile.username}</p>
+                  <p><span className="font-bold text-gray-400 uppercase text-[10px]">Username:</span> <Handle name={adminModalProfile.username} /></p>
                   <p><span className="font-bold text-gray-400 uppercase text-[10px]">Email:</span> {adminModalProfile.email}</p>
                   <p><span className="font-bold text-gray-400 uppercase text-[10px]">Mobile Phone:</span> {adminModalProfile.mobile_phone || "N/A"}</p>
                 </div>
@@ -471,7 +604,6 @@ export default function MembersPage() {
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Gender:</span> {adminModalProfile.gender || "N/A"}</div>
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Religion:</span> {adminModalProfile.religion || "N/A"}</div>
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Employment:</span> {adminModalProfile.employment_status || "N/A"}</div>
-                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Approval Status:</span> {adminModalProfile.is_approved ? "Approved" : "Pending Review"}</div>
               </div>
 
               <div className="text-xs text-gray-700 pt-2 border-t border-gray-100">
@@ -493,14 +625,14 @@ export default function MembersPage() {
                       targetUserId: profToDel.user_id,
                     });
                   }}
-                  className="w-1/2 py-2 rounded text-xs font-bold bg-[#800000] hover:bg-[#660000] text-white shadow transition cursor-pointer"
+                  className="w-1/2 py-2 rounded text-xs font-bold bg-scarlet hover:bg-scarlet-dark text-white shadow transition cursor-pointer"
                 >
                   DELETE USER
                 </button>
                 <button
                   type="button"
                   onClick={() => setAdminModalProfile(null)}
-                  className="w-1/2 py-2 rounded text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow transition cursor-pointer"
+                  className="w-1/2 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
                 >
                   Close
                 </button>
@@ -514,23 +646,25 @@ export default function MembersPage() {
       {confirmModal.isOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-[250]">
           <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-sm overflow-hidden text-left">
-            <div className="bg-[#800000] text-white p-4 flex justify-between items-center font-bold">
+            <div className="bg-[#000000] text-white p-4 flex justify-between items-center font-bold">
               <h3 className="text-base font-bold text-white">
-                {confirmModal.type === "reject" ? "Reject Friend Request" : confirmModal.type === "remove" ? "Remove Friend" : confirmModal.type === "cancel" ? "Cancel Friend Request" : "Delete User Confirmation"}
+                {confirmModal.type === "add" ? "Add Friend" : confirmModal.type === "reject" ? "Reject Friend Request" : confirmModal.type === "remove" ? "Remove Friend" : confirmModal.type === "cancel" ? "Cancel Friend Request" : "Delete User Confirmation"}
               </h3>
               <button
                 type="button"
                 onClick={() => setConfirmModal({ isOpen: false, type: null, relationId: null, targetName: null, targetUserId: null })}
-                className="text-gray-300 hover:text-white text-lg leading-none cursor-pointer"
+                className="text-gray-400 hover:text-white text-lg leading-none cursor-pointer"
               >
                 ✕
               </button>
             </div>
-            <div className="h-1 bg-[#660000]" />
+            <div className="h-1 bg-brand" />
 
             <div className="p-5 space-y-4">
               <p className="text-xs text-gray-700 font-medium leading-relaxed">
-                {confirmModal.type === "reject" ? (
+                {confirmModal.type === "add" ? (
+                  <>Add <Handle name={confirmModal.targetName || ""} /> as a friend?</>
+                ) : confirmModal.type === "reject" ? (
                   <>Are you sure you want to reject @<strong>{confirmModal.targetName}</strong>&apos;s friend request?</>
                 ) : confirmModal.type === "remove" ? (
                   <>Are you sure you want to remove @<strong>{confirmModal.targetName}</strong> from your friends list?</>
@@ -551,10 +685,22 @@ export default function MembersPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={confirmModal.type === "delete_user" ? executeDeleteUserFull : executeConfirmedAction}
-                  className="w-1/2 py-2 rounded text-xs font-bold bg-[#800000] hover:bg-[#660000] text-white shadow transition cursor-pointer"
+                  onClick={() => {
+                    if (confirmModal.type === "add" && confirmModal.targetName) {
+                      const name = confirmModal.targetName;
+                      setConfirmModal({ isOpen: false, type: null, relationId: null, targetName: null, targetUserId: null });
+                      void handleAddMember(name);
+                      return;
+                    }
+                    if (confirmModal.type === "delete_user") {
+                      void executeDeleteUserFull();
+                      return;
+                    }
+                    void executeConfirmedAction();
+                  }}
+                  className={`w-1/2 py-2 rounded text-xs font-bold shadow transition cursor-pointer ${confirmModal.type === "add" ? "bg-brand text-gray-900 hover:bg-brand-hover" : "bg-scarlet hover:bg-scarlet-dark text-white"}`}
                 >
-                  Confirm
+                  {confirmModal.type === "add" ? "Add" : "Confirm"}
                 </button>
               </div>
             </div>

@@ -1,13 +1,21 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Handle from "@/components/AdminBadge";
 import { createBrowserClient } from "@supabase/ssr";
+import { readSession } from "@/lib/authSession";
 import { useRouter } from "next/navigation";
+import { openPayDialog } from "@/components/PaySomeone";
+import { gemBorderStyle } from "@/components/ProfileRanks";
+import { openSiteNotice } from "@/components/SiteNotice";
+import { withPrivateInfo } from "@/lib/socialUpgrade";
+import { TrashMenuIcon } from "@/components/ActionMenu";
 
 interface Profile {
   id: string;
   user_id: string;
   username: string;
+  balance_cents?: number;
   first_name: string;
   last_name: string;
   dob: string;
@@ -19,6 +27,7 @@ interface Profile {
   employment_status: string | null;
   photo_url: string | null;
   is_approved: boolean;
+  created_at: string | null;
 }
 
 interface ConfirmModalState {
@@ -38,9 +47,8 @@ export default function AdminDashboard() {
 
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [pendingUsers, setPendingUsers] = useState<Profile[]>([]);
+  const [members, setMembers] = useState<Profile[]>([]);
   const [error, setError] = useState("");
-  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [deleteLoadingUserId, setDeleteLoadingUserId] = useState<string | null>(null);
 
   // Admin Signup Info Modal State
@@ -63,23 +71,25 @@ export default function AdminDashboard() {
     return Math.abs(ageDate.getUTCFullYear() - 1970);
   };
 
-  const fetchPendingApplications = useCallback(async () => {
+  const fetchMembers = useCallback(async () => {
+    await supabase.from("profiles").update({ is_approved: true }).eq("is_approved", false);
+
     const { data, error } = await supabase
       .from("profiles")
       .select("*")
-      .eq("is_approved", false)
-      .order("first_name", { ascending: true });
+      .order("created_at", { ascending: false });
 
     if (error) {
-      setError("Failed to load pending applications: " + error.message);
+      setError("Failed to load member signups: " + error.message);
     } else {
-      setPendingUsers(data || []);
+      setMembers(data || []);
+      setError("");
     }
   }, [supabase]);
 
   const checkAdminAndFetch = useCallback(async () => {
     setLoading(true);
-    const { data: { session } } = await supabase.auth.getSession();
+    const session = await readSession(supabase);
     if (!session) {
       router.push("/login");
       return;
@@ -99,9 +109,9 @@ export default function AdminDashboard() {
     }
 
     setIsAdmin(true);
-    await fetchPendingApplications();
+    await fetchMembers();
     setLoading(false);
-  }, [router, supabase, fetchPendingApplications]);
+  }, [router, supabase, fetchMembers]);
 
   useEffect(() => {
     checkAdminAndFetch();
@@ -112,12 +122,12 @@ export default function AdminDashboard() {
     if (!isAdmin) return;
 
     const channel = supabase
-      .channel("admin-pending-applications-sync")
+      .channel("admin-signups-sync")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "profiles" },
         () => {
-          fetchPendingApplications();
+          fetchMembers();
         }
       )
       .subscribe();
@@ -125,23 +135,7 @@ export default function AdminDashboard() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [isAdmin, supabase, fetchPendingApplications]);
-
-  const handleApprove = async (userId: string, username: string) => {
-    const nowIso = new Date().toISOString();
-    setActionLoadingId(userId);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ is_approved: true, session_start_timestamp: nowIso })
-      .eq("user_id", userId);
-
-    if (error) {
-      alert("Failed to approve application: " + error.message);
-    } else {
-      setPendingUsers((prev) => prev.filter((u) => u.user_id !== userId));
-    }
-    setActionLoadingId(null);
-  };
+  }, [isAdmin, supabase, fetchMembers]);
 
   const executeDeleteUserFull = async () => {
     if (!confirmModal.targetUserId || confirmModal.type !== "delete_user") return;
@@ -189,18 +183,38 @@ export default function AdminDashboard() {
 
       const { error: rpcError } = await supabase.rpc("admin_delete_user", { target_user_id: userIdToDelete });
       if (rpcError) {
-        alert("Auth user deletion failed: " + rpcError.message);
+        openSiteNotice("Couldn't delete user", "Auth user deletion failed: " + rpcError.message);
       }
 
-      await fetchPendingApplications();
+      await fetchMembers();
     } catch (err: any) {
-      alert("Failed to delete user entirely: " + (err.message || err));
+      openSiteNotice("Couldn't delete user", "Failed to delete user entirely: " + (err.message || err));
     } finally {
       setDeleteLoadingUserId(null);
     }
   };
 
-  const isFemaleModal = adminModalProfile?.gender?.toLowerCase() === "female";
+  const signupDays = Array.from({ length: 14 }, (_, index) => {
+    const day = new Date();
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - (13 - index));
+    return day;
+  });
+  const signupCounts = signupDays.map((day) => {
+    const next = new Date(day);
+    next.setDate(next.getDate() + 1);
+    return members.filter((member) => {
+      if (!member.created_at) return false;
+      const joined = new Date(member.created_at).getTime();
+      return joined >= day.getTime() && joined < next.getTime();
+    }).length;
+  });
+  const peakSignups = Math.max(1, ...signupCounts);
+  const newestMembers = [...members].sort((a, b) => {
+    const aTime = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const bTime = b.created_at ? new Date(b.created_at).getTime() : 0;
+    return bTime - aTime;
+  });
 
   if (loading) {
     return (
@@ -213,7 +227,7 @@ export default function AdminDashboard() {
   if (!isAdmin) {
     return (
       <div className="bg-white rounded-2xl shadow-xl p-8 max-w-md mx-auto text-center space-y-4 my-12">
-        <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto font-bold text-lg">!</div>
+        <div className="w-12 h-12 bg-scarlet-100 text-scarlet rounded-full flex items-center justify-center mx-auto font-bold text-lg">!</div>
         <h1 className="text-lg font-black text-gray-900 uppercase">Unauthorized Access</h1>
         <p className="text-xs text-gray-500">{error}</p>
         <button
@@ -228,103 +242,81 @@ export default function AdminDashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Pending Applications Queue */}
-      <div className="bg-white rounded-2xl shadow-xl border border-gray-200 p-6 space-y-6">
+      <div className="bg-white rounded-2xl shadow-xl border border-gray-200 p-6 space-y-5">
         <div className="flex justify-between items-center border-b border-gray-100 pb-4">
-          <h2 className="text-sm font-black text-gray-900 uppercase tracking-wide">
-            Pending Applications ({pendingUsers.length})
-          </h2>
+          <div>
+            <h2 className="text-sm font-black text-gray-900 uppercase tracking-wide">New member signups</h2>
+            <p className="text-[11px] text-gray-500 mt-1">{members.length} members. New accounts are active as soon as they join.</p>
+          </div>
           <button
-            onClick={fetchPendingApplications}
-            className="text-xs text-blue-600 font-bold hover:underline cursor-pointer uppercase tracking-wider"
+            onClick={fetchMembers}
+            className="text-xs text-[#a16207] font-bold hover:underline cursor-pointer uppercase tracking-wider"
           >
-            🔄 Refresh Queue
+            Refresh
           </button>
         </div>
 
-        {pendingUsers.length === 0 ? (
-          <div className="text-center py-12 space-y-2">
-            <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">No pending applications in queue</p>
-            <p className="text-[11px] text-gray-500">All new member applications have been processed.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {pendingUsers.map((user) => {
-              const isFemaleUser = user.gender?.toLowerCase() === "female";
-              const isApproving = actionLoadingId === user.user_id;
-
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-3">Signups per day, last 14 days</p>
+          <div className="flex items-end gap-1.5 h-36">
+            {signupDays.map((day, index) => {
+              const count = signupCounts[index];
+              const height = Math.max(count === 0 ? 4 : 8, Math.round((count / peakSignups) * 100));
               return (
-                <div key={user.id} className="border border-gray-200 rounded-xl p-5 space-y-4 bg-gray-50/50 hover:shadow-md transition relative">
-                  
-                  <div className="flex items-center gap-4 border-b border-gray-200/60 pb-4">
-                    <div 
-                      onClick={() => setAdminModalProfile(user)}
-                      className="w-16 h-20 rounded-lg bg-gray-200 border border-gray-300 overflow-hidden shadow-inner flex items-center justify-center shrink-0 cursor-pointer hover:opacity-80 transition"
-                      title="View complete signup info"
-                    >
-                      {user.photo_url ? (
-                        <img src={user.photo_url} alt="Profile Identity" className="w-full h-full object-cover" />
-                      ) : (
-                        <span className="text-[10px] text-gray-400">No Img</span>
-                      )}
-                    </div>
-                    <div className="flex-1 flex flex-col items-start gap-1">
-                      <span className="px-2.5 py-1 bg-amber-100 text-amber-800 text-[10px] font-black uppercase rounded-full tracking-wider">
-                        Pending Review
-                      </span>
-                      <div>
-                        <h3 
-                          onClick={() => setAdminModalProfile(user)}
-                          className={`text-sm font-black uppercase inline-block px-2 py-0.5 rounded shadow-2xl cursor-pointer hover:underline ${
-                            isFemaleUser ? "bg-pink-200 text-gray-900" : "bg-blue-200 text-gray-900"
-                          }`}
-                          title="View complete signup info"
-                        >
-                          {user.first_name} {user.last_name}
-                        </h3>
-                        <p className="text-xs font-mono text-blue-600 font-bold mt-1">@{user.username}</p>
-                      </div>
-                    </div>
-                  </div>
+                <div key={day.toISOString()} className="flex-1 flex flex-col items-center justify-end h-full gap-1">
+                  <span className="text-[10px] font-bold text-gray-700">{count}</span>
+                  <div className="w-full rounded-t bg-brand" style={{ height: `${height}%` }} title={`${count} on ${day.toLocaleDateString()}`} />
+                  <span className="text-[9px] text-gray-400">{day.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
 
-                  <div className="grid grid-cols-2 gap-y-2 text-xs text-gray-700">
-                    <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Email:</span> {user.email}</div>
-                    <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Mobile:</span> {user.mobile_phone || "N/A"}</div>
-                    <div><span className="font-bold text-gray-400 uppercase text-[10px] block">DOB:</span> {user.dob} ({calculateAge(user.dob)})</div>
-                    <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Gender:</span> {user.gender || "N/A"}</div>
-                    <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Religion:</span> {user.religion || "N/A"}</div>
-                    <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Employment:</span> {user.employment_status || "N/A"}</div>
-                  </div>
-
-                  <div className="text-xs text-gray-700 pt-1 border-t border-gray-200/60">
-                    <span className="font-bold text-gray-400 uppercase text-[10px] block">Residential Address:</span>
-                    <span className="font-medium text-gray-900">{user.address}</span>
-                  </div>
-
-                  <div className="flex gap-3 pt-3 border-t border-gray-200">
-                    <button
-                      type="button"
-                      disabled={isApproving}
-                      onClick={() => setConfirmModal({
-                        isOpen: true,
-                        type: "delete_user",
-                        relationId: null,
-                        targetName: user.username,
-                        targetUserId: user.user_id,
-                      })}
-                      className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold uppercase tracking-wider shadow transition cursor-pointer disabled:opacity-50"
-                    >
-                      ✕ Reject
+      <div className="bg-white rounded-2xl shadow-xl border border-gray-200 overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-100">
+          <h2 className="text-sm font-black text-gray-900 uppercase tracking-wide">Newest members</h2>
+        </div>
+        {newestMembers.length === 0 ? (
+          <p className="px-6 py-10 text-center text-xs text-gray-400">No members yet.</p>
+        ) : (
+          <div className="divide-y divide-gray-100">
+            {newestMembers.map((user) => {
+              const isFemaleUser = user.gender?.toLowerCase() === "female";
+              const joined = user.created_at ? new Date(user.created_at).toLocaleString() : "Unknown";
+              const deleting = deleteLoadingUserId === user.user_id;
+              return (
+                <div key={user.id || user.user_id} className="flex items-center gap-4 px-6 py-4">
+                  <button type="button" onClick={() => withPrivateInfo(supabase, user).then(setAdminModalProfile)} style={gemBorderStyle(user.balance_cents)} className="w-12 h-12 rounded-lg bg-gray-100 border-[3px] overflow-hidden shrink-0 cursor-pointer">
+                    {user.photo_url ? (
+                      <img src={user.photo_url} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-[10px] text-gray-400">No photo</span>
+                    )}
+                  </button>
+                  <div className="min-w-0 flex-1 text-left">
+                    <button type="button" onClick={() => withPrivateInfo(supabase, user).then(setAdminModalProfile)} className={`text-xs font-black uppercase px-2 py-0.5 rounded cursor-pointer ${isFemaleUser ? "bg-pink-200 text-gray-900" : "bg-blue-200 text-gray-900"}`}>
+                      {user.first_name} {user.last_name}
                     </button>
-                    <button
-                      type="button"
-                      disabled={isApproving}
-                      onClick={() => handleApprove(user.user_id, user.username)}
-                      className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider shadow transition cursor-pointer disabled:opacity-50"
-                    >
-                      {isApproving ? "Processing..." : "✓ Accept"}
-                    </button>
+                    <button type="button" onClick={() => openPayDialog(user.username)} className="text-xs font-mono text-[#a16207] font-bold mt-1 cursor-pointer hover:underline"><Handle name={user.username} /></button>
+                    <p className="text-[11px] text-gray-500 mt-0.5">Joined {joined}</p>
                   </div>
+                  <button
+                    type="button"
+                    disabled={deleting || user.username?.toLowerCase() === "kingdavid"}
+                    onClick={() => setConfirmModal({
+                      isOpen: true,
+                      type: "delete_user",
+                      relationId: null,
+                      targetName: user.username,
+                      targetUserId: user.user_id,
+                    })}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-xs font-bold bg-scarlet hover:bg-scarlet-dark text-white shadow transition cursor-pointer disabled:opacity-40"
+                  >
+                    <TrashMenuIcon className="h-3.5 w-3.5" />
+                    {deleting ? "Deleting..." : "Delete"}
+                  </button>
                 </div>
               );
             })}
@@ -336,24 +328,22 @@ export default function AdminDashboard() {
       {adminModalProfile && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-lg overflow-hidden transition-all text-left">
-            <div className={`p-4 flex justify-between items-center font-bold ${
-              isFemaleModal ? "bg-pink-200 text-gray-900" : "bg-blue-200 text-gray-900"
-            }`}>
-              <h3 className="text-base font-bold">
+            <div className="bg-[#000000] text-white p-4 flex justify-between items-center font-bold">
+              <h3 className="text-base font-bold text-white">
                 Signup Info: {adminModalProfile.first_name} {adminModalProfile.last_name}
               </h3>
               <button
                 onClick={() => setAdminModalProfile(null)}
-                className="text-gray-700 hover:text-black text-lg leading-none cursor-pointer"
+                className="text-gray-400 hover:text-white text-lg leading-none cursor-pointer"
               >
                 ✕
               </button>
             </div>
-            <div className={`h-1 ${isFemaleModal ? "bg-pink-300" : "bg-blue-300"}`} />
+            <div className="h-1 bg-brand" />
 
             <div className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
               <div className="flex items-center gap-4 pb-4 border-b border-gray-100">
-                <div className="w-20 h-24 rounded-lg bg-gray-100 border border-gray-300 overflow-hidden shrink-0 flex items-center justify-center">
+                <div style={gemBorderStyle(adminModalProfile?.balance_cents)} className="w-20 h-24 rounded-lg bg-gray-100 border-[3px] overflow-hidden shrink-0 flex items-center justify-center">
                   {adminModalProfile.photo_url ? (
                     <img src={adminModalProfile.photo_url} alt="Profile" className="w-full h-full object-cover" />
                   ) : (
@@ -362,7 +352,7 @@ export default function AdminDashboard() {
                 </div>
                 <div className="space-y-1 text-xs">
                   <p><span className="font-bold text-gray-400 uppercase text-[10px]">Full Name:</span> {adminModalProfile.first_name} {adminModalProfile.last_name}</p>
-                  <p><span className="font-bold text-gray-400 uppercase text-[10px]">Username:</span> @{adminModalProfile.username}</p>
+                  <p><span className="font-bold text-gray-400 uppercase text-[10px]">Username:</span> <Handle name={adminModalProfile.username} /></p>
                   <p><span className="font-bold text-gray-400 uppercase text-[10px]">Email:</span> {adminModalProfile.email}</p>
                   <p><span className="font-bold text-gray-400 uppercase text-[10px]">Mobile Phone:</span> {adminModalProfile.mobile_phone || "N/A"}</p>
                 </div>
@@ -373,7 +363,7 @@ export default function AdminDashboard() {
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Gender:</span> {adminModalProfile.gender || "N/A"}</div>
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Religion:</span> {adminModalProfile.religion || "N/A"}</div>
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Employment:</span> {adminModalProfile.employment_status || "N/A"}</div>
-                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Approval Status:</span> {adminModalProfile.is_approved ? "Approved" : "Pending Review"}</div>
+                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Joined:</span> {adminModalProfile.created_at ? new Date(adminModalProfile.created_at).toLocaleString() : "Unknown"}</div>
               </div>
 
               <div className="text-xs text-gray-700 pt-2 border-t border-gray-100">
@@ -395,16 +385,15 @@ export default function AdminDashboard() {
                       targetUserId: profToDel.user_id,
                     });
                   }}
-                  className="px-4 py-2 rounded text-xs font-bold bg-[#800000] hover:bg-[#660000] text-white shadow transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-xs font-bold bg-scarlet hover:bg-scarlet-dark text-white shadow transition cursor-pointer"
                 >
+                  <TrashMenuIcon className="h-3.5 w-3.5" />
                   DELETE USER
                 </button>
                 <button
                   type="button"
                   onClick={() => setAdminModalProfile(null)}
-                  className={`px-6 py-2 rounded text-xs font-bold shadow transition cursor-pointer ${
-                    isFemaleModal ? "bg-pink-200 hover:bg-pink-300 text-gray-900" : "bg-blue-200 hover:bg-blue-300 text-gray-900"
-                  }`}
+                  className="px-6 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
                 >
                   Close
                 </button>
@@ -418,21 +407,21 @@ export default function AdminDashboard() {
       {confirmModal.isOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden transition-all text-left">
-            <div className="bg-[#800000] text-white p-4 flex justify-between items-center font-bold">
+            <div className="bg-[#000000] text-white p-4 flex justify-between items-center font-bold">
               <h3 className="text-base font-bold text-white">
                 Delete User Entirely
               </h3>
               <button
                 onClick={() => setConfirmModal({ isOpen: false, type: null, relationId: null, targetName: null, targetUserId: null })}
-                className="text-red-100 hover:text-white text-lg leading-none cursor-pointer"
+                className="text-gray-400 hover:text-white text-lg leading-none cursor-pointer"
               >
                 ✕
               </button>
             </div>
-            <div className="h-1 bg-[#660000]" />
+            <div className="h-1 bg-brand" />
 
             <div className="p-5 space-y-4">
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3.5 text-xs text-red-900 leading-relaxed">
+              <div className="bg-scarlet-50 border border-scarlet-200 rounded-lg p-3.5 text-xs text-scarlet-800 leading-relaxed">
                 Are you sure you want to completely delete @<strong>{confirmModal.targetName}</strong>? This will reset all profile, wall, and account data entirely while preserving transaction records.
               </div>
 
@@ -447,7 +436,7 @@ export default function AdminDashboard() {
                 <button
                   type="button"
                   onClick={executeDeleteUserFull}
-                  className="w-1/2 py-2.5 rounded text-sm font-bold bg-[#800000] hover:bg-[#660000] text-white shadow transition cursor-pointer"
+                  className="w-1/2 py-2.5 rounded text-sm font-bold bg-scarlet hover:bg-scarlet-dark text-white shadow transition cursor-pointer"
                 >
                   Confirm Delete
                 </button>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bag" x1="20" y1="24" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3f3f46"/>
+      <stop offset=".45" stop-color="#18181b"/>
+      <stop offset="1" stop-color="#09090b"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="36" y1="40" x2="92" y2="96" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="tag" x1="88" y1="34" x2="112" y2="58" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fef3c7"/>
+      <stop offset="1" stop-color="#d6d3d1"/>
+    </linearGradient>
+  </defs>
+  <!-- floor shadow -->
+  <ellipse cx="64" cy="112" rx="42" ry="8" fill="#000" fill-opacity=".35"/>
+  <!-- body bag outline (human-length pouch) -->
+  <path d="M28 46c0-10 10-18 36-18s36 8 36 18v46c0 12-12 22-36 22S28 104 28 92V46Z" fill="url(#bag)" stroke="#52525b" stroke-width="2"/>
+  <path d="M34 50c2-8 12-14 30-14s28 6 30 14v40c-2 8-12 14-30 14s-28-6-30-14V50Z" fill="url(#sheen)"/>
+  <!-- center zipper track -->
+  <path d="M64 32v72" stroke="#71717a" stroke-width="3" stroke-linecap="round"/>
+  <path d="M64 32v72" stroke="#a1a1aa" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <!-- zipper teeth -->
+  <g stroke="#d4d4d8" stroke-width="1.6" stroke-linecap="round">
+    <path d="M58 40h12M58 48h12M58 56h12M58 64h12M58 72h12M58 80h12M58 88h12M58 96h12"/>
+  </g>
+  <!-- zipper pull -->
+  <rect x="58" y="54" width="12" height="10" rx="2" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+  <path d="M64 64v10" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="64" cy="76" r="3.2" fill="#fafafa" stroke="#737373" stroke-width="1"/>
+  <!-- corner handles / loops -->
+  <path d="M34 42c-6-2-10 2-8 8" stroke="#a1a1aa" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+  <path d="M94 42c6-2 10 2 8 8" stroke="#a1a1aa" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+  <!-- toe / head taper seams -->
+  <path d="M40 38c8-6 40-6 48 0" stroke="#52525b" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M42 100c7 5 37 5 44 0" stroke="#52525b" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- ID toe tag -->
+  <path d="M90 36h18v14H90z" fill="url(#tag)" stroke="#a8a29e" stroke-width="1"/>
+  <path d="M90 36l4-6h10l4 6" fill="#f5f5f4" stroke="#a8a29e" stroke-width="1"/>
+  <path d="M94 42h10M94 46h8" stroke="#78716c" stroke-width="1.4" stroke-linecap="round"/>
+</svg>

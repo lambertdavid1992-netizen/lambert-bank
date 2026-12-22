@@ -4,6 +4,17 @@ import { useState, useEffect } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import Navbar, { Sidebar } from "@/components/Navbar";
+import RankAlerts from "@/components/RankAlerts";
+import GemLevelUp from "@/components/GemLevelUp";
+import PaySomeone from "@/components/PaySomeone";
+import { DonateHost } from "@/components/DonateDialog";
+import SiteNotice from "@/components/SiteNotice";
+import LeaveSite from "@/components/LeaveSite";
+import CallCenter from "@/components/CallCenter";
+import ProfileSetupGate from "@/components/ProfileSetupGate";
+import { patchCard } from "@/lib/socialUpgrade";
+import { readSession } from "@/lib/authSession";
+import { loginRedirect } from "@/lib/signInReturn";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -17,13 +28,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     setMounted(true);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("fresh")) {
+      url.searchParams.delete("fresh");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
     async function getUser() {
-      const { data: { session } } = await supabase.auth.getSession();
+      const session = await readSession(supabase);
       if (!session) {
-        router.push("/login");
+        const here = `${window.location.pathname}${window.location.search}`;
+        router.push(loginRedirect(here));
         return;
       }
-      if (session.user.email?.toLowerCase() === "lambertdavid1992@gmail.com") {
+      if (session.user.email?.toLowerCase() === "admin@admin.com") {
         setCurrentUsername("KingDavid");
       } else {
         const { data: profile } = await supabase
@@ -31,11 +48,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           .select("username")
           .eq("user_id", session.user.id)
           .single();
-        if (profile) setCurrentUsername(profile.username);
+        if (profile) {
+          setCurrentUsername(profile.username);
+        } else {
+          try { sessionStorage.removeItem("deezchats_active_token"); } catch { /* ignore */ }
+          await supabase.auth.signOut();
+          router.replace("/login?join=1");
+        }
       }
     }
     getUser();
   }, [router, supabase]);
+
+  useEffect(() => {
+    if (!currentUsername) return;
+    let stopped = false;
+    const ping = async () => {
+      if (stopped) return;
+      await patchCard(supabase, currentUsername, { lastSeen: new Date().toISOString() });
+    };
+    ping();
+    const timer = window.setInterval(ping, 60000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [currentUsername, supabase]);
 
   if (!mounted || !currentUsername) return null;
 
@@ -44,6 +82,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <Navbar currentUsername={currentUsername} />
       <div className="max-w-6xl mx-auto p-3 sm:p-6 flex flex-row gap-4 items-start w-full box-border">
         <Sidebar currentUsername={currentUsername} />
+        <RankAlerts username={currentUsername} />
+        <GemLevelUp supabase={supabase} username={currentUsername} />
+        <PaySomeone currentUsername={currentUsername} />
+        <DonateHost />
+        <SiteNotice />
+        <LeaveSite />
+        <CallCenter supabase={supabase} currentUsername={currentUsername} />
+        <ProfileSetupGate supabase={supabase} username={currentUsername} />
         <main className="flex-1 min-w-0 space-y-4">{children}</main>
       </div>
     </div>

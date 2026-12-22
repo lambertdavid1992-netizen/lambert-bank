@@ -1,9 +1,169 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { Fragment, useState, useEffect, useMemo, useRef, useCallback } from "react";
+import Handle, { ADMIN_CROWN_PATH, atName } from "@/components/AdminBadge";
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter, usePathname } from "next/navigation";
 import { useSessionTimer } from "@/components/SessionTimerProvider";
+import Wordmark from "@/components/Wordmark";
+import { MONEY_RANKS, moneyGemSrc, moneyRankFor, type MoneyRank } from "@/lib/moneyRanks";
+import { openPayDialog } from "@/components/PaySomeone";
+import RecipientLookup from "@/components/RecipientLookup";
+import FastField from "@/components/FastField";
+import { ClaimFundsButton, DollarCircle, FIRST_TIME_RANK_SECONDS, FundsDialog, GemDialog, NO_GEM_SRC, TIME_RANK_ZERO, TimeRankDialog, resolveTimeRank, timeRankFloorSeconds, timeRankName } from "@/components/ProfileRanks";
+import ChatLedgerIcon, { CallLedgerIcon, ChatKindGlyph, DirectionIcon, DonateLedgerIcon, ForwardLedgerIcon, GiftLedgerIcon, RefundGlyph, RefundLedgerIcon, ReplyLedgerIcon, RoomLedgerIcon, ScriptureLedgerIcon } from "@/components/ChatLedgerIcon";
+import { PetCareLedgerIcon, PetTxnLedgerIcon, parsePetCareTxn, parsePetTxn } from "@/components/PetCareIcon";
+import {
+  CHAT_KIND_LABEL,
+  loadCallLedger,
+  loadChatLedger,
+  loadGiftLedger,
+  chatTextLabel,
+  summarizeChat,
+  type CallLedgerEntry,
+  type ChatLedgerEntry,
+  type GiftLedgerEntry,
+} from "@/lib/chatLedger";
+import { CALL_CENTS_PER_SECOND, LEGACY_ROOM_TXN_PREFIX, ROOM_TXN_PREFIX, formatDuration } from "@/lib/socialUpgrade";
+import { readSession } from "@/lib/authSession";
+
+// Room fees are destroyed rather than paid to anyone; older ones were titled "Chat Fee: <room>".
+function roomTitle(title: string): string | null {
+  if (title.startsWith(ROOM_TXN_PREFIX)) return title;
+  if (title.startsWith(LEGACY_ROOM_TXN_PREFIX)) return ROOM_TXN_PREFIX + title.slice(LEGACY_ROOM_TXN_PREFIX.length);
+  return null;
+}
+
+type ReplyTxn = {
+  kind: "thread" | "photo";
+  direction: "sent" | "received";
+  username: string;
+  detail: string;
+};
+
+type RefundTxn = { direction: "sent" | "received"; username: string; detail: string };
+
+function refundDetail(rest: string) {
+  if (rest === "Thread" || rest === "Thread donation") return "Thread donation";
+  if (rest === "Gallery photo" || rest === "Gallery donation") return "Gallery donation";
+  if (rest.startsWith("Gallery comment")) {
+    const extra = rest.slice("Gallery comment".length).replace(/^ · /, "");
+    return extra ? `Gallery comment · ${extra}` : "Gallery comment";
+  }
+  if (rest.startsWith("Thread comment")) {
+    const extra = rest.slice("Thread comment".length).replace(/^ · /, "");
+    return extra ? `Thread comment · ${extra}` : "Thread comment";
+  }
+  return rest || "Gallery comment";
+}
+
+function parseRefundTxn(title: string): RefundTxn | null {
+  const match = title.match(/^Refund (to|from) @([A-Za-z0-9]+)(?: · (.+))?$/);
+  if (!match) return null;
+  return { direction: match[1] === "to" ? "sent" : "received", username: match[2], detail: refundDetail(match[3] || "") };
+}
+
+function TxnName({ username }: { username: string }) {
+  return (
+    <span
+      onClick={(event) => {
+        event.stopPropagation();
+        openPayDialog(username);
+      }}
+      className="cursor-pointer font-bold hover:underline"
+      title={`Pay ${atName(username)}`}
+    >
+      <Handle name={username} />
+    </span>
+  );
+}
+
+function LedgerTitle({ text }: { text: string }) {
+  const parts = text.split(/(@[A-Za-z0-9]+)/g);
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.startsWith("@") && part.length > 1 ? <TxnName key={`${part}-${index}`} username={part.slice(1)} /> : <span key={index}>{part}</span>
+      )}
+    </>
+  );
+}
+
+function RefundTxnLabel({ refund }: { refund: RefundTxn }) {
+  return (
+    <>
+      Refund {refund.direction === "sent" ? "to" : "from"} <TxnName username={refund.username} />
+    </>
+  );
+}
+
+function parseReplyTxn(title: string): ReplyTxn | null {
+  const match = title.match(/^(Thread|Gallery) comment (from|to) @(\S+?)(?: · (.+))?$/);
+  if (!match) return null;
+  return {
+    kind: match[1] === "Gallery" ? "photo" : "thread",
+    direction: match[2] === "to" ? "sent" : "received",
+    username: match[3],
+    detail: match[4] || "",
+  };
+}
+
+type ForwardTxn = { direction: "sent" | "received"; username: string; label: string };
+
+function parseForwardTxn(title: string): ForwardTxn | null {
+  const sent = title.match(/^Forwarded (photo|thread) to @([A-Za-z0-9]+)$/);
+  if (sent) return { direction: "sent", username: sent[2], label: sent[1] === "photo" ? "Forwarded photo" : "Forwarded thread" };
+  const received = title.match(/^(Photo|Thread) forwarded by @([A-Za-z0-9]+)$/);
+  if (received) return { direction: "received", username: received[2], label: received[1] === "Photo" ? "Forwarded photo" : "Forwarded thread" };
+  const opened = title.match(/^Opened (photo|thread) from @([A-Za-z0-9]+)$/);
+  if (opened) return { direction: "sent", username: opened[2], label: opened[1] === "photo" ? "Opened photo" : "Opened thread" };
+  const openedBy = title.match(/^(Photo|Thread) opened by @([A-Za-z0-9]+)$/);
+  if (openedBy) return { direction: "received", username: openedBy[2], label: openedBy[1] === "Photo" ? "Photo opened" : "Thread opened" };
+  return null;
+}
+
+type DonateTxn = { direction: "sent" | "received"; username: string; place: string };
+
+function parseDonateTxn(title: string): DonateTxn | null {
+  const sent = title.match(/^Donated to @([A-Za-z0-9]+) · (Gallery photo|Thread)$/);
+  if (sent) return { direction: "sent", username: sent[1], place: sent[2] };
+  const received = title.match(/^Donation from @([A-Za-z0-9]+) · (Gallery photo|Thread)$/);
+  if (received) return { direction: "received", username: received[1], place: received[2] };
+  return null;
+}
+
+function DonateTxnLabel({ item }: { item: DonateTxn }) {
+  return (
+    <>
+      {item.direction === "sent" ? "Donated to" : "Donation from"} <TxnName username={item.username} />
+    </>
+  );
+}
+
+function ForwardTxnLabel({ item }: { item: ForwardTxn }) {
+  const to = item.direction === "sent" && item.label.startsWith("Forwarded");
+  const from = item.direction === "received" && item.label.startsWith("Forwarded");
+  return (
+    <>
+      {item.label} {to ? "to" : from ? "by" : item.direction === "sent" ? "from" : "by"} <TxnName username={item.username} />
+    </>
+  );
+}
+
+function ReplyTxnLabel({ reply }: { reply: ReplyTxn }) {
+  return (
+    <>
+      {reply.kind === "photo" ? "Gallery comment" : "Thread comment"} {reply.direction === "sent" ? "to" : "from"} <TxnName username={reply.username} />
+    </>
+  );
+}
+import { formatCentsWithTenths, formatDollars, formatMoney, MAX_BALANCE_CENTS } from "@/lib/money";
+import { formatLiveMultiplier } from "@/lib/pets";
+import MoneyRise from "@/components/MoneyRise";
+import { aimDebit, debitSeen, showDebit } from "@/lib/replyCharge";
+import { showTheme } from "@/lib/theme";
+import { rememberOwnProfileLogin } from "@/lib/signInReturn";
+import { openSiteNotice } from "@/components/SiteNotice";
 
 interface Transaction {
   id: string;
@@ -15,6 +175,7 @@ interface Transaction {
   type: "DEBIT" | "CREDIT";
   centsAmount: number;
   balanceAfterCents: number;
+  toPendingCents?: number;
 }
 
 interface TimeBadge {
@@ -31,26 +192,30 @@ function getTransactionIcon(type: string, title: string = "") {
   const lower = title.toLowerCase();
   if (lower.includes("claim") || lower.includes("pending balance transfer")) {
     return (
-      <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 font-bold text-xs shadow-2xs relative overflow-hidden" title="Claim / Reward">
-        <svg className="w-5 h-5 text-gray-800" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="10" cy="10" r="7" />
-          <path d="M10 7.5v5m-1.5-3.5h3" />
-          <circle cx="17.5" cy="17.5" r="4.5" fill="white" stroke="currentColor" strokeWidth="2" />
-          <path d="M17.5 15.5v4m-2-2h4" />
-        </svg>
+      <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 shadow-2xs" title="Claim / Reward">
+        <DollarCircle className="h-5 w-5" />
+      </div>
+    );
+  }
+  if (lower.startsWith("refund ")) {
+    return (
+      <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 shadow-2xs" title="Refund">
+        <RefundGlyph className="w-4 h-4" />
       </div>
     );
   }
   if (lower.includes("admin capital injection")) {
     return (
-      <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 font-bold text-xs shadow-2xs" title="Admin Capital Injection">
-        👑
+      <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 shadow-2xs" title="Admin Capital Injection">
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" d={ADMIN_CROWN_PATH} />
+        </svg>
       </div>
     );
   }
-  if (type === "DEBIT" || lower.includes("transfer to")) {
+  if (type === "DEBIT" || type === "CREDIT" || lower.includes("transfer to")) {
     return (
-      <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 shadow-2xs" title="Outgoing Transfer">
+      <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 shadow-2xs" title={type === "CREDIT" ? "Incoming Transfer" : "Outgoing Transfer"}>
         <span className="text-sm font-bold">⇄</span>
       </div>
     );
@@ -61,6 +226,16 @@ function getTransactionIcon(type: string, title: string = "") {
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
       </svg>
     </div>
+  );
+}
+
+function MoneyGem({ rank }: { rank: MoneyRank }) {
+  return (
+    <img
+      src={moneyGemSrc(rank.name)}
+      alt=""
+      className="h-8 w-8 object-contain"
+    />
   );
 }
 
@@ -95,17 +270,16 @@ export default function CommBankStyleDashboard() {
 
   const [balanceCents, setBalanceCents] = useState<number | null>(null);
   const [accumulatedDays, setAccumulatedDays] = useState<number>(0);
-  const [currentBadge, setCurrentBadge] = useState<TimeBadge | null>(null);
-  const [nextBadge, setNextBadge] = useState<TimeBadge | null>(null);
   const [accumulatedSessionSeconds, setAccumulatedSessionSeconds] = useState<number>(0);
-  const [pendingCount, setPendingCount] = useState<number>(0);
-  const [friendRequestsCount, setFriendRequestsCount] = useState<number>(0);
 
   // Dynamic Session Timer, Multiplier & Live Total
-  const { accumulatedMs: activeSessionMilliseconds, pendingBalanceCents, multiplier, claimPendingBalance, addSessionDays, totalDays } = useSessionTimer();
+  const { accumulatedMs: activeSessionMilliseconds, pendingWholeCents, pendingTenthCents, multiplier, claimPendingBalance, addSessionDays } = useSessionTimer();
 
   const [allBadges, setAllBadges] = useState<TimeBadge[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [chatLedger, setChatLedger] = useState<Record<string, ChatLedgerEntry>>({});
+  const [giftLedger, setGiftLedger] = useState<Record<string, GiftLedgerEntry>>({});
+  const [callLedger, setCallLedger] = useState<Record<string, CallLedgerEntry>>({});
 
   const [recipient, setRecipient] = useState<string>("");
   const [dollarInput, setDollarInput] = useState<string>("");
@@ -118,6 +292,7 @@ export default function CommBankStyleDashboard() {
   // Input refs for native constraint tooltips
   const recipientInputRef = useRef<HTMLInputElement>(null);
   const dollarInputRef = useRef<HTMLInputElement>(null);
+  const authorizeRef = useRef<HTMLButtonElement>(null);
 
   // Admin Capital Injection Modal State
   const [showAdminModal, setShowAdminModal] = useState<boolean>(false);
@@ -128,48 +303,44 @@ export default function CommBankStyleDashboard() {
 
   // Local state for dashboard custom Add Days modal (++)
   const [showDashboardAddDaysModal, setShowDashboardAddDaysModal] = useState<boolean>(false);
+  const [showTimeBadge, setShowTimeBadge] = useState(false);
+  const [showGemInfo, setShowGemInfo] = useState(false);
+  const [showFunds, setShowFunds] = useState(false);
   const [dashboardAddDaysInput, setDashboardAddDaysInput] = useState<string>("");
 
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const ITEMS_PER_PAGE = 30;
 
-  // Floating money animation state
-  const [floatingCoins, setFloatingCoins] = useState<{ id: number; text: string; animType: 'floatUp' | 'top' }[]>([]);
-
-  const fetchBadgeCounts = useCallback(async () => {
-    if (!currentUsername) return;
-
-    if (currentUsername === "KingDavid") {
-      const { count, error } = await supabase
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .eq("is_approved", false);
-
-      if (!error && count !== null) {
-        setPendingCount(count);
-      }
-    }
-
-    const { count: friendCount, error: friendError } = await supabase
-      .from("friendships")
-      .select("*", { count: "exact", head: true })
-      .eq("receiver_username", currentUsername)
-      .eq("status", "pending");
-
-    if (!friendError && friendCount !== null) {
-      setFriendRequestsCount(friendCount);
-    }
-  }, [currentUsername, supabase]);
-
   useEffect(() => {
-    fetchBadgeCounts();
+    if (!currentUsername || transactions.length === 0) return;
+    let cancelled = false;
+    loadChatLedger(supabase, currentUsername)
+      .then((map) => {
+        if (!cancelled) setChatLedger(map);
+      })
+      .catch(() => {});
+    loadGiftLedger(supabase, currentUsername)
+      .then((map) => {
+        if (!cancelled) setGiftLedger(map);
+      })
+      .catch(() => {});
+    loadCallLedger(supabase, currentUsername)
+      .then((map) => {
+        if (!cancelled) setCallLedger(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUsername, transactions.length, supabase]);
 
-    const interval = setInterval(() => {
-      fetchBadgeCounts();
-    }, 3000);
-    return () => clearInterval(interval);
-  }, [fetchBadgeCounts]);
+  const chatTitle = (entry: ChatLedgerEntry) =>
+    entry.direction === "sent" ? `Message to ${atName(entry.counterpart)}` : `Message from ${atName(entry.counterpart)}`;
+  const giftTitle = (entry: GiftLedgerEntry) =>
+    entry.direction === "sent" ? `${entry.name} given to ${atName(entry.counterpart)}` : `${entry.name} received from ${atName(entry.counterpart)}`;
+  const callTitle = (entry: CallLedgerEntry) =>
+    `${entry.kind === "video" ? "Video call" : "Voice call"} ${entry.direction === "sent" ? "to" : "from"} ${atName(entry.counterpart)}`;
 
   const fetchLatestBalance = useCallback(async (username: string): Promise<number | null> => {
     const { data } = await supabase
@@ -189,7 +360,7 @@ export default function CommBankStyleDashboard() {
     setMounted(true);
     async function checkAuthAndApproval() {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        const session = await readSession(supabase);
 
         if (!session) {
           router.push("/login");
@@ -204,7 +375,7 @@ export default function CommBankStyleDashboard() {
         let approvedStatus = false;
         const nowIso = new Date().toISOString();
 
-        if (email.toLowerCase() === "lambertdavid1992@gmail.com") {
+        if (email.toLowerCase() === "admin@admin.com") {
           targetUser = "KingDavid";
           setCurrentUsername("KingDavid");
           approvedStatus = true;
@@ -231,9 +402,12 @@ export default function CommBankStyleDashboard() {
             targetUser = profile.username;
             setCurrentUsername(profile.username);
             setUserGender(profile.gender || "");
-            approvedStatus = Boolean(profile.is_approved);
+            approvedStatus = true;
+            if (!profile.is_approved) {
+              await supabase.from("profiles").update({ is_approved: true }).eq("user_id", session.user.id);
+            }
           } else {
-            router.push("/login");
+            console.error("Profile missing for signed-in user");
             return;
           }
         }
@@ -241,7 +415,6 @@ export default function CommBankStyleDashboard() {
         setIsApproved(approvedStatus);
       } catch (err) {
         console.error("Auth verification failed:", err);
-        router.push("/login");
       } finally {
         setAuthLoading(false);
       }
@@ -265,7 +438,7 @@ export default function CommBankStyleDashboard() {
           .upsert({ 
             username: currentUsername, 
             balance_cents: 0, 
-            is_approved: currentUsername === "KingDavid", 
+            is_approved: true, 
             accumulated_session_seconds: 0
           })
           .select()
@@ -309,6 +482,7 @@ export default function CommBankStyleDashboard() {
             type: t.type as "DEBIT" | "CREDIT",
             centsAmount: Number(t.cents_amount),
             balanceAfterCents: Number(t.balance_after_cents),
+            toPendingCents: Number(t.to_pending_cents) || 0,
           };
         });
         setTransactions(formattedTxns);
@@ -325,24 +499,10 @@ export default function CommBankStyleDashboard() {
     loadUserData();
   }, [currentUsername, mounted, loadUserData]);
 
-  // Instant local derivation of time ranks using live totalDays
-  useEffect(() => {
-    if (allBadges.length === 0) return;
-
-    const matchedCurrent = [...allBadges]
-      .reverse()
-      .find((b) => totalDays >= b.min_days) || allBadges[0];
-
-    const matchedNext = allBadges.find((b) => b.min_days > totalDays) || null;
-
-    setCurrentBadge(matchedCurrent);
-    setNextBadge(matchedNext);
-  }, [totalDays, allBadges]);
-
   const handleSignOut = async () => {
     if (currentUsername && isApproved) {
       try {
-        const localToken = sessionStorage.getItem("socialtime_active_token") || "";
+        const localToken = sessionStorage.getItem("deezchats_active_token") || "";
         await supabase.rpc("end_session_secure", {
           target_username: currentUsername,
           session_token: localToken,
@@ -352,8 +512,10 @@ export default function CommBankStyleDashboard() {
       }
     }
     await supabase.auth.signOut();
-    sessionStorage.removeItem("socialtime_active_token");
-    localStorage.removeItem("socialtime_cached_session_ms");
+    sessionStorage.removeItem("deezchats_active_token");
+    localStorage.removeItem("deezchats_cached_session_ms");
+    rememberOwnProfileLogin();
+    showTheme("gold");
     router.push("/login");
   };
 
@@ -377,9 +539,7 @@ export default function CommBankStyleDashboard() {
             if (typeof updated.balance_cents === "number") {
               setBalanceCents(updated.balance_cents);
             }
-            if (typeof updated.is_approved === "boolean") {
-              setIsApproved(updated.is_approved);
-            }
+            setIsApproved(true);
             if (typeof updated.accumulated_session_seconds === "number") {
               setAccumulatedSessionSeconds(updated.accumulated_session_seconds);
             }
@@ -417,28 +577,9 @@ export default function CommBankStyleDashboard() {
     return `TXN-${timeSlice}-${rand}`;
   };
 
-  const formatCurrency = (cents: number): string => {
-    const abs = Math.abs(cents);
-    const dollars = abs / 100;
-    return new Intl.NumberFormat("en-AU", {
-      style: "currency",
-      currency: "AUD",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(dollars);
-  };
-
-  const formatPendingCurrency = (amount: number): string => {
-    return new Intl.NumberFormat("en-AU", {
-      style: "currency",
-      currency: "AUD",
-      minimumFractionDigits: 3,
-      maximumFractionDigits: 3,
-    }).format(amount);
-  };
+  const formatCurrency = (cents: number): string => formatMoney(cents);
 
   const getTimerBreakdown = (ms: number) => {
-    const milliseconds = Math.floor((ms % 1000) / 10);
     const totalSeconds = Math.floor(ms / 1000);
     const seconds = totalSeconds % 60;
     const totalMinutes = Math.floor(totalSeconds / 60);
@@ -447,13 +588,12 @@ export default function CommBankStyleDashboard() {
     const hours = totalHours % 24;
     const days = Math.floor(totalHours / 24);
 
-    const pad = (n: number, z = 2) => String(n).padStart(z, "0");
+    const pad = (n: number) => String(n).padStart(2, "0");
     return {
       days: String(days),
       hours: pad(hours),
       mins: pad(minutes),
-      secs: pad(seconds),
-      ms: pad(milliseconds, 2)
+      secs: pad(seconds)
     };
   };
 
@@ -542,18 +682,27 @@ export default function CommBankStyleDashboard() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleOpenPayModal = async () => {
-    if (!isApproved) {
-      return alert("Account pending approval. Pay Someone feature is locked.");
-    }
-    await fetchLatestBalance(currentUsername);
-    if (balanceCents === null || balanceCents < 1) {
-      return;
-    }
-    setPayStep("INPUT");
-    setCompletedTxn(null);
-    setShowPayModal(true);
+  const handleOpenPayModal = () => {
+    openPayDialog();
   };
+
+  useEffect(() => {
+    const refresh = () => {
+      loadUserData();
+    };
+    const onBalance = (event: Event) => {
+      const cents = Number((event as CustomEvent<number>).detail);
+      if (Number.isFinite(cents)) setBalanceCents(cents);
+    };
+    window.addEventListener("deez-paid", refresh);
+    window.addEventListener("deez-balance", onBalance);
+    window.addEventListener("deez-balance-live", onBalance);
+    return () => {
+      window.removeEventListener("deez-paid", refresh);
+      window.removeEventListener("deez-balance", onBalance);
+      window.removeEventListener("deez-balance-live", onBalance);
+    };
+  }, [loadUserData]);
 
   const handleClosePayModal = () => {
     setShowPayModal(false);
@@ -574,7 +723,7 @@ export default function CommBankStyleDashboard() {
       return;
     }
 
-    const cleanRecipient = recipient.trim().replace(/^@/, "");
+    const cleanRecipient = (recipientInputRef.current?.value || recipient).trim().replace(/^@/, "");
     if (!cleanRecipient) {
       recipientInputRef.current?.setCustomValidity("Please enter a valid recipient username.");
       recipientInputRef.current?.reportValidity();
@@ -599,7 +748,7 @@ export default function CommBankStyleDashboard() {
       return;
     }
 
-    const parsedDollars = parseFloat(dollarInput);
+    const parsedDollars = parseFloat(dollarInputRef.current?.value || dollarInput);
     if (isNaN(parsedDollars) || parsedDollars <= 0) {
       dollarInputRef.current?.setCustomValidity("Please enter a valid amount.");
       dollarInputRef.current?.reportValidity();
@@ -620,6 +769,8 @@ export default function CommBankStyleDashboard() {
       return;
     }
 
+    setRecipient(recipientProfile.username);
+    setDollarInput(dollarInputRef.current?.value || dollarInput);
     setPayStep("CONFIRM");
   };
 
@@ -631,8 +782,13 @@ export default function CommBankStyleDashboard() {
       return;
     }
 
-    const cleanRecipient = recipient.trim().replace(/^@/, "");
-    const transferCents = Math.round(parseFloat(dollarInput) * 100);
+    const cleanRecipient = (recipientInputRef.current?.value || recipient).trim().replace(/^@/, "");
+    if (!cleanRecipient || cleanRecipient.toLowerCase() === currentUsername.toLowerCase()) {
+      openSiteNotice("Transfer blocked", "You cannot send funds to your own account.");
+      setPayStep("INPUT");
+      return;
+    }
+    const transferCents = Math.round(parseFloat(dollarInputRef.current?.value || dollarInput) * 100);
 
     if (transferCents > latestBal) {
       dollarInputRef.current?.setCustomValidity("Value exceeds available balance.");
@@ -656,7 +812,7 @@ export default function CommBankStyleDashboard() {
     });
 
     if (error) {
-      alert("Transfer failed: " + error.message);
+      openSiteNotice("Transfer failed", error.message);
       setPayStep("INPUT");
       return;
     }
@@ -664,7 +820,7 @@ export default function CommBankStyleDashboard() {
     const senderTxn: Transaction = {
       id: senderTxnId,
       dateTime: timestamp,
-      title: `Transfer to @${cleanRecipient}`,
+      title: `Transfer to ${atName(cleanRecipient)}`,
       senderName: currentUsername,
       recipientName: cleanRecipient,
       category: "Debit",
@@ -677,62 +833,56 @@ export default function CommBankStyleDashboard() {
     setTransactions((prev) => [senderTxn, ...prev]);
     setCurrentPage(1);
     setCompletedTxn(senderTxn);
+    aimDebit(authorizeRef.current);
+    showDebit(transferCents);
+    await debitSeen();
     setPayStep("RECEIPT");
   };
 
+  const reloadTransactions = async () => {
+    await fetchLatestBalance(currentUsername);
+    const { data: txnsData } = await supabase
+      .from("transactions")
+      .select("*")
+      .eq("username", currentUsername)
+      .order("created_at", { ascending: false });
+
+    if (txnsData && txnsData.length > 0) {
+      const formattedTxns: Transaction[] = txnsData.map((t) => {
+        const isSpecialBankTxn = t.title === "Admin Capital Injection" || t.title === "Pending Balance Transfer";
+        return {
+          id: t.id,
+          dateTime: t.date_time,
+          title: t.title,
+          senderName: isSpecialBankTxn ? undefined : (t.category === "Credit" ? (t.recipient_name || undefined) : currentUsername),
+          recipientName: isSpecialBankTxn ? currentUsername : (t.category === "Debit" ? (t.recipient_name || undefined) : currentUsername),
+          category: t.category as "Debit" | "Credit",
+          type: t.type as "DEBIT" | "CREDIT",
+          centsAmount: Number(t.cents_amount),
+          balanceAfterCents: Number(t.balance_after_cents),
+          toPendingCents: Number(t.to_pending_cents) || 0,
+        };
+      });
+      setTransactions(formattedTxns);
+    }
+  };
+
   const handleTransferPending = async () => {
-    if (!isApproved) {
-      return alert("Account pending approval. Transfer feature is locked.");
-    }
 
-    const claimableCentsBefore = Math.floor(pendingBalanceCents * 100 + 1e-9);
-    const claimableStr = formatCurrency(claimableCentsBefore);
     const success = await claimPendingBalance();
-
-    if (success) {
-      const animId = Date.now();
-      setFloatingCoins((prev) => [...prev, { id: animId, text: `+${claimableStr}`, animType: "floatUp" }]);
-      setTimeout(() => {
-        setFloatingCoins((prev) => prev.filter((item) => item.id !== animId));
-      }, 1200);
-
-      await fetchLatestBalance(currentUsername);
-      const { data: txnsData } = await supabase
-        .from("transactions")
-        .select("*")
-        .eq("username", currentUsername)
-        .order("created_at", { ascending: false });
-
-      if (txnsData && txnsData.length > 0) {
-        const formattedTxns: Transaction[] = txnsData.map((t) => {
-          const isSpecialBankTxn = t.title === "Admin Capital Injection" || t.title === "Pending Balance Transfer";
-          return {
-            id: t.id,
-            dateTime: t.date_time,
-            title: t.title,
-            senderName: isSpecialBankTxn ? undefined : (t.category === "Credit" ? (t.recipient_name || undefined) : currentUsername),
-            recipientName: isSpecialBankTxn ? currentUsername : (t.category === "Debit" ? (t.recipient_name || undefined) : currentUsername),
-            category: t.category as "Debit" | "Credit",
-            type: t.type as "DEBIT" | "CREDIT",
-            centsAmount: Number(t.cents_amount),
-            balanceAfterCents: Number(t.balance_after_cents),
-          };
-        });
-        setTransactions(formattedTxns);
-      }
-    }
+    if (success) await reloadTransactions();
   };
 
   const handleExecuteDashboardAddDays = async (e: React.FormEvent) => {
     e.preventDefault();
     const days = parseInt(dashboardAddDaysInput.trim(), 10);
     if (isNaN(days) || days <= 0) {
-      return alert("Please enter a valid positive number of days.");
+      return openSiteNotice("Add activity days", "Please enter a valid positive number of days.");
     }
 
     const success = await addSessionDays(days);
     if (!success) {
-      alert("Failed to add days.");
+      openSiteNotice("Add activity days", "Failed to add days.");
     } else {
       setShowDashboardAddDaysModal(false);
       setDashboardAddDaysInput("");
@@ -743,12 +893,12 @@ export default function CommBankStyleDashboard() {
   const handleAdminInject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (currentUsername !== "KingDavid") {
-      return alert("Unauthorized: Only KingDavid has admin privileges.");
+      return openSiteNotice("Admin only", "Unauthorized: Only KingDavid has admin privileges.");
     }
 
     const parsed = parseFloat(adminDollarInput);
     if (isNaN(parsed) || parsed <= 0) {
-      return alert("Please enter a valid injection amount.");
+      return openSiteNotice("Capital injection", "Please enter a valid injection amount.");
     }
 
     const injectCents = Math.round(parsed * 100);
@@ -761,20 +911,54 @@ export default function CommBankStyleDashboard() {
     });
 
     if (rpcError) {
-      alert("Failed to mint funds: " + rpcError.message);
-    } else {
-      setShowAdminModal(false);
-      setAdminDollarInput("");
-      await loadUserData();
-      window.location.reload();
+      openSiteNotice("Capital injection", "Failed to mint funds: " + rpcError.message);
+      return;
     }
+
+    const { data: refreshed } = await supabase
+      .from("profiles")
+      .select("balance_cents")
+      .eq("username", currentUsername)
+      .maybeSingle();
+    const balanceAfter = Number(refreshed?.balance_cents ?? (balanceCents ?? 0) + injectCents);
+    const minted: Transaction = {
+      id: generateTxnId(),
+      dateTime: getCurrentFormattedDateTime(),
+      title: "Admin Capital Injection",
+      recipientName: currentUsername,
+      category: "Credit",
+      type: "CREDIT",
+      centsAmount: injectCents,
+      balanceAfterCents: balanceAfter,
+    };
+    const { error: txnError } = await supabase.from("transactions").insert({
+      id: minted.id,
+      username: currentUsername,
+      recipient_name: currentUsername,
+      title: minted.title,
+      category: minted.category,
+      type: minted.type,
+      cents_amount: minted.centsAmount,
+      balance_after_cents: minted.balanceAfterCents,
+      date_time: minted.dateTime,
+    });
+    if (txnError) {
+      openSiteNotice("Capital injection", "The funds were added, but the transaction record was not saved: " + txnError.message);
+    }
+
+    setBalanceCents(balanceAfter);
+    setTransactions((prev) => [minted, ...prev]);
+    window.dispatchEvent(new CustomEvent("deez-balance", { detail: balanceAfter }));
+    setShowAdminModal(false);
+    setAdminDollarInput("");
+    setViewingTxn(minted);
   };
 
   const exportToCSV = (useFiltered: boolean = false) => {
     const dataSet = useFiltered ? filteredTransactions : transactions;
 
     if (dataSet.length === 0) {
-      return alert("No transactions available to export.");
+      return openSiteNotice("Nothing to export", "No transactions available to export.");
     }
 
     const headers = [
@@ -782,8 +966,8 @@ export default function CommBankStyleDashboard() {
       "Reference ID",
       "Description",
       "Category",
-      "Amount (AUD)",
-      "Balance (AUD)",
+      "Amount",
+      "Balance",
     ];
 
     const rows = dataSet.map((tx) => {
@@ -811,7 +995,7 @@ export default function CommBankStyleDashboard() {
 
     const fileTimestamp = new Date().toISOString().split("T")[0];
     link.setAttribute("href", url);
-    link.setAttribute("download", `SocialTime_Statement_${currentUsername}_${fileTimestamp}.csv`);
+    link.setAttribute("download", `deezchats_Statement_${currentUsername}_${fileTimestamp}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -824,7 +1008,7 @@ export default function CommBankStyleDashboard() {
       document.activeElement.blur();
     }
     const originalTitle = document.title;
-    document.title = "Social Time";
+    document.title = "DeezChats";
     setTimeout(() => {
       window.print();
       document.title = originalTitle;
@@ -836,7 +1020,7 @@ export default function CommBankStyleDashboard() {
       document.activeElement.blur();
     }
     const originalTitle = document.title;
-    document.title = "Social Time";
+    document.title = "DeezChats";
     setTimeout(() => {
       window.print();
       document.title = originalTitle;
@@ -850,7 +1034,7 @@ export default function CommBankStyleDashboard() {
   if (!mounted || authLoading) {
     return (
       <div className="py-20 text-center text-xs font-semibold text-gray-500">
-        Loading Social Time...
+        Loading <Wordmark chatsClassName="text-gray-900" />...
       </div>
     );
   }
@@ -859,120 +1043,94 @@ export default function CommBankStyleDashboard() {
   const liveTotalSeconds = Math.floor(liveTotalMs / 1000);
   const timerParts = getTimerBreakdown(liveTotalMs);
 
-  const claimableCents = Math.floor(pendingBalanceCents * 100 + 1e-9);
+  const claimableCents = pendingWholeCents;
   const isPayDisabled = balanceCents === null || balanceCents < 1;
 
-  const currentRankMinSeconds = currentBadge ? currentBadge.min_days * 86400 : 0;
-  const nextRankMinSeconds = nextBadge ? nextBadge.min_days * 86400 : currentRankMinSeconds + 86400;
-  const rankSpanSeconds = nextRankMinSeconds - currentRankMinSeconds;
+  const timeRank = resolveTimeRank(allBadges, liveTotalSeconds);
+  const currentBadge = timeRank.badge;
+  const nextBadge = timeRank.next;
+  const currentRankMinSeconds = timeRankFloorSeconds(timeRank.index, allBadges);
+  const nextRankMinSeconds = nextBadge ? timeRankFloorSeconds(timeRank.index + 1, allBadges) : currentRankMinSeconds + FIRST_TIME_RANK_SECONDS;
+  const rankSpanSeconds = Math.max(1, nextRankMinSeconds - currentRankMinSeconds);
   const secondsIntoRank = Math.max(0, liveTotalSeconds - currentRankMinSeconds);
 
-  const rawProgressPercent = nextBadge && rankSpanSeconds > 0 
-    ? (secondsIntoRank / rankSpanSeconds) * 100 
+  const rawProgressPercent = nextBadge
+    ? (secondsIntoRank / rankSpanSeconds) * 100
     : 100;
 
-  const progressPercent = nextBadge 
-    ? Number(Math.min(99.99, Math.max(0, rawProgressPercent)).toFixed(2)) 
+  const progressPercent = nextBadge
+    ? Number(Math.min(99.99, Math.max(0, rawProgressPercent)).toFixed(2))
     : 100.00;
 
   const radius = 16;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
 
-  const currentBadgeIndex = allBadges.findIndex((b) => b.title === currentBadge?.title);
-  const currentTier = currentBadgeIndex >= 0 ? Math.min(10, currentBadgeIndex + 1) : 1;
+  const currentTier = timeRank.index >= 0 ? Math.min(10, timeRank.index + 1) : 0;
+  const timeTitle = timeRankName(timeRank.index, currentBadge?.title || TIME_RANK_ZERO.title);
+  const timePhrase = currentBadge?.quirky_phrase || TIME_RANK_ZERO.phrase;
+  const timeImage = currentBadge ? `/badges/time/${currentBadge.file_name}` : TIME_RANK_ZERO.file;
   const isKingDavid = currentUsername.toLowerCase() === "kingdavid";
 
+  const moneyRank = balanceCents !== null ? moneyRankFor(balanceCents) : null;
   const formattedBalanceString = balanceCents !== null ? formatCurrency(balanceCents) : "$—";
-  const dynamicViewBoxWidth = Math.max(80, formattedBalanceString.length * 13.5);
+  const dynamicViewBoxWidth = Math.max(80, formattedBalanceString.length * 15);
 
-  const formattedPendingString = formatPendingCurrency(pendingBalanceCents);
-  const dynamicPendingViewBoxWidth = Math.max(80, formattedPendingString.length * 13.5);
+  const formattedPendingString = formatCentsWithTenths(pendingWholeCents, pendingTenthCents);
+  const dynamicPendingViewBoxWidth = Math.max(80, formattedPendingString.length * 15);
 
   const isActive = (path: string) => pathname === path;
 
   return (
     <div className="space-y-4">
-      <style>{`
-        @keyframes floatStraightUp {
-          0% { opacity: 0; transform: translate(-50%, 0px) scale(0.85); }
-          25% { opacity: 1; transform: translate(-50%, -10px) scale(1.05); }
-          100% { opacity: 0; transform: translate(-50%, -40px) scale(1); }
-        }
-        @keyframes fallDownTop {
-          0% { opacity: 0; transform: translate(-50%, -30px) scale(0.85); }
-          25% { opacity: 1; transform: translate(-50%, 4px) scale(1.05); }
-          100% { opacity: 0; transform: translate(-50%, 40px) scale(1); }
-        }
-      `}</style>
-
       <div className={`hidden ${isAnyReceiptOpen ? "" : "print:block"} pt-10 px-10 pb-4 mb-4 border-b-2 border-gray-900`}>
         <div className="flex justify-between items-start">
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-gray-900">SOCIAL TIME</h1>
-            <p className="text-xs text-gray-500 uppercase font-semibold mt-0.5">Official Account Statement</p>
+            <h1 className="text-2xl font-black tracking-tight"><Wordmark chatsClassName="text-gray-900" /></h1>
+            <p className="text-xs text-gray-500 uppercase font-semibold mt-0.5">DeezChats Credit Statement</p>
           </div>
           <div className="text-right text-xs text-gray-600 space-y-0.5">
-            <div>Account Holder: <strong>@{currentUsername}</strong></div>
+            <div>Member: <strong><Handle name={currentUsername} /></strong></div>
             <div>Date Requested: <strong>{getRequestedTimestamp()}</strong></div>
-            <div>Current Balance: <strong>{balanceCents !== null ? formatCurrency(balanceCents) : "$—"}</strong></div>
+            <div className="relative">Current Balance: <strong className="font-digital">{balanceCents !== null ? formatCurrency(balanceCents) : "$—"}</strong><MoneyRise /></div>
           </div>
         </div>
       </div>
-
-      {/* Pending Account Status Banner */}
-      {!isApproved && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-center justify-between shadow-xs print:hidden">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center font-bold text-base">
-              ⏳
-            </div>
-            <div>
-              <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wide">Account Pending Approval</h3>
-              <p className="text-[11px] text-amber-700">Your profile is currently under review by KingDavid. Some features like Pay Anyone and the Session Timer are locked.</p>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Dashboard Metrics Grid */}
       <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 print:hidden`}>
 
         {/* 1. BANK BALANCE CARD */}
-        <div className="bg-white rounded-xl border border-gray-200 p-2.5 sm:p-3 shadow-sm flex flex-col justify-between hover:shadow-md transition-all relative overflow-hidden">
-          <div className="flex-1">
-            <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Bank Balance</p>
+        <div className="bg-white rounded-xl border border-gray-200 p-2.5 sm:p-3 shadow-sm flex flex-col justify-between hover:shadow-md transition-all relative overflow-visible">
+          {balanceCents !== null && (
+            <button
+              type="button"
+              onClick={() => setShowGemInfo(true)}
+              className="absolute right-2 top-2 z-10 flex cursor-pointer flex-col items-center transition hover:scale-110"
+              title={moneyRank ? `${moneyRank.name} · view gem level` : "Basic · view gem levels"}
+            >
+              {moneyRank ? <MoneyGem rank={moneyRank} /> : <img src={NO_GEM_SRC} alt="" className="h-8 w-8 object-contain" />}
+              <span className="mt-0.5 text-[8px] font-black uppercase leading-none tracking-wide" style={{ color: moneyRank ? moneyRank.ink : "#a16207" }}>
+                {moneyRank ? moneyRank.name : "Basic"}
+              </span>
+            </button>
+          )}
+          <div className={`flex-1 ${balanceCents !== null ? "pr-12" : ""}`}>
+            <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Balance</p>
             <div className="relative w-full mt-0 mb-0">
+              <button type="button" onClick={() => setShowFunds(true)} title="Funds" className="block w-full cursor-pointer text-left">
               <svg className="w-full h-7 sm:h-8 block overflow-visible" viewBox={`0 0 ${dynamicViewBoxWidth} 32`} preserveAspectRatio="xMinYMid meet">
                 <text 
                   x="0" 
                   y="24" 
-                  className="font-extrabold font-mono fill-[#b8860b]"
-                  style={{ fontSize: '24px', fontWeight: 800 }}
+                  className="font-digital fill-brand-dark"
+                  style={{ fontSize: '24px', fontWeight: 700 }}
                 >
                   {formattedBalanceString}
                 </text>
               </svg>
-
-              {floatingCoins.map((coin) => (
-                <span
-                  key={coin.id}
-                  className={`absolute pointer-events-none z-30 font-mono font-black text-sm whitespace-nowrap ${
-                    coin.animType === "top"
-                      ? "top-0 left-1/2 -translate-x-1/2 text-[#b8860b]"
-                      : "top-1 left-1/2 -translate-x-1/2 text-[#0d8b07]"
-                  }`}
-                  style={{
-                    animation:
-                      coin.animType === "top"
-                        ? "fallDownTop 1.2s cubic-bezier(0.25, 1, 0.5, 1) forwards"
-                        : "floatStraightUp 1.2s cubic-bezier(0.25, 1, 0.5, 1) forwards",
-                    textShadow: "0 2px 4px rgba(0,0,0,0.15)",
-                  }}
-                >
-                  {coin.text}
-                </span>
-              ))}
+              </button>
+              <MoneyRise />
             </div>
           </div>
 
@@ -981,18 +1139,18 @@ export default function CommBankStyleDashboard() {
               <button
                 onClick={handleOpenPayModal}
                 disabled={isPayDisabled}
-                title={isPayDisabled ? "Minimum balance of $0.01 required" : "Pay Someone"}
+                title={isPayDisabled ? "Minimum balance of $0.01 required" : "Pay"}
                 className={`w-full h-8 font-bold text-xs px-3 rounded-lg shadow-xs transition flex items-center justify-center gap-1.5 ${
                   isPayDisabled
                     ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                    : "bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 cursor-pointer"
+                    : "bg-brand hover:bg-brand-hover text-gray-900 cursor-pointer"
                 }`}
               >
-                <span className="text-sm">⇄</span> Pay Someone
+                <span className="text-sm">⇄</span> Pay
               </button>
               <div className="flex items-center justify-center text-[11px] font-mono px-0.5 h-4 relative">
                 <span className={userGender === "Female" ? "text-pink-600 font-bold" : userGender === "Male" ? "text-blue-600 font-bold" : "text-gray-500"}>
-                  ID: @{currentUsername}
+                  ID: <Handle name={currentUsername} />
                 </span>
                 {currentUsername === "KingDavid" && (
                   <button
@@ -1000,7 +1158,7 @@ export default function CommBankStyleDashboard() {
                       setAdminDollarInput("");
                       setShowAdminModal(true);
                     }}
-                    className="absolute right-0 w-3.5 h-3.5 rounded bg-[#b8860b] hover:bg-[#d4a52b] text-gray-900 font-black text-[9px] flex items-center justify-center transition cursor-pointer shadow-xs font-sans leading-none"
+                    className="absolute right-0 w-3.5 h-3.5 rounded bg-brand-dark hover:bg-brand-hover text-gray-900 font-black text-[9px] flex items-center justify-center transition cursor-pointer shadow-xs font-sans leading-none"
                     title="Admin Capital Injection"
                   >
                     +
@@ -1018,19 +1176,19 @@ export default function CommBankStyleDashboard() {
               <span className={`text-xs font-mono font-extrabold block ${
                 userGender === "Female" ? "text-pink-600" : "text-blue-600"
               }`}>
-                x {multiplier.toFixed(2)}
+                x {formatLiveMultiplier(multiplier)}
               </span>
             </div>
 
-            <div className="flex-1 pr-12">
+            <div className="flex-1 pr-24">
               <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Pending Balance</p>
               <div className="relative w-full mt-0 mb-0">
                 <svg className="w-full h-7 sm:h-8 block overflow-visible" viewBox={`0 0 ${dynamicPendingViewBoxWidth} 32`} preserveAspectRatio="xMinYMid meet">
                   <text 
                     x="0" 
                     y="24" 
-                    className="font-extrabold font-mono fill-[#0d8b07]"
-                    style={{ fontSize: '24px', fontWeight: 800 }}
+                    className="font-digital fill-money"
+                    style={{ fontSize: '24px', fontWeight: 700 }}
                   >
                     {formattedPendingString}
                   </text>
@@ -1039,25 +1197,7 @@ export default function CommBankStyleDashboard() {
             </div>
 
             <div className="mt-0.5 pt-0.5 border-t border-gray-100 flex flex-col gap-0.5">
-              <button
-                onClick={handleTransferPending}
-                disabled={claimableCents < 3}
-                title={claimableCents < 3 ? "Minimum transfer amount is $0.03" : "Claim whole cents to bank balance"}
-                className={`w-full h-8 font-bold text-xs px-3 rounded-lg shadow-xs transition flex items-center justify-center gap-1.5 ${
-                  claimableCents < 3
-                    ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                    : "bg-[#0d8b07] hover:bg-[#0a6d05] text-gray-900 cursor-pointer shadow-sm"
-                }`}
-              >
-                <span className="relative w-5 h-5 inline-flex items-center justify-center shrink-0">
-                  <svg className="w-5 h-5 text-gray-800" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="10" cy="10" r="7" />
-                    <path d="M10 7.5v5m-1.5-3.5h3" />
-                    <circle cx="17.5" cy="17.5" r="4.5" fill={claimableCents < 3 ? "white" : "#0d8b07"} stroke="currentColor" strokeWidth="2" />
-                    <path d="M17.5 15.5v4m-2-2h4" />
-                  </svg>
-                </span> Claim
-              </button>
+              <ClaimFundsButton disabled={claimableCents < 3} onClick={() => void handleTransferPending()} />
               <div className="flex items-center justify-center text-[11px] text-gray-500 font-mono px-0.5 h-4">
                 Minimum transfer $0.03
               </div>
@@ -1065,24 +1205,33 @@ export default function CommBankStyleDashboard() {
           </div>
         )}
 
-        {/* 3. TOTAL ACTIVITY TIMER CARD */}
+        {/* 3. MEMBERSHIP TIMER CARD */}
         {isApproved && (
-          <div className="bg-white rounded-xl border border-gray-200 p-2.5 sm:p-3 shadow-sm flex flex-col justify-between hover:shadow-md transition-all relative">
+          <div
+            onClick={() => setShowTimeBadge(true)}
+            title="View time rank"
+            className="bg-white rounded-xl border border-gray-200 p-2.5 sm:p-3 shadow-sm flex flex-col justify-between hover:shadow-md transition-all relative cursor-pointer"
+          >
             <div className="flex items-start justify-between pb-1.5 border-b border-gray-100 mb-1.5">
               <div className="flex items-start gap-2.5 min-w-0 w-full">
-                <div className="relative w-9 h-9 shrink-0 mt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowTimeBadge(true)}
+                  title="View full time badge"
+                  className="relative w-9 h-9 shrink-0 mt-0.5 cursor-pointer"
+                >
                   <img
-                    src={`/badges/time/${currentBadge?.file_name || 'time-waster.png'}`}
-                    alt={currentBadge?.title || 'Time Waster'}
-                    className="w-full h-full object-contain drop-shadow-sm"
+                    src={timeImage}
+                    alt={timeTitle}
+                    className="h-full w-full rounded-full object-contain drop-shadow-sm"
                   />
-                </div>
+                </button>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between">
                     <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider truncate">TIME RANK</p>
 
-                    <div className="flex items-center" title={`Rank Tier ${currentTier}`}>
-                      {currentTier <= 5 ? (
+                    <div className="flex items-center" title={currentTier === 0 ? "Rank 0" : `Rank Tier ${currentTier}`}>
+                      {currentTier === 0 ? null : currentTier <= 5 ? (
                         <div className="flex items-center -space-x-1">
                           {Array.from({ length: currentTier }).map((_, idx) => (
                             <div key={idx} className="relative w-3.5 h-3.5 shrink-0">
@@ -1112,62 +1261,62 @@ export default function CommBankStyleDashboard() {
                     </div>
                   </div>
 
-                  <p className="text-xs font-bold text-gray-900 truncate">{currentBadge?.title || 'Time Waster'}</p>
-                  {currentBadge?.quirky_phrase && (
-                    <p className="text-[11px] text-gray-500 italic mt-0.2 leading-snug">
-                      &ldquo;{currentBadge.quirky_phrase}&rdquo;
-                    </p>
-                  )}
+                  <p className="text-xs font-bold text-gray-900 truncate">{timeTitle}</p>
+                  <p className="text-[11px] text-gray-500 italic mt-0.2 leading-snug">
+                    &ldquo;{timePhrase}&rdquo;
+                  </p>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center justify-between pt-0.5 pb-0.5">
-              <div className="flex flex-col">
-                <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">TOTAL ACTIVITY TIMER</p>
-                <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">MEMBERSHIP TIMER</p>
+                <div className="flex min-w-0 items-center gap-1.5">
                   {currentUsername === "KingDavid" && (
                     <button
-                      onClick={() => {
+                      onClick={(event) => {
+                        event.stopPropagation();
                         setDashboardAddDaysInput("");
                         setShowDashboardAddDaysModal(true);
                       }}
-                      className="w-3.5 h-3.5 rounded bg-[#0d8b07] hover:bg-[#0a6d05] text-white text-[9px] font-black flex items-center justify-center shadow-xs cursor-pointer transition shrink-0 self-center"
+                      className="w-3.5 h-3.5 rounded bg-money hover:bg-money-dark text-white text-[9px] font-black flex items-center justify-center shadow-xs cursor-pointer transition shrink-0 self-center"
                       title="Add Activity Days Window"
                     >
                       +
                     </button>
                   )}
-                  <div className="flex items-center gap-1 font-mono text-[#b8860b] text-base sm:text-lg font-black tracking-wide">
-                    <div className="flex flex-col items-center">
-                      <span>{timerParts.days}</span>
-                      <span className="text-[9px] text-gray-400 font-sans font-semibold tracking-tighter leading-none mt-0.5">D</span>
-                    </div>
-                    <span className="pb-2.5">:</span>
-                    <div className="flex flex-col items-center">
-                      <span>{timerParts.hours}</span>
-                      <span className="text-[9px] text-gray-400 font-sans font-semibold tracking-tighter leading-none mt-0.5">H</span>
-                    </div>
-                    <span className="pb-2.5">:</span>
-                    <div className="flex flex-col items-center">
-                      <span>{timerParts.mins}</span>
-                      <span className="text-[9px] text-gray-400 font-sans font-semibold tracking-tighter leading-none mt-0.5">M</span>
-                    </div>
-                    <span className="pb-2.5">:</span>
-                    <div className="flex flex-col items-center">
-                      <span>{timerParts.secs}</span>
-                      <span className="text-[9px] text-gray-400 font-sans font-semibold tracking-tighter leading-none mt-0.5">S</span>
-                    </div>
-                    <span className="pb-2.5">:</span>
-                    <div className="flex flex-col items-center">
-                      <span>{timerParts.ms}</span>
-                      <span className="text-[9px] text-gray-400 font-sans font-semibold tracking-tighter leading-none mt-0.5">MS</span>
+                  {/* Digits size to the space left beside the progress meter: each monospace character is ~0.6em, plus the gaps between D, H, M and S. */}
+                  <div className="@container min-w-0 flex-1">
+                    <div
+                      className="flex w-max items-center font-digital text-brand-dark font-bold leading-tight"
+                      style={{
+                        gap: "0.2em",
+                        fontSize: `clamp(8px, calc(100cqw / ${(
+                          0.6 * (timerParts.days.length + timerParts.hours.length + timerParts.mins.length + timerParts.secs.length + 3) + 1.9
+                        ).toFixed(2)}), 20px)`,
+                      }}
+                    >
+                      {[
+                        [timerParts.days, "D"],
+                        [timerParts.hours, "H"],
+                        [timerParts.mins, "M"],
+                        [timerParts.secs, "S"],
+                      ].map(([value, label], index) => (
+                        <Fragment key={label}>
+                          {index > 0 && <span className="pb-[0.75em]">:</span>}
+                          <div className="flex flex-col items-center">
+                            <span>{value}</span>
+                            <span className="text-[9px] text-gray-400 font-sans font-semibold tracking-tighter leading-none mt-0.5">{label}</span>
+                          </div>
+                        </Fragment>
+                      ))}
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white p-1 rounded-full shadow-xs shrink-0 ml-2">
+              <div className="shrink-0 ml-1.5">
                 {nextBadge ? (
                   <div className="relative w-12 h-12 flex items-center justify-center" title={`Rank progress: ${progressPercent.toFixed(2)}%`}>
                     <svg className="w-12 h-12 transform -rotate-90" viewBox="0 0 36 36">
@@ -1198,7 +1347,7 @@ export default function CommBankStyleDashboard() {
                     </div>
                   </div>
                 ) : (
-                  <div className="w-12 h-12 rounded-full border-2 border-emerald-100 bg-emerald-50 flex items-center justify-center text-emerald-600 shadow-2xs" title="Max Rank Achieved">
+                  <div className="w-12 h-12 rounded-full border-2 border-money-100 bg-money-50 flex items-center justify-center text-money" title="Max Rank Achieved">
                     <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
                       <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" />
                     </svg>
@@ -1211,7 +1360,7 @@ export default function CommBankStyleDashboard() {
       </div>
 
       {/* Transactions Table View */}
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden print:border-none print:shadow-none">
+      <div className={`bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden print:border-none print:shadow-none ${isAnyReceiptOpen ? "print:hidden" : ""}`}>
         <div className="p-4 sm:px-5 sm:py-4 border-b border-gray-200 flex flex-col md:flex-row justify-between md:items-center gap-3 bg-gray-50/50 print:hidden">
           <div>
             <div className="flex items-center gap-2">
@@ -1226,24 +1375,24 @@ export default function CommBankStyleDashboard() {
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <div className="relative w-full sm:w-72 group">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 group-focus-within:text-[#b8860b] transition-colors">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 group-focus-within:text-brand-dark transition-colors">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <circle cx="11" cy="11" r="8" />
                   <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-4.3-4.3" />
                 </svg>
               </div>
 
-              <input
+              <FastField
                 id="transaction-search"
                 name="search"
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onValue={setSearchQuery}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") setSearchQuery("");
                 }}
                 placeholder="Search ref ID, recipient, or amount..."
-                className="w-full pl-9 pr-8 py-2 text-xs text-gray-900 bg-gray-100 hover:bg-gray-100 focus:bg-white border border-gray-200 focus:border-[#e7b833] rounded-lg shadow-2xs focus:outline-none focus:ring-2 focus:ring-amber-100 transition-all placeholder:text-gray-400 font-medium"
+                className="w-full pl-9 pr-8 py-2 text-xs text-gray-900 bg-gray-100 hover:bg-gray-100 focus:bg-white border border-gray-200 focus:border-brand rounded-lg shadow-2xs focus:outline-none focus:ring-2 focus:ring-amber-100 transition-all placeholder:text-gray-400 font-medium"
               />
 
               {searchQuery && (
@@ -1284,7 +1433,7 @@ export default function CommBankStyleDashboard() {
                   <button
                     type="button"
                     onClick={() => exportToCSV(false)}
-                    className="w-full px-3 py-2 text-left hover:bg-amber-50 hover:text-[#b8860b] flex items-center justify-between cursor-pointer transition"
+                    className="w-full px-3 py-2 text-left hover:bg-amber-50 hover:text-brand-dark flex items-center justify-between cursor-pointer transition"
                   >
                     <span>Download Statement (CSV)</span>
                     <span className="text-[10px] text-gray-400">All</span>
@@ -1293,17 +1442,17 @@ export default function CommBankStyleDashboard() {
                     <button
                       type="button"
                       onClick={() => exportToCSV(true)}
-                      className="w-full px-3 py-2 text-left hover:bg-amber-50 hover:text-[#b8860b] flex items-center justify-between cursor-pointer transition"
+                      className="w-full px-3 py-2 text-left hover:bg-amber-50 hover:text-brand-dark flex items-center justify-between cursor-pointer transition"
                     >
                       <span>Download Filtered (CSV)</span>
-                      <span className="text-[10px] text-[#b8860b] font-semibold">{filteredTransactions.length}</span>
+                      <span className="text-[10px] text-brand-dark font-semibold">{filteredTransactions.length}</span>
                     </button>
                   )}
                   <div className="h-px bg-gray-100 my-1" />
                   <button
                     type="button"
                     onClick={handlePrintStatement}
-                    className="w-full px-3 py-2 text-left hover:bg-amber-50 hover:text-[#b8860b] flex items-center justify-between cursor-pointer transition"
+                    className="w-full px-3 py-2 text-left hover:bg-amber-50 hover:text-brand-dark flex items-center justify-between cursor-pointer transition"
                   >
                     <span>Print / Save Statement (PDF)</span>
                     <span className="text-[10px] text-gray-400">PDF</span>
@@ -1314,25 +1463,24 @@ export default function CommBankStyleDashboard() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto md:overflow-x-hidden">
           <table className="w-full table-auto text-left border-collapse print:bg-white">
             <thead>
               <tr className="bg-gray-100 text-gray-700 text-xs font-bold uppercase tracking-wider border-b border-gray-200 print:bg-gray-100 print:text-gray-900">
-                <th className="py-3 px-4 md:px-5 border-r border-gray-200">
+                <th className="w-full max-w-0 overflow-hidden py-3 px-2 md:px-5 border-r border-gray-200">
                   <span className="md:hidden">Type</span>
                   <span className="hidden md:inline">Transaction Information</span>
                 </th>
-                <th className="py-3 px-3 md:px-5 border-r border-gray-200 md:hidden">Date</th>
-                <th className="py-3 px-3 md:px-5 border-r border-gray-200 text-right md:hidden">Amount</th>
-                <th className="py-3 px-3 md:px-5 border-r border-gray-200 text-right hidden md:table-cell">Debits</th>
-                <th className="py-3 px-3 md:px-5 border-r border-gray-200 text-right hidden md:table-cell">Credits</th>
-                <th className="py-3 px-4 md:px-5 text-right">Balance</th>
+                <th className="w-px whitespace-nowrap py-3 px-1.5 border-r border-gray-200 text-right md:hidden">Amount</th>
+                <th className="py-3 px-3 md:w-px md:whitespace-nowrap md:px-4 border-r border-gray-200 text-right hidden md:table-cell">Debits</th>
+                <th className="py-3 px-3 md:w-px md:whitespace-nowrap md:px-4 border-r border-gray-200 text-right hidden md:table-cell">Credits</th>
+                <th className="w-px whitespace-nowrap py-3 px-1.5 md:px-4 text-right">Balance</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-sm print:divide-gray-300">
               {currentTransactions.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-gray-500 text-sm">
+                  <td colSpan={5} className="py-10 text-center text-gray-500 text-sm">
                     {searchQuery.trim() ? (
                       `No transactions matching "${searchQuery}".`
                     ) : (
@@ -1347,17 +1495,10 @@ export default function CommBankStyleDashboard() {
                               className={`transition cursor-pointer ${
                                 claimableCents < 3 
                                   ? "text-gray-400 cursor-not-allowed" 
-                                  : "text-[#0d8b07] hover:underline"
+                                  : "text-money hover:underline"
                               }`}
                             >
-                              <span className="relative w-4 h-4 inline-block align-middle shrink-0 mr-1">
-                                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                  <circle cx="10" cy="10" r="7" />
-                                  <path d="M10 7.5v5m-1.5-3.5h3" />
-                                  <circle cx="17.5" cy="17.5" r="4.5" fill="white" stroke="currentColor" strokeWidth="2" />
-                                  <path d="M17.5 15.5v4m-2-2h4" />
-                                </svg>
-                              </span> Claim Pending Balance {claimableCents < 3 ? "(Min $0.03)" : ""}
+                              <DollarCircle className="mr-1 h-4 w-4 align-middle" /> Claim Pending Balance {claimableCents < 3 ? "(Min $0.03)" : ""}
                             </button>
                           )}
                         </div>
@@ -1369,10 +1510,43 @@ export default function CommBankStyleDashboard() {
                 currentTransactions.map((tx) => {
                   const isCredit = tx.type === "CREDIT";
                   const isSpecial = tx.title === "Admin Capital Injection" || tx.title === "Pending Balance Transfer";
-                  const displayTitle = isSpecial
+                  const chat = chatLedger[tx.id];
+                  const giftEntry = giftLedger[tx.id];
+                  const callEntry = callLedger[tx.id];
+                  const room = roomTitle(tx.title);
+                  const refund = parseRefundTxn(tx.title);
+                  const reply = parseReplyTxn(tx.title);
+                  const forward = parseForwardTxn(tx.title);
+                  const donate = parseDonateTxn(tx.title);
+                  const petCare = parsePetCareTxn(tx.title);
+                  const petTxn = parsePetTxn(tx.title);
+                  const scripture = tx.title.startsWith("Scripture · ");
+                  const pendingNote = tx.toPendingCents ? `${formatCurrency(tx.toPendingCents)} to pending` : "";
+                  const subtitle = [donate ? donate.place : petCare ? petCare.detail : petTxn ? petTxn.detail : refund ? refund.detail : reply ? reply.detail : chat ? summarizeChat(chat) : giftEntry ? "Gift" : callEntry ? formatDuration(callEntry.seconds) : room ? "Social room" : "", pendingNote]
+                    .filter(Boolean)
+                    .join(" · ");
+                  const amountText = `${isCredit ? "+" : "-"}${formatCurrency(tx.centsAmount)}`;
+                  const balanceText = formatCurrency(tx.balanceAfterCents);
+                  const phoneMoney = (text: string) =>
+                    text.length >= 18 ? "text-[9px] leading-tight sm:text-[10px]" : text.length >= 12 ? "text-[10px] leading-tight" : "text-[11px]";
+                  const displayTitle = chat
+                    ? chatTitle(chat)
+                    : giftEntry
+                    ? giftTitle(giftEntry)
+                    : callEntry
+                    ? callTitle(callEntry)
+                    : room
+                    ? room
+                    : refund || reply || forward || donate
+                    ? ""
+                    : petCare
+                    ? petCare.title
+                    : petTxn
+                    ? petTxn.title
+                    : isSpecial
                     ? tx.title
                     : (tx.recipientName && tx.title.startsWith("Transfer to ")
-                        ? `Transfer to @${tx.recipientName}`
+                        ? `Transfer to ${atName(tx.recipientName)}`
                         : tx.title);
 
                   return (
@@ -1383,32 +1557,79 @@ export default function CommBankStyleDashboard() {
                       className="hover:bg-amber-50/50 cursor-pointer transition group print:bg-white print:hover:bg-transparent"
                     >
                       {/* Fixed mobile view: cleaned up the overflowing absolute tooltip */}
-                      <td className="py-3.5 px-4 md:px-5 border-r border-gray-100 print:border-gray-300 print:bg-white truncate">
-                        <div className="flex items-center gap-3">
-                          {getTransactionIcon(tx.type, tx.title)}
+                      <td className="w-full max-w-0 min-w-0 overflow-hidden py-3.5 px-2 md:px-5 border-r border-gray-100 print:border-gray-300 print:bg-white">
+                        <div className="flex items-center gap-1.5 md:gap-3">
+                          {chat ? (
+                            <ChatLedgerIcon meta={chat} direction={chat.direction} />
+                          ) : giftEntry ? (
+                            <GiftLedgerIcon direction={giftEntry.direction} />
+                          ) : callEntry ? (
+                            <CallLedgerIcon kind={callEntry.kind} direction={callEntry.direction} />
+                          ) : room ? (
+                            <RoomLedgerIcon />
+                          ) : refund ? (
+                            <RefundLedgerIcon direction={refund.direction} />
+                          ) : reply ? (
+                            <ReplyLedgerIcon kind={reply.kind} direction={reply.direction} />
+                          ) : forward ? (
+                            <ForwardLedgerIcon direction={forward.direction} />
+                          ) : donate ? (
+                            <DonateLedgerIcon direction={donate.direction} />
+                          ) : petCare ? (
+                            <PetCareLedgerIcon action={petCare.action} />
+                          ) : petTxn ? (
+                            <PetTxnLedgerIcon direction={isCredit ? "received" : "sent"} label={petTxn.title} />
+                          ) : scripture ? (
+                            <ScriptureLedgerIcon />
+                          ) : (
+                            <DirectionIcon direction={isCredit ? "received" : "sent"}>{getTransactionIcon(tx.type, tx.title)}</DirectionIcon>
+                          )}
+
+                          <div className="md:hidden min-w-0">
+                            <p className="text-xs font-semibold text-gray-900 truncate">
+                              {refund ? <RefundTxnLabel refund={refund} /> : reply ? <ReplyTxnLabel reply={reply} /> : forward ? <ForwardTxnLabel item={forward} /> : donate ? <DonateTxnLabel item={donate} /> : <LedgerTitle text={displayTitle} />}
+                            </p>
+                            <p className="truncate text-[10px] text-gray-500">{formatDateDDMMYYYY(tx.dateTime)}{subtitle ? ` · ${subtitle}` : ""}</p>
+                          </div>
 
                           <div className="hidden md:block flex-1 min-w-0">
-                            <div className="flex items-center justify-between">
-                              <span className="font-semibold text-gray-900 group-hover:text-[#b8860b] print:text-gray-900 print:group-hover:text-gray-900 transition truncate">
-                                {!isSpecial && tx.recipientName && tx.title.startsWith("Transfer to ") ? (
+                            <div className="relative flex items-center">
+                              <span className="min-w-0 font-semibold text-gray-900 group-hover:text-brand-dark print:text-gray-900 print:group-hover:text-gray-900 transition truncate group-hover:pr-24">
+                                {refund ? (
                                   <>
-                                    Transfer to{" "}
-                                    <span 
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        router.push(`/user/${tx.recipientName}`);
-                                      }}
-                                      className="text-[#b8860b] hover:underline font-bold cursor-pointer"
-                                      title={`View @${tx.recipientName}'s Profile & Portfolio`}
-                                    >
-                                      @{tx.recipientName}
-                                    </span>
+                                    <RefundTxnLabel refund={refund} />
+                                    {subtitle && <span className="font-medium text-gray-500"> · {subtitle}</span>}
+                                  </>
+                                ) : reply ? (
+                                  <>
+                                    <ReplyTxnLabel reply={reply} />
+                                    {subtitle && <span className="font-medium text-gray-500"> · {subtitle}</span>}
+                                  </>
+                                ) : forward ? (
+                                  <>
+                                    <ForwardTxnLabel item={forward} />
+                                    {subtitle && <span className="font-medium text-gray-500"> · {subtitle}</span>}
+                                  </>
+                                ) : donate ? (
+                                  <>
+                                    <DonateTxnLabel item={donate} />
+                                    {subtitle && <span className="font-medium text-gray-500"> · {subtitle}</span>}
+                                  </>
+                                ) : petCare ? (
+                                  <>
+                                    <LedgerTitle text={petCare.title} />
+                                    {subtitle && <span className="font-medium text-gray-500"> · {subtitle}</span>}
+                                  </>
+                                ) : subtitle ? (
+                                  <>
+                                    <LedgerTitle text={displayTitle} />
+                                    <span className="font-medium text-gray-500"> · {subtitle}</span>
                                   </>
                                 ) : (
-                                  displayTitle
+                                  <LedgerTitle text={displayTitle} />
                                 )}
                               </span>
-                              <span className="text-[10px] font-mono text-gray-400 opacity-0 group-hover:opacity-100 transition print:hidden shrink-0 ml-2">
+                              <span className="pointer-events-none absolute right-0 text-[10px] font-mono text-gray-400 opacity-0 group-hover:opacity-100 transition print:hidden">
                                 View Receipt ↗
                               </span>
                             </div>
@@ -1419,19 +1640,15 @@ export default function CommBankStyleDashboard() {
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3 md:px-5 border-r border-gray-100 print:border-gray-300 print:bg-white text-xs font-mono text-gray-600 md:hidden truncate">
-                        {formatDateDDMMYYYY(tx.dateTime)}
-                      </td>
-
-                      <td className="py-3.5 px-3 md:px-5 border-r border-gray-100 print:border-gray-300 print:bg-white text-right font-mono md:hidden truncate">
-                        <span className={`font-semibold ${isCredit ? "text-emerald-600" : "text-rose-600"}`}>
-                          {isCredit ? "+" : "-"}{formatCurrency(tx.centsAmount)}
+                      <td className="w-px whitespace-nowrap py-3.5 px-1.5 border-r border-gray-100 print:border-gray-300 print:bg-white text-right font-mono md:hidden">
+                        <span className={`font-semibold ${phoneMoney(amountText)} ${isCredit ? "text-money" : "text-scarlet"}`}>
+                          {amountText}
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-3 md:px-5 border-r border-gray-100 print:border-gray-300 print:bg-white text-right font-mono hidden md:table-cell truncate">
+                      <td className="py-3.5 px-3 md:w-px md:whitespace-nowrap md:px-4 border-r border-gray-100 print:border-gray-300 print:bg-white text-right font-mono hidden md:table-cell">
                         {!isCredit ? (
-                          <span className="font-semibold text-rose-600 print:text-rose-600">
+                          <span className="font-semibold text-scarlet print:text-scarlet">
                             -{formatCurrency(tx.centsAmount)}
                           </span>
                         ) : (
@@ -1439,9 +1656,9 @@ export default function CommBankStyleDashboard() {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-3 md:px-5 border-r border-gray-100 print:border-gray-300 print:bg-white text-right font-mono hidden md:table-cell truncate">
+                      <td className="py-3.5 px-3 md:w-px md:whitespace-nowrap md:px-4 border-r border-gray-100 print:border-gray-300 print:bg-white text-right font-mono hidden md:table-cell">
                         {isCredit ? (
-                          <span className="font-semibold text-emerald-600 print:text-emerald-600">
+                          <span className="font-semibold text-money print:text-money">
                             +{formatCurrency(tx.centsAmount)}
                           </span>
                         ) : (
@@ -1449,8 +1666,8 @@ export default function CommBankStyleDashboard() {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 md:px-5 text-right font-mono font-bold text-gray-900 print:text-gray-900 print:bg-white truncate">
-                        {formatCurrency(tx.balanceAfterCents)}
+                      <td className={`w-px whitespace-nowrap py-3.5 px-1.5 md:px-4 text-right md:text-sm font-digital font-bold text-gray-900 print:text-gray-900 print:bg-white ${phoneMoney(balanceText)}`}>
+                        {balanceText}
                       </td>
                     </tr>
                   );
@@ -1491,9 +1708,9 @@ export default function CommBankStyleDashboard() {
           <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-sm overflow-hidden transition-all text-left print:border-none print:shadow-none print:max-w-none">
             <div className="bg-[#000000] text-white p-4 flex justify-between items-center print:hidden font-bold">
               <h3 className="text-base font-bold text-white">
-                {payStep === "INPUT" && "Pay Someone"}
+                {payStep === "INPUT" && "Pay"}
                 {payStep === "CONFIRM" && "Review & Confirm Transfer"}
-                {payStep === "RECEIPT" && "OFFICIAL TRANSACTION RECEIPT"}
+                {payStep === "RECEIPT" && "CREDIT RECEIPT"}
               </h3>
               {payStep !== "RECEIPT" && (
                 <button
@@ -1504,7 +1721,7 @@ export default function CommBankStyleDashboard() {
                 </button>
               )}
             </div>
-            <div className="h-1 bg-[#e7b833] print:hidden" />
+            <div className="h-1 bg-brand print:hidden" />
 
             {payStep === "INPUT" && (
               <form onSubmit={handleReviewPayment} className="p-5 space-y-4">
@@ -1512,21 +1729,7 @@ export default function CommBankStyleDashboard() {
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
                     Recipient Payment ID (Username)
                   </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2 text-gray-500 font-semibold">@</span>
-                    <input
-                      ref={recipientInputRef}
-                      type="text"
-                      required
-                      placeholder="JohnSmith (Case Insensitive)"
-                      value={recipient}
-                      onChange={(e) => {
-                        e.target.setCustomValidity("");
-                        setRecipient(e.target.value.replace(/^@/, ""));
-                      }}
-                      className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded text-sm text-black focus:outline-none focus:border-[#e7b833]"
-                    />
-                  </div>
+                  <RecipientLookup value={recipient} onChange={setRecipient} currentUsername={currentUsername} inputRef={recipientInputRef} />
                   <p className="text-[11px] text-gray-400 mt-1">
                     Send funds securely across verified user accounts instantly!
                   </p>
@@ -1536,31 +1739,31 @@ export default function CommBankStyleDashboard() {
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Amount ($)</label>
                   <div className="relative">
                     <span className="absolute left-3 top-2 text-gray-500 font-semibold">$</span>
-                    <input
+                    <FastField
                       ref={dollarInputRef}
                       type="number"
                       step="0.01"
                       min="0.01"
                       max={balanceCents !== null ? balanceCents / 100 : undefined}
                       value={dollarInput}
-                      onChange={(e) => {
-                        e.target.setCustomValidity("");
-                        setDollarInput(e.target.value);
+                      onValue={(next) => {
+                        dollarInputRef.current?.setCustomValidity("");
+                        setDollarInput(next);
                       }}
                       placeholder="1.00"
-                      className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded text-sm text-black font-mono focus:outline-none focus:border-[#e7b833]"
+                      className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded text-sm text-black font-mono focus:outline-none focus:border-brand"
                     />
                   </div>
                   <div className="text-xs text-gray-500 mt-1 flex justify-between">
                     <span>Minimum: <strong>$0.01</strong></span>
-                    <span>Available: <strong>{balanceCents !== null ? formatCurrency(balanceCents) : "$—"}</strong></span>
+                    <span className="relative">Available: <strong className="font-digital">{balanceCents !== null ? formatCurrency(balanceCents) : "$—"}</strong><MoneyRise /></span>
                   </div>
                 </div>
 
                 <div className="bg-gray-50 p-3 rounded border border-gray-200 text-xs text-gray-600 space-y-1">
                   <div className="flex justify-between">
                     <span>From:</span>
-                    <span className="font-semibold text-gray-800">@{currentUsername}</span>
+                    <span className="font-semibold text-gray-800"><Handle name={currentUsername} /></span>
                   </div>
                 </div>
 
@@ -1574,7 +1777,7 @@ export default function CommBankStyleDashboard() {
                   </button>
                   <button
                     type="submit"
-                    className="w-1/2 py-2 rounded text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow transition cursor-pointer"
+                    className="w-1/2 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
                   >
                     Review Transfer
                   </button>
@@ -1598,16 +1801,16 @@ export default function CommBankStyleDashboard() {
                   <div className="flex justify-between items-center pb-2 border-b border-gray-200">
                     <span className="text-gray-500 uppercase tracking-wider font-semibold text-[10px]">Transfer Amount</span>
                     <span className="text-xl font-mono font-bold text-gray-900">
-                      ${parseFloat(dollarInput).toFixed(2)}
+                      {formatDollars(parseFloat(dollarInput))}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Sender ID:</span>
-                    <strong className="text-gray-900 font-mono text-sm">@{currentUsername}</strong>
+                    <strong className="text-gray-900 font-mono text-sm"><Handle name={currentUsername} /></strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Recipient ID:</span>
-                    <strong className="text-gray-900 font-mono text-sm">@{recipient.trim().replace(/^@/, "")}</strong>
+                    <strong className="text-gray-900 font-mono text-sm"><Handle name={recipient.trim().replace(/^@/, "")} /></strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Category:</span>
@@ -1615,7 +1818,7 @@ export default function CommBankStyleDashboard() {
                   </div>
                   <div className="flex justify-between pt-1 border-t border-gray-200">
                     <span className="text-gray-500">Remaining Balance:</span>
-                    <span className="font-mono font-semibold text-gray-800">
+                    <span className="font-digital text-gray-800">
                       {balanceCents !== null ? formatCurrency(balanceCents - Math.round(parseFloat(dollarInput) * 100)) : "$—"}
                     </span>
                   </div>
@@ -1630,9 +1833,10 @@ export default function CommBankStyleDashboard() {
                     Back / Edit
                   </button>
                   <button
+                    ref={authorizeRef}
                     type="button"
                     onClick={handleExecutePayment}
-                    className="w-1/2 py-2 rounded text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow transition cursor-pointer"
+                    className="w-1/2 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
                   >
                     Authorize & Send
                   </button>
@@ -1645,8 +1849,8 @@ export default function CommBankStyleDashboard() {
                 <div className="hidden print:block pb-4 mb-4 border-b border-gray-300 text-left">
                   <div className="flex justify-between items-start">
                     <div>
-                      <h1 className="text-xl font-black text-gray-900">SOCIAL TIME</h1>
-                      <p className="text-xs uppercase tracking-wider text-gray-500 font-bold">OFFICIAL TRANSACTION RECEIPT</p>
+                      <h1 className="text-xl font-black"><Wordmark chatsClassName="text-gray-900" /></h1>
+                      <p className="text-xs uppercase tracking-wider text-gray-500 font-bold">CREDIT RECEIPT</p>
                     </div>
                     <div className="text-right text-xs text-gray-600">
                       <div>Date Requested: <strong>{getRequestedTimestamp()}</strong></div>
@@ -1655,11 +1859,11 @@ export default function CommBankStyleDashboard() {
                 </div>
 
                 <div>
-                  <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold mb-1.5 bg-rose-100 text-rose-800 print:bg-rose-100 print:text-rose-800">
+                  <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold mb-1.5 bg-scarlet-100 text-scarlet-800 print:bg-scarlet-100 print:text-scarlet-800">
                     Settled Transfer
                   </span>
                   <h4 className="text-xl font-extrabold text-gray-900">
-                    {completedTxn.recipientName ? `Transfer to @${completedTxn.recipientName}` : completedTxn.title}
+                    {completedTxn.recipientName ? <LedgerTitle text={`Transfer to ${atName(completedTxn.recipientName)}`} /> : <LedgerTitle text={completedTxn.title} />}
                   </h4>
                   <p className="text-xs text-gray-500 mt-0.5 font-mono">Reference: {completedTxn.id}</p>
                 </div>
@@ -1668,19 +1872,19 @@ export default function CommBankStyleDashboard() {
                   <div className="flex justify-between items-center pb-2 border-b border-gray-200">
                     <span className="text-gray-500 font-medium">Total Amount</span>
                     <span className={`text-base font-mono font-black ${
-                      completedTxn.type === "CREDIT" ? "text-emerald-600 print:text-emerald-600" : "text-rose-600 print:text-rose-600"
+                      completedTxn.type === "CREDIT" ? "text-money print:text-money" : "text-scarlet print:text-scarlet"
                     }`}>
                       {completedTxn.type === "CREDIT" ? "+" : "-"}{formatCurrency(completedTxn.centsAmount)}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Sender ID</span>
-                    <span className="font-semibold text-gray-900 font-mono">@{completedTxn.senderName || currentUsername}</span>
+                    <span className="font-semibold text-gray-900 font-mono"><Handle name={completedTxn.senderName || currentUsername} /></span>
                   </div>
                   {completedTxn.recipientName && (
                     <div className="flex justify-between">
                       <span className="text-gray-500">Recipient ID</span>
-                      <span className="font-semibold text-gray-900 font-mono">@{completedTxn.recipientName}</span>
+                      <span className="font-semibold text-gray-900 font-mono"><Handle name={completedTxn.recipientName} /></span>
                     </div>
                   )}
                   <div className="flex justify-between">
@@ -1693,7 +1897,7 @@ export default function CommBankStyleDashboard() {
                   </div>
                   <div className="flex justify-between pt-1 border-t border-gray-200">
                     <span className="text-gray-500">Running Balance</span>
-                    <span className="font-mono font-bold text-gray-900">
+                    <span className="font-digital font-bold text-gray-900">
                       {formatCurrency(viewingTxn?.balanceAfterCents ?? completedTxn.balanceAfterCents)}
                     </span>
                   </div>
@@ -1710,7 +1914,7 @@ export default function CommBankStyleDashboard() {
                   <button
                     type="button"
                     onClick={handleClosePayModal}
-                    className="w-1/2 py-2 rounded text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow transition cursor-pointer"
+                    className="w-1/2 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
                   >
                     Done
                   </button>
@@ -1734,7 +1938,7 @@ export default function CommBankStyleDashboard() {
                 ✕
               </button>
             </div>
-            <div className="h-1 bg-[#e7b833]" />
+            <div className="h-1 bg-brand" />
 
             <form onSubmit={handleAdminInject} className="p-5 space-y-4">
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900">
@@ -1755,7 +1959,7 @@ export default function CommBankStyleDashboard() {
                     placeholder="e.g. 1000.00"
                     value={adminDollarInput}
                     onChange={(e) => setAdminDollarInput(e.target.value)}
-                    className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded text-sm text-black font-mono focus:outline-none focus:border-[#e7b833]"
+                    className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded text-sm text-black font-mono focus:outline-none focus:border-brand"
                   />
                 </div>
               </div>
@@ -1770,7 +1974,7 @@ export default function CommBankStyleDashboard() {
                 </button>
                 <button
                   type="submit"
-                  className="w-1/2 py-2 rounded text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow transition cursor-pointer"
+                  className="w-1/2 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
                 >
                   Mint Funds
                 </button>
@@ -1778,6 +1982,29 @@ export default function CommBankStyleDashboard() {
             </form>
           </div>
         </div>
+      )}
+
+      {showGemInfo && balanceCents !== null && (
+        <GemDialog
+          own
+          username={currentUsername}
+          balanceCents={balanceCents}
+          onBalance={setBalanceCents}
+          onClaimed={() => void reloadTransactions()}
+          onClose={() => setShowGemInfo(false)}
+        />
+      )}
+      {showFunds && balanceCents !== null && (
+        <FundsDialog
+          balanceCents={balanceCents}
+          onBalance={setBalanceCents}
+          onClaimed={() => void reloadTransactions()}
+          onClose={() => setShowFunds(false)}
+        />
+      )}
+
+      {showTimeBadge && (
+        <TimeRankDialog username={currentUsername} badges={allBadges} totalSeconds={liveTotalSeconds} onClose={() => setShowTimeBadge(false)} />
       )}
 
       {/* DASHBOARD CUSTOM ADD DAYS MODAL (++) */}
@@ -1793,11 +2020,11 @@ export default function CommBankStyleDashboard() {
                 ✕
               </button>
             </div>
-            <div className="h-1 bg-[#e7b833]" />
+            <div className="h-1 bg-brand" />
 
             <form onSubmit={handleExecuteDashboardAddDays} className="p-5 space-y-4">
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900">
-                Enter the number of days to append to <strong>KingDavid</strong>&apos;s activity timer and elevate badge rank.
+                Enter the number of days to append to <strong>KingDavid</strong>&apos;s membership timer and elevate badge rank.
               </div>
 
               <div>
@@ -1812,7 +2039,7 @@ export default function CommBankStyleDashboard() {
                   placeholder="e.g. 10"
                   value={dashboardAddDaysInput}
                   onChange={(e) => setDashboardAddDaysInput(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-black font-mono focus:outline-none focus:border-[#e7b833]"
+                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-black font-mono focus:outline-none focus:border-brand"
                 />
               </div>
 
@@ -1826,7 +2053,7 @@ export default function CommBankStyleDashboard() {
                 </button>
                 <button
                   type="submit"
-                  className="w-1/2 py-2 rounded text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow transition cursor-pointer"
+                  className="w-1/2 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
                 >
                   Add Days
                 </button>
@@ -1841,7 +2068,7 @@ export default function CommBankStyleDashboard() {
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 print:p-0 print:bg-white print:static">
           <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-sm overflow-hidden transition-all text-left print:border-none print:shadow-none print:max-w-none">
             <div className="bg-[#000000] text-white p-4 flex justify-between items-center print:hidden font-bold">
-              <h3 className="text-base font-bold text-white">OFFICIAL TRANSACTION RECEIPT</h3>
+              <h3 className="text-base font-bold text-white">CREDIT RECEIPT</h3>
               <button
                 onClick={() => setViewingTxn(null)}
                 className="text-gray-400 hover:text-white text-lg leading-none cursor-pointer"
@@ -1849,14 +2076,14 @@ export default function CommBankStyleDashboard() {
                 ✕
               </button>
             </div>
-            <div className="h-1 bg-[#e7b833]" />
+            <div className="h-1 bg-brand print:hidden" />
 
             <div className="p-6 text-center space-y-5 print:pt-14 print:px-12 print:pb-8 print:max-w-xl print:mx-auto">
               <div className="hidden print:block pb-4 mb-4 border-b border-gray-300 text-left">
                 <div className="flex justify-between items-start">
                   <div>
-                    <h1 className="text-xl font-black text-gray-900">SOCIAL TIME</h1>
-                    <p className="text-xs uppercase tracking-wider text-gray-500 font-bold">OFFICIAL TRANSACTION RECEIPT</p>
+                    <h1 className="text-xl font-black"><Wordmark chatsClassName="text-gray-900" /></h1>
+                    <p className="text-xs uppercase tracking-wider text-gray-500 font-bold">CREDIT RECEIPT</p>
                   </div>
                   <div className="text-right text-xs text-gray-600">
                     <div>Date Requested: <strong>{getRequestedTimestamp()}</strong></div>
@@ -1867,16 +2094,104 @@ export default function CommBankStyleDashboard() {
               <div>
                 <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold mb-1.5 ${
                   viewingTxn.type === "CREDIT"
-                    ? "bg-emerald-100 text-emerald-800 print:bg-emerald-100 print:text-emerald-800"
-                    : "bg-rose-100 text-rose-800 print:bg-rose-100 print:text-rose-800"
+                    ? "bg-money-100 text-money-800 print:bg-money-100 print:text-money-800"
+                    : "bg-scarlet-100 text-scarlet-800 print:bg-scarlet-100 print:text-scarlet-800"
                 }`}>
                   {viewingTxn.type === "CREDIT" ? "Direct Credit" : "Settled Transfer"}
                 </span>
+                {chatLedger[viewingTxn.id] && (
+                  <div className="mb-2 flex justify-center">
+                    <ChatLedgerIcon meta={chatLedger[viewingTxn.id]} direction={chatLedger[viewingTxn.id].direction} />
+                  </div>
+                )}
+                {giftLedger[viewingTxn.id] && (
+                  <div className="mb-2 flex justify-center">
+                    <GiftLedgerIcon direction={giftLedger[viewingTxn.id].direction} />
+                  </div>
+                )}
+                {callLedger[viewingTxn.id] && (
+                  <div className="mb-2 flex justify-center">
+                    <CallLedgerIcon kind={callLedger[viewingTxn.id].kind} direction={callLedger[viewingTxn.id].direction} />
+                  </div>
+                )}
+                {roomTitle(viewingTxn.title) && (
+                  <div className="mb-2 flex justify-center">
+                    <RoomLedgerIcon />
+                  </div>
+                )}
+                {parseRefundTxn(viewingTxn.title) && (
+                  <div className="mb-2 flex justify-center">
+                    <RefundLedgerIcon direction={parseRefundTxn(viewingTxn.title)!.direction} />
+                  </div>
+                )}
+                {parseReplyTxn(viewingTxn.title) && (
+                  <div className="mb-2 flex justify-center">
+                    <ReplyLedgerIcon kind={parseReplyTxn(viewingTxn.title)!.kind} direction={parseReplyTxn(viewingTxn.title)!.direction} />
+                  </div>
+                )}
+                {parseForwardTxn(viewingTxn.title) && (
+                  <div className="mb-2 flex justify-center">
+                    <ForwardLedgerIcon direction={parseForwardTxn(viewingTxn.title)!.direction} />
+                  </div>
+                )}
+                {parseDonateTxn(viewingTxn.title) && (
+                  <div className="mb-2 flex justify-center">
+                    <DonateLedgerIcon direction={parseDonateTxn(viewingTxn.title)!.direction} />
+                  </div>
+                )}
+                {parsePetCareTxn(viewingTxn.title) && (
+                  <div className="mb-2 flex justify-center">
+                    <PetCareLedgerIcon action={parsePetCareTxn(viewingTxn.title)!.action} />
+                  </div>
+                )}
+                {parsePetTxn(viewingTxn.title) && (
+                  <div className="mb-2 flex justify-center">
+                    <PetTxnLedgerIcon direction={viewingTxn.type === "CREDIT" ? "received" : "sent"} label={parsePetTxn(viewingTxn.title)!.title} />
+                  </div>
+                )}
+                {viewingTxn.title.startsWith("Scripture · ") && (
+                  <div className="mb-2 flex justify-center">
+                    <ScriptureLedgerIcon />
+                  </div>
+                )}
                 <h4 className="text-xl font-extrabold text-gray-900">
-                  {viewingTxn.title === "Admin Capital Injection" || viewingTxn.title === "Pending Balance Transfer"
-                    ? viewingTxn.title
-                    : (viewingTxn.recipientName ? `Transfer to @${viewingTxn.recipientName}` : viewingTxn.title)}
+                  {chatLedger[viewingTxn.id]
+                    ? <LedgerTitle text={chatTitle(chatLedger[viewingTxn.id])} />
+                    : giftLedger[viewingTxn.id]
+                    ? <LedgerTitle text={giftTitle(giftLedger[viewingTxn.id])} />
+                    : callLedger[viewingTxn.id]
+                    ? <LedgerTitle text={callTitle(callLedger[viewingTxn.id])} />
+                    : roomTitle(viewingTxn.title)
+                    ? <LedgerTitle text={roomTitle(viewingTxn.title) || ""} />
+                    : parseRefundTxn(viewingTxn.title)
+                    ? <RefundTxnLabel refund={parseRefundTxn(viewingTxn.title)!} />
+                    : parseReplyTxn(viewingTxn.title)
+                    ? <ReplyTxnLabel reply={parseReplyTxn(viewingTxn.title)!} />
+                    : parseForwardTxn(viewingTxn.title)
+                    ? <ForwardTxnLabel item={parseForwardTxn(viewingTxn.title)!} />
+                    : parseDonateTxn(viewingTxn.title)
+                    ? <DonateTxnLabel item={parseDonateTxn(viewingTxn.title)!} />
+                    : parsePetCareTxn(viewingTxn.title)
+                    ? <LedgerTitle text={parsePetCareTxn(viewingTxn.title)!.title} />
+                    : parsePetTxn(viewingTxn.title)
+                    ? <LedgerTitle text={parsePetTxn(viewingTxn.title)!.title} />
+                    : <LedgerTitle text={viewingTxn.recipientName && viewingTxn.title.startsWith("Transfer to ") ? `Transfer to ${atName(viewingTxn.recipientName)}` : viewingTxn.title} />}
                 </h4>
+                {parseRefundTxn(viewingTxn.title)?.detail && (
+                  <p className="mt-1 text-sm font-semibold text-gray-700">{parseRefundTxn(viewingTxn.title)!.detail}</p>
+                )}
+                {parseReplyTxn(viewingTxn.title)?.detail && (
+                  <p className="mt-1 text-sm font-semibold text-gray-700">{parseReplyTxn(viewingTxn.title)!.detail}</p>
+                )}
+                {parseDonateTxn(viewingTxn.title)?.place && (
+                  <p className="mt-1 text-sm font-semibold text-gray-700">{parseDonateTxn(viewingTxn.title)!.place}</p>
+                )}
+                {parsePetCareTxn(viewingTxn.title)?.detail && (
+                  <p className="mt-1 text-sm font-semibold text-gray-700">{parsePetCareTxn(viewingTxn.title)!.detail}</p>
+                )}
+                {parsePetTxn(viewingTxn.title)?.detail && (
+                  <p className="mt-1 text-sm font-semibold text-gray-700">{parsePetTxn(viewingTxn.title)!.detail}</p>
+                )}
                 <p className="text-xs text-gray-500 mt-0.5 font-mono">Reference: {viewingTxn.id}</p>
               </div>
 
@@ -1884,21 +2199,94 @@ export default function CommBankStyleDashboard() {
                 <div className="flex justify-between items-center pb-2 border-b border-gray-200">
                   <span className="text-gray-500 font-medium">Total Amount</span>
                   <span className={`text-base font-mono font-black ${
-                    viewingTxn.type === "CREDIT" ? "text-emerald-600 print:text-emerald-600" : "text-rose-600 print:text-rose-600"
+                    viewingTxn.type === "CREDIT" ? "text-money print:text-money" : "text-scarlet print:text-scarlet"
                   }`}>
                     {viewingTxn.type === "CREDIT" ? "+" : "-"}{formatCurrency(viewingTxn.centsAmount)}
                   </span>
                 </div>
+                {!!viewingTxn.toPendingCents && (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Into wallet</span>
+                      <span className="font-semibold text-gray-900 font-mono">{formatCurrency(viewingTxn.centsAmount - viewingTxn.toPendingCents)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Into pending balance (wallet full)</span>
+                      <span className="font-semibold text-gray-900 font-mono">{formatCurrency(viewingTxn.toPendingCents)}</span>
+                    </div>
+                  </>
+                )}
                 {viewingTxn.title !== "Admin Capital Injection" && viewingTxn.title !== "Pending Balance Transfer" && (
                   <div className="flex justify-between">
                     <span className="text-gray-500">Sender ID</span>
-                    <span className="font-semibold text-gray-900 font-mono">@{viewingTxn.senderName || currentUsername}</span>
+                    <span className="font-semibold text-gray-900 font-mono"><Handle name={viewingTxn.senderName || currentUsername} /></span>
                   </div>
                 )}
                 {viewingTxn.recipientName && (
                   <div className="flex justify-between">
                     <span className="text-gray-500">Recipient ID</span>
-                    <span className="font-semibold text-gray-900 font-mono">@{viewingTxn.recipientName}</span>
+                    <span className="font-semibold text-gray-900 font-mono"><Handle name={viewingTxn.recipientName} /></span>
+                  </div>
+                )}
+                {chatLedger[viewingTxn.id] && (() => {
+                  const chat = chatLedger[viewingTxn.id];
+                  return (
+                    <div className="space-y-1.5 border-y border-gray-200 py-2">
+                      <p className="font-bold text-gray-900">
+                        {chat.direction === "sent" ? `You sent ${atName(chat.counterpart)}` : `${atName(chat.counterpart)} sent you`}
+                      </p>
+                      {chat.i.map((item, index) => (
+                        <div key={`${item.n}-${index}`} className="flex items-center gap-2">
+                          <ChatKindGlyph kind={item.k} className="w-4 h-4 shrink-0 text-gray-600" />
+                          <span className="min-w-0 flex-1 break-all text-gray-800" style={{ overflowWrap: "anywhere" }}>
+                            <span className="text-gray-500 capitalize">{CHAT_KIND_LABEL[item.k][0]}:</span> {item.n}
+                          </span>
+                          <span className="shrink-0 font-mono text-gray-800">{formatCurrency(item.c)}</span>
+                        </div>
+                      ))}
+                      {(chat.n > 0 || !!chat.e || chat.w > 0) && (
+                        <div className="flex items-center gap-2">
+                          <ChatKindGlyph kind="message" className="w-4 h-4 shrink-0 text-gray-600" />
+                          <span className="flex-1 text-gray-800">
+                            Text message · {chatTextLabel(chat)}
+                          </span>
+                          <span className="shrink-0 font-mono text-gray-800">{formatCurrency(chat.tc)}</span>
+                        </div>
+                      )}
+                      {!!chat.p && (
+                        <div className="flex items-center gap-2">
+                          <span className="w-4 shrink-0" />
+                          <span className="flex-1 text-gray-800">First message fee</span>
+                          <span className="shrink-0 font-mono text-gray-800">{formatCurrency(chat.p)}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+                {callLedger[viewingTxn.id] && (
+                  <div className="space-y-1.5 border-y border-gray-200 py-2">
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Duration</span>
+                      <span className="font-mono font-semibold text-gray-900">{formatDuration(callLedger[viewingTxn.id].seconds)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Rate</span>
+                      <span className="font-mono text-gray-800">{formatCurrency(
+                        callLedger[viewingTxn.id].seconds > 0
+                          ? Math.round(callLedger[viewingTxn.id].cents / callLedger[viewingTxn.id].seconds)
+                          : CALL_CENTS_PER_SECOND[callLedger[viewingTxn.id].kind]
+                      )} per second</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Paid by</span>
+                      <span className="text-gray-800">{callLedger[viewingTxn.id].direction === "sent" ? "You (caller)" : `${atName(callLedger[viewingTxn.id].counterpart)} (caller)`}</span>
+                    </div>
+                  </div>
+                )}
+                {giftLedger[viewingTxn.id] && (
+                  <div className="flex justify-between border-y border-gray-200 py-2">
+                    <span className="text-gray-500">{giftLedger[viewingTxn.id].direction === "sent" ? "Gift sent" : "Gift received"}</span>
+                    <span className="font-semibold text-gray-900">{giftLedger[viewingTxn.id].name}</span>
                   </div>
                 )}
                 <div className="flex justify-between">
@@ -1911,7 +2299,7 @@ export default function CommBankStyleDashboard() {
                 </div>
                 <div className="flex justify-between pt-1 border-t border-gray-200">
                   <span className="text-gray-500">Running Balance</span>
-                  <span className="font-mono font-bold text-gray-900">
+                  <span className="font-digital font-bold text-gray-900">
                     {formatCurrency(viewingTxn.balanceAfterCents)}
                   </span>
                 </div>
@@ -1928,7 +2316,7 @@ export default function CommBankStyleDashboard() {
                 <button
                   type="button"
                   onClick={() => setViewingTxn(null)}
-                  className="w-1/2 py-2 rounded text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow transition cursor-pointer"
+                  className="w-1/2 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
                 >
                   Done
                 </button>

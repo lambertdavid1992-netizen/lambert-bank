@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Roboto_Mono } from "next/font/google";
 import "./globals.css";
 import SessionTimerProvider from "@/components/SessionTimerProvider";
+import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,9 +14,17 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// Balance font: a Consolas-style monospace with a slashed zero, served to every device.
+const digital = Roboto_Mono({
+  variable: "--font-digital",
+  subsets: ["latin"],
+  weight: ["700"],
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Social Time",
-  description: "Time well spent, together.",
+  title: "DeezChats",
+  description: "DeezChats",
   icons: {
     icon: "/favicon.ico?v=2",
   },
@@ -24,14 +33,19 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${digital.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <SessionTimerProvider>
           {children}

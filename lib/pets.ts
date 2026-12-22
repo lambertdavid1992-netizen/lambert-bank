@@ -1,0 +1,571 @@
+export const PET_VARIATION_COUNT = 5;
+export const PET_SECRET_VARIATION = 6;
+export const PET_OP_NO = 11;
+export const PET_OP_VARIATION = 1;
+export const CARE_CLICKS_NEEDED = 5;
+export const PET_RAISE_CLICKS = 240;
+export const PET_POINT_SPAN = 1560;
+const OLD_CARE_STEPS = 50;
+const CARE_STEPS = 60;
+export const PET_CARE_STORAGE_KEY = "deez-pet-care-v1";
+export const PET_ECONOMY_EVENT = "deez-pet-economy";
+
+export const PET_AGES = [
+  "Hatchling",
+  "Newborn",
+  "Infant",
+  "Juvenile",
+  "Adolescent",
+  "Young",
+  "Adult",
+  "Elder",
+  "Ancient",
+  "Archaic",
+  "Legendary",
+  "Apocalyptic",
+] as const;
+
+export const CARE_ACTION_IDS = ["water", "feed", "play", "train"] as const;
+
+export type PetAgeName = (typeof PET_AGES)[number];
+export type CareActionId = (typeof CARE_ACTION_IDS)[number];
+
+export type PetVariation = {
+  id: string;
+  name: string;
+  image: string;
+};
+
+export type PetKind = {
+  id: string;
+  name: string;
+  variations: PetVariation[];
+};
+
+export type PetCareProgress = {
+  age: number;
+  water: number;
+  feed: number;
+  play: number;
+  train: number;
+};
+
+const PET_NAMES = [
+  "Zumi",
+  "Pinka",
+  "Iron Claw",
+  "Venomax",
+  "Vesper",
+  "Scouter",
+  "Ember",
+  "Nimble",
+  "Bramble",
+  "Moko",
+] as const;
+
+const VARIATION_NAMES = ["Nature", "Aqua", "Shadow", "Inferno", "Volt"] as const;
+
+function variationsFor(petId: string): PetVariation[] {
+  return VARIATION_NAMES.map((name, index) => {
+    const number = index + 1;
+    return {
+      id: `${petId}-${number}`,
+      name,
+      image: `/pets/${petId}/${number}.png`,
+    };
+  });
+}
+
+export const PETS: PetKind[] = PET_NAMES.map((name, index) => {
+  const number = index + 1;
+  const id = `pet-${String(number).padStart(2, "0")}`;
+  return {
+    id,
+    name,
+    variations: variationsFor(id),
+  };
+});
+
+export const OP_PET: PetKind = {
+  id: "pet-11",
+  name: "OP",
+  variations: [{ id: "pet-11-1", name: "Rainbow", image: "" }],
+};
+
+export const PET_TOTAL = PETS.reduce((count, pet) => count + pet.variations.length, 0);
+
+export function secretVariationFor(pet: PetKind): PetVariation {
+  return {
+    id: `${pet.id}-${PET_SECRET_VARIATION}`,
+    name: "Secret",
+    image: "",
+  };
+}
+
+export function isSecretPet(petNo: number, variation: number) {
+  return petNo >= 1 && petNo <= PETS.length && variation === PET_SECRET_VARIATION;
+}
+
+export function isOpPet(petNo: number, variation: number) {
+  return petNo === PET_OP_NO && variation === PET_OP_VARIATION;
+}
+
+export function isSpecialPet(petNo: number, variation: number) {
+  return isSecretPet(petNo, variation) || isOpPet(petNo, variation);
+}
+
+export function petLook(petNo: number, variation: number): { pet: PetKind; variation: PetVariation } | null {
+  const pet = petByNumber(petNo);
+  if (!pet) return null;
+  if (isOpPet(petNo, variation)) return { pet, variation: pet.variations[0] };
+  if (isSecretPet(petNo, variation)) return { pet, variation: secretVariationFor(pet) };
+  const look = pet.variations[variation - 1];
+  return look ? { pet, variation: look } : null;
+}
+
+export function emptyPetCare(): PetCareProgress {
+  return { age: 0, water: 0, feed: 0, play: 0, train: 0 };
+}
+
+export function petAgeName(age: number): PetAgeName {
+  return PET_AGES[Math.max(0, Math.min(PET_AGES.length - 1, age))] ?? PET_AGES[0];
+}
+
+export function petRaiseStill(petNo: number, variation: number, age: number) {
+  if (petNo !== 1 || variation !== 1) return "";
+  const stage = Math.max(0, Math.min(PET_AGES.length - 1, Math.floor(age)));
+  return `/pets/pet-01/nature/${stage}.png`;
+}
+
+export function isMaxPetAge(age: number) {
+  return age >= PET_AGES.length - 1;
+}
+
+export function petNumber(petId: string) {
+  const match = /^pet-(\d+)$/.exec(petId);
+  return match ? Number(match[1]) : 0;
+}
+
+export function variationNumber(variationId: string) {
+  const match = /-(\d+)$/.exec(variationId);
+  return match ? Number(match[1]) : 0;
+}
+
+export function petByNumber(petNo: number) {
+  if (petNo === PET_OP_NO) return OP_PET;
+  return PETS[petNo - 1] ?? null;
+}
+
+export function petRaiseSlot(petNo: number, variation: number) {
+  return (Math.max(1, petNo) - 1) * PET_VARIATION_COUNT + Math.max(1, Math.min(PET_VARIATION_COUNT, variation));
+}
+
+function normalRaiseCostCents(petNo: number, variation: number) {
+  return petRaiseSlot(petNo, variation) * 100000;
+}
+
+export function petKindRaiseCostCents(petNo: number) {
+  let total = 0;
+  for (let variation = 1; variation <= PET_VARIATION_COUNT; variation += 1) {
+    total += normalRaiseCostCents(petNo, variation);
+  }
+  return total;
+}
+
+export function petAllNormalRaiseCostCents() {
+  let total = 0;
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petKindRaiseCostCents(petNo);
+  return total;
+}
+
+export function petMergeCostCents(petNo: number, variation = PET_SECRET_VARIATION) {
+  if (petNo === PET_OP_NO || isOpPet(petNo, variation)) return petAllNormalRaiseCostCents();
+  if (isSecretPet(petNo, variation) || (petNo >= 1 && petNo <= PETS.length && variation === PET_SECRET_VARIATION)) {
+    return petKindRaiseCostCents(petNo) / 2;
+  }
+  return 0;
+}
+
+export function petTrainCostCents(petNo: number, variation: number) {
+  return isSpecialPet(petNo, variation) ? petMergeCostCents(petNo, variation) : normalRaiseCostCents(petNo, variation);
+}
+
+export function petRaiseCostCents(petNo: number, variation: number) {
+  if (isSpecialPet(petNo, variation)) return petMergeCostCents(petNo, variation) + petTrainCostCents(petNo, variation);
+  return normalRaiseCostCents(petNo, variation);
+}
+
+function oldCareStepCents(slot: number, clickNo: number) {
+  return slot * (255 + (clickNo - 1) * 10);
+}
+
+function careLadder(slot: number) {
+  const oldPrices = Array.from({ length: OLD_CARE_STEPS }, (_, index) => oldCareStepCents(slot, index + 1));
+  const target = oldPrices.reduce((sum, price) => sum + price, 0);
+  const sampled = Array.from({ length: CARE_STEPS }, (_, index) => {
+    const t = (index / (CARE_STEPS - 1)) * (OLD_CARE_STEPS - 1);
+    const left = Math.floor(t);
+    const mix = t - left;
+    const a = oldPrices[left] ?? oldPrices[OLD_CARE_STEPS - 1];
+    const b = oldPrices[Math.min(OLD_CARE_STEPS - 1, left + 1)] ?? a;
+    return a * (1 - mix) + b * mix;
+  });
+  const sampledSum = sampled.reduce((sum, price) => sum + price, 0);
+  const prices = sampled.map((price) => Math.max(1, Math.round((price * target) / sampledSum)));
+  for (let index = 1; index < prices.length; index += 1) {
+    prices[index] = Math.max(prices[index], prices[index - 1]);
+  }
+  let diff = target - prices.reduce((sum, price) => sum + price, 0);
+  let cursor = prices.length - 1;
+  while (diff !== 0 && cursor >= 0) {
+    const floor = cursor === 0 ? 1 : prices[cursor - 1];
+    const ceiling = cursor === prices.length - 1 ? Number.POSITIVE_INFINITY : prices[cursor + 1];
+    if (diff > 0 && prices[cursor] < ceiling) {
+      prices[cursor] += 1;
+      diff -= 1;
+    } else if (diff < 0 && prices[cursor] > floor) {
+      prices[cursor] -= 1;
+      diff += 1;
+    } else {
+      cursor -= 1;
+    }
+  }
+  return prices;
+}
+
+function splitPaidCents(total: number, clickNo: number) {
+  const base = Math.floor(total / PET_RAISE_CLICKS);
+  const extra = total % PET_RAISE_CLICKS;
+  const index = Math.max(0, Math.min(PET_RAISE_CLICKS - 1, clickNo - 1));
+  return index < extra ? base + 1 : base;
+}
+
+export function petCarePriceCents(petNo: number, variation: number, age: number, clicksDone: number, raiseClicksDone = 0) {
+  if (isSpecialPet(petNo, variation)) {
+    const oldEach = Math.floor(petTrainCostCents(petNo, variation) / 200);
+    return splitPaidCents(oldEach * 200, Math.max(0, raiseClicksDone) + 1);
+  }
+  const slot = petRaiseSlot(petNo, variation);
+  const step = Math.max(1, Math.min(CARE_STEPS, Math.max(0, age) * CARE_CLICKS_NEEDED + Math.max(0, clicksDone) + 1));
+  return careLadder(slot)[step - 1] ?? careLadder(slot)[CARE_STEPS - 1];
+}
+
+export const PET_HATCH_ODDS = [16, 14, 13, 12, 11, 10, 8, 7, 5, 4] as const;
+export const VARIATION_HATCH_ODDS = [34, 26, 18, 14, 8] as const;
+
+const REBIRTH_ODDS = [
+  [50, 34, 10, 4, 2, 0],
+  [28, 36, 22, 10, 4, 0],
+  [16, 28, 24, 22, 10, 0],
+  [10, 16, 28, 24, 22, 0],
+  [6, 10, 16, 28, 30, 10],
+] as const;
+
+function normalVariationTotal(petNo: number, variation: number) {
+  const index = (Math.max(1, petNo) - 1) * PET_VARIATION_COUNT + (Math.max(1, variation) - 1);
+  return index <= 0 ? 1 : index * 3;
+}
+
+export function petKindMultiplier(petNo: number) {
+  let total = 0;
+  for (let variation = 1; variation <= PET_VARIATION_COUNT; variation += 1) {
+    total += normalVariationTotal(petNo, variation);
+  }
+  return total;
+}
+
+export function petAllNormalMultiplier() {
+  let total = 0;
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petKindMultiplier(petNo);
+  return total;
+}
+
+export function petVariationTotal(petNo: number, variation: number) {
+  if (isOpPet(petNo, variation)) return petAllNormalMultiplier() * 2;
+  if (isSecretPet(petNo, variation)) return petKindMultiplier(petNo) * 1.5;
+  return normalVariationTotal(petNo, variation);
+}
+
+export function ownsSecretRecipe(collection: { pet_no: number; variation: number; copies: number }[], petNo: number) {
+  return Array.from({ length: PET_VARIATION_COUNT }, (_, index) => index + 1).every((variation) =>
+    collection.some((row) => row.pet_no === petNo && row.variation === variation && row.copies > 0)
+  );
+}
+
+export function ownsOpRecipe(collection: { pet_no: number; variation: number; copies: number }[]) {
+  return PETS.every((_, petIndex) => ownsSecretRecipe(collection, petIndex + 1));
+}
+
+export function petRebirthOdds(petNo: number, variation: number, luckBonus = 0) {
+  const row = variation >= 5 && petNo >= PETS.length
+    ? [6, 10, 16, 28, 40, 0]
+    : [...(REBIRTH_ODDS[Math.max(0, Math.min(REBIRTH_ODDS.length - 1, variation - 1))] ?? REBIRTH_ODDS[0])];
+  const luck = Math.max(0, Math.floor(luckBonus));
+  const nextIndex = variation < 5 ? variation : petNo < PETS.length ? 5 : -1;
+  if (luck <= 0 || nextIndex < 0) return row;
+  const currentIndex = Math.max(0, variation - 1);
+  if (variation <= 1) {
+    const take = Math.min(luck, row[currentIndex] ?? 0);
+    row[currentIndex] = (row[currentIndex] ?? 0) - take;
+    row[nextIndex] = (row[nextIndex] ?? 0) + take;
+    return row;
+  }
+  const half = luck / 2;
+  const prevIndex = currentIndex - 1;
+  let fromPrev = Math.min(half, row[prevIndex] ?? 0);
+  let fromCurr = Math.min(half, row[currentIndex] ?? 0);
+  const short = luck - fromPrev - fromCurr;
+  if (short > 0) {
+    const extraPrev = Math.min(short, (row[prevIndex] ?? 0) - fromPrev);
+    fromPrev += extraPrev;
+    fromCurr += Math.min(short - extraPrev, (row[currentIndex] ?? 0) - fromCurr);
+  }
+  row[prevIndex] = (row[prevIndex] ?? 0) - fromPrev;
+  row[currentIndex] = (row[currentIndex] ?? 0) - fromCurr;
+  row[nextIndex] = (row[nextIndex] ?? 0) + fromPrev + fromCurr;
+  return row;
+}
+
+export function nextPetName(petNo: number) {
+  return PETS[petNo]?.name ?? null;
+}
+
+export function petClickPoints(petNo: number, variation: number, age: number) {
+  return (petVariationTotal(petNo, variation) * (age + 1)) / PET_POINT_SPAN;
+}
+
+export function formatCarePoints(value: number) {
+  const amount = Number.isFinite(value) ? value : 0;
+  const trimmed = amount.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+  return trimmed.includes(".") ? trimmed : `${trimmed}.00`;
+}
+
+export function formatLiveMultiplier(value: number) {
+  const amount = Number.isFinite(value) ? value : 1;
+  const trimmed = amount.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+  if (!trimmed.includes(".")) return `${trimmed}.0`;
+  const fraction = trimmed.split(".")[1] ?? "";
+  return fraction.length === 0 ? `${trimmed}0` : trimmed;
+}
+
+export type PetRaiseState = {
+  pet_no: number;
+  variation: number;
+  age: number;
+  water: number;
+  feed: number;
+  play: number;
+  train: number;
+  points: number;
+  ready: boolean;
+  rebirth_count: number;
+  luck_bonus: number;
+};
+
+export type PetCollectionState = {
+  pet_no: number;
+  variation: number;
+  copies: number;
+  points: number;
+};
+
+export type PetTradeItem = {
+  pet_no: number;
+  variation: number;
+  copies: number;
+  points: number;
+  pet_name: string;
+  variation_name: string;
+};
+
+export type PetTradeState = {
+  id: string;
+  sender: string;
+  recipient: string;
+  room_id: string;
+  pet_no: number;
+  variation: number;
+  points: number;
+  cents: number;
+  status: "offered" | "accepted" | "opened" | "cancelled";
+  pet_name: string;
+  variation_name: string;
+  items: PetTradeItem[];
+};
+
+export function petTradeItems(trade: Pick<PetTradeState, "items" | "pet_no" | "variation" | "points" | "pet_name" | "variation_name">): PetTradeItem[] {
+  if (trade.items?.length) {
+    return [...trade.items].sort((a, b) => a.pet_no - b.pet_no || a.variation - b.variation);
+  }
+  if (!trade.pet_no || !trade.variation) return [];
+  return [{
+    pet_no: trade.pet_no,
+    variation: trade.variation,
+    copies: 1,
+    points: trade.points,
+    pet_name: trade.pet_name,
+    variation_name: trade.variation_name,
+  }];
+}
+
+export type PetEconomyState = {
+  care_points: number;
+  pending_cents: number;
+  checkpoint_seconds: number;
+  balance_cents: number;
+  rehatch_count: number;
+  raise: PetRaiseState | null;
+  collection: PetCollectionState[];
+  claimed: number[];
+  trades: PetTradeState[];
+};
+
+export const PET_REHATCH_CENTS = [1500000, 2500000, 3500000] as const;
+
+export function petRehatchPriceCents(used: number) {
+  return PET_REHATCH_CENTS[Math.max(0, Math.floor(used))] ?? null;
+}
+
+export function petCollectionBonusCents(petNo: number) {
+  return Math.max(1, petNo) * 1000000;
+}
+
+export function parsePetTradeMessage(content: string): { id: string; pet_no: number; variation: number; cents: number; name: string } | null {
+  if (!content.startsWith("DEEZPETTRADE|")) return null;
+  const [, id, petNo, variation, cents, name] = content.split("|");
+  const amount = Number(cents);
+  if (!id || !name || !Number.isFinite(amount)) return null;
+  return { id, pet_no: Number(petNo) || 0, variation: Number(variation) || 0, cents: amount, name };
+}
+
+export function normalizePetTrade(value: unknown): PetTradeState | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Partial<PetTradeState> & { items?: unknown };
+  const status = row.status;
+  if (!row.id || (status !== "offered" && status !== "accepted" && status !== "opened" && status !== "cancelled")) return null;
+  const items = Array.isArray(row.items)
+    ? row.items.map((item) => {
+        const next = item && typeof item === "object" ? (item as Partial<PetTradeItem>) : {};
+        return {
+          pet_no: Number(next.pet_no) || 0,
+          variation: Number(next.variation) || 0,
+          copies: Math.max(1, Math.floor(Number(next.copies) || 1)),
+          points: Number(next.points) || 0,
+          pet_name: String(next.pet_name || ""),
+          variation_name: String(next.variation_name || ""),
+        };
+      }).filter((item) => item.pet_no > 0 && item.variation > 0)
+    : [];
+  const trade = {
+    id: String(row.id),
+    sender: String(row.sender || ""),
+    recipient: String(row.recipient || ""),
+    room_id: String(row.room_id || ""),
+    pet_no: Number(row.pet_no) || 0,
+    variation: Number(row.variation) || 0,
+    points: Number(row.points) || 0,
+    cents: Number(row.cents) || 0,
+    status,
+    pet_name: String(row.pet_name || ""),
+    variation_name: String(row.variation_name || ""),
+    items,
+  };
+  return { ...trade, items: petTradeItems(trade) };
+}
+
+export function normalizePetEconomy(value: unknown): PetEconomyState {
+  const row = value && typeof value === "object" ? (value as Partial<PetEconomyState>) : {};
+  const raise = row.raise && typeof row.raise === "object" ? row.raise : null;
+  const collection = Array.isArray(row.collection) ? row.collection : [];
+  const claimed = Array.isArray(row.claimed) ? row.claimed : [];
+  const trades = Array.isArray(row.trades) ? row.trades : [];
+  return {
+    care_points: Number(row.care_points) || 0,
+    pending_cents: Number(row.pending_cents) || 0,
+    checkpoint_seconds: Number(row.checkpoint_seconds) || 0,
+    balance_cents: Number(row.balance_cents) || 0,
+    rehatch_count: Math.max(0, Math.floor(Number(row.rehatch_count) || 0)),
+    claimed: claimed.map((item) => Number(item) || 0).filter((item) => item >= 1 && item <= 10),
+    trades: trades.map((item) => normalizePetTrade(item)).filter((item): item is PetTradeState => Boolean(item)),
+    raise: raise
+      ? {
+          pet_no: Number(raise.pet_no) || 0,
+          variation: Number(raise.variation) || 0,
+          age: Number(raise.age) || 0,
+          water: Number(raise.water) || 0,
+          feed: Number(raise.feed) || 0,
+          play: Number(raise.play) || 0,
+          train: Number(raise.train) || 0,
+          points: Number(raise.points) || 0,
+          ready: Boolean(raise.ready),
+          rebirth_count: Math.max(0, Math.floor(Number(raise.rebirth_count) || 0)),
+          luck_bonus: Math.max(0, Math.floor(Number(raise.luck_bonus) || 0)),
+        }
+      : null,
+    collection: collection.map((item) => ({
+      pet_no: Number(item.pet_no) || 0,
+      variation: Number(item.variation) || 0,
+      copies: Number(item.copies) || 0,
+      points: Number(item.points) || 0,
+    })),
+  };
+}
+
+export function publishPetEconomy(state: PetEconomyState) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(PET_ECONOMY_EVENT, { detail: state }));
+  window.dispatchEvent(new CustomEvent("deez-balance", { detail: state.balance_cents }));
+}
+
+function clampClicks(value: unknown) {
+  const next = Number(value);
+  if (!Number.isFinite(next)) return 0;
+  return Math.max(0, Math.min(CARE_CLICKS_NEEDED, Math.floor(next)));
+}
+
+function clampAge(value: unknown) {
+  const next = Number(value);
+  if (!Number.isFinite(next)) return 0;
+  return Math.max(0, Math.min(PET_AGES.length - 1, Math.floor(next)));
+}
+
+export function normalizePetCare(value: unknown): PetCareProgress {
+  const row = value && typeof value === "object" ? (value as Partial<PetCareProgress>) : {};
+  return {
+    age: clampAge(row.age),
+    water: clampClicks(row.water),
+    feed: clampClicks(row.feed),
+    play: clampClicks(row.play),
+    train: clampClicks(row.train),
+  };
+}
+
+export function applyCareClick(progress: PetCareProgress, action: CareActionId): PetCareProgress {
+  if (isMaxPetAge(progress.age)) return progress;
+  const next = { ...progress, [action]: Math.min(CARE_CLICKS_NEEDED, progress[action] + 1) };
+  if (CARE_ACTION_IDS.every((id) => next[id] >= CARE_CLICKS_NEEDED)) {
+    return { age: Math.min(PET_AGES.length - 1, next.age + 1), water: 0, feed: 0, play: 0, train: 0 };
+  }
+  return next;
+}
+
+export function readPetCareStore(): Record<string, PetCareProgress> {
+  try {
+    const raw = localStorage.getItem(PET_CARE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const next: Record<string, PetCareProgress> = {};
+    for (const [id, value] of Object.entries(parsed)) next[id] = normalizePetCare(value);
+    return next;
+  } catch {
+    return {};
+  }
+}
+
+export function writePetCareStore(store: Record<string, PetCareProgress>) {
+  try {
+    localStorage.setItem(PET_CARE_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}

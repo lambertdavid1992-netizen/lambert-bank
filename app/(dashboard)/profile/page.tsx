@@ -1,9 +1,38 @@
 "use client";
 
-import { useEffect, useState, useCallback, Suspense } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, Suspense } from "react";
+import { createPortal } from "react-dom";
+import Handle, { atName, isAdminUsername } from "@/components/AdminBadge";
 import { createBrowserClient } from "@supabase/ssr";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { compressImageFile, extractStoragePath } from "@/lib/imageUtils";
+import ProfileAbout, { ProfileThought, ProfileViews } from "@/components/ProfileAbout";
+import { GemMember, gemBorderStyle, ProfileBalance, TimeRankBadge, useFitProfilePhoto } from "@/components/ProfileRanks";
+import { useSessionTimer } from "@/components/SessionTimerProvider";
+import { openPayDialog } from "@/components/PaySomeone";
+import { isHiddenThought, pushAlert, THREAD_POST_CHAR_LIMIT } from "@/lib/socialUpgrade";
+import { clipGraphemes } from "@/lib/composer";
+import ThreadWriteBox from "@/components/ThreadWriteBox";
+import { loadAccountProfile, retireReplacedAvatar, saveProfilePhoto } from "@/lib/profilePhoto";
+import { addThreadImageToGallery, enqueueGalleryUpload, loadProfileGallery, pinProfilePhoto, snapshotImageFile, uploadGalleryPhoto, type ProfileGalleryItem } from "@/lib/profileGallery";
+import GalleryPhotoDialog, { GalleryThumb, ProfileMark, galleryGridClass } from "@/components/GalleryPhotoDialog";
+import { ActionMenu, threadCardClickBlocked } from "@/components/ActionMenu";
+import { closeOpenActionMenu, pinPageTop } from "@/lib/clickGuard";
+import { ProfilePhotoChoice } from "@/components/ProfilePhotoChoice";
+import { PersonName } from "@/components/PersonName";
+import { useForwardTarget } from "@/components/ForwardLink";
+import ThreadDialog, { FeedThreadPhoto, ThreadCardText } from "@/components/ThreadDialog";
+import { sameReaction, withReaction } from "@/lib/reactions";
+import { compressImageFile, mediaStorageRef, MEDIA_BUCKET } from "@/lib/imageUtils";
+import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
+import { Emoji } from "@/components/Emoji";
+import { FitReplyTally, QuietReply, ReplyList, StampReactions, repliesWithDonors } from "@/components/ReplyChat";
+import type { PostDonor } from "@/lib/replyCharge";
+import { aimDebit, commentDeletePrompt, debitSeen, donationRefundPrompt, donationTargetId, refundDonation, removePhotoComment, removeReply, sendReply, setOneReaction, showDebit, toggleDonationReaction } from "@/lib/replyCharge";
+import { RefundGlyph } from "@/components/ChatLedgerIcon";
+import { countComments, findInComments, mapCommentTree } from "@/lib/commentTree";
+import { fetchThreadRows, hydrateThreads, threadCursor, type ThreadCursor } from "@/lib/profileThreads";
+import { readSession } from "@/lib/authSession";
 
 interface LikeRecord {
   username: string;
@@ -24,6 +53,7 @@ interface CommentRecord {
   created_at: string;
   likes: CommentLikeRecord[];
   userReaction: string | null;
+  replies?: CommentRecord[];
 }
 
 interface Post {
@@ -36,41 +66,24 @@ interface Post {
   likes: LikeRecord[];
   userReaction: string | null;
   comments: CommentRecord[];
-}
-
-interface GalleryLikeRecord {
-  gallery_id: string;
-  username: string;
-  reaction_type: string;
-}
-
-interface GalleryItem {
-  id: string;
-  profile_username: string;
-  image_url: string;
-  created_at: string;
-  username: string;
-  likes: GalleryLikeRecord[];
-  userReaction: string | null;
+  donors?: PostDonor[];
+  earned?: number;
 }
 
 interface ConfirmModalState {
   isOpen: boolean;
   title: string;
   message: string;
+  refund?: boolean;
+  confirmLabel?: string;
   onConfirm: () => Promise<void> | void;
 }
 
-const REACTION_CONFIG: { type: string; emoji: string; label: string }[] = [
-  { type: "love", emoji: "❤️", label: "Love" },
-  { type: "haha", emoji: "😂", label: "Haha" },
-  { type: "wow", emoji: "😮", label: "Wow" },
-  { type: "sad", emoji: "😢", label: "Sad" },
-  { type: "angry", emoji: "😡", label: "Angry" },
-];
-
 function ProfileContent() {
   const router = useRouter();
+  useLayoutEffect(() => {
+    pinPageTop();
+  }, []);
 
   const supabase = createBrowserClient(
     "https://bucijzexpxsuxvsnwwyu.supabase.co",
@@ -78,24 +91,53 @@ function ProfileContent() {
   );
 
   const [profile, setProfile] = useState<any>(null);
+  const { accumulatedMs: liveSessionMs } = useSessionTimer();
+  const photoCardRef = useRef<HTMLDivElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const photoInfoRef = useRef<HTMLDivElement>(null);
+  const gemLabelRef = useRef<HTMLDivElement>(null);
   const [currentUsername, setCurrentUsername] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  useFitProfilePhoto(photoCardRef, photoInfoRef, false, Boolean(profile) && !loading, gemLabelRef);
 
   // Timeline wall state
   const [posts, setPosts] = useState<Post[]>([]);
-  const [newPostContent, setNewPostContent] = useState<string>("");
-  const [newPostImageFile, setNewPostImageFile] = useState<File | null>(null);
-  const [newPostImagePreview, setNewPostImagePreview] = useState<string | null>(null);
+  const [hasOlderThreads, setHasOlderThreads] = useState(false);
+  const [loadingOlderThreads, setLoadingOlderThreads] = useState(false);
+  const postsRef = useRef<Post[]>([]);
+  const threadCursorRef = useRef<ThreadCursor | null>(null);
+  const hasOlderRef = useRef(false);
+  const wallGen = useRef(0);
   const [posting, setPosting] = useState<boolean>(false);
-  const [commentInputs, setCommentInputs] = useState<{ [postId: string]: string }>({});
-  const [expandedComments, setExpandedComments] = useState<{ [postId: string]: boolean }>({});
 
   // Gallery state
-  const [galleryImages, setGalleryImages] = useState<GalleryItem[]>([]);
+  const [galleryImages, setGalleryImages] = useState<ProfileGalleryItem[]>([]);
   const [uploadingImage, setUploadingImage] = useState<boolean>(false);
   const [uploadingAvatar, setUploadingAvatar] = useState<boolean>(false);
-  const [selectedGalleryImage, setSelectedGalleryImage] = useState<GalleryItem | null>(null);
-  const [selectedPostImage, setSelectedPostImage] = useState<string | null>(null);
+  const [photoChoiceOpen, setPhotoChoiceOpen] = useState(false);
+  const [selectedGalleryImage, setSelectedGalleryImage] = useState<ProfileGalleryItem | null>(null);
+  const [selectedThread, setSelectedThread] = useState<Post | null>(null);
+  const [threadAtFirstComment, setThreadAtFirstComment] = useState(false);
+  const [replyingPost, setReplyingPost] = useState<string | null>(null);
+  const [focusCommentId, setFocusCommentId] = useState<string | undefined>(undefined);
+  const openThread = (post: Post, atFirstComment: boolean, commentId?: string) => {
+    if (threadCardClickBlocked()) return;
+    closeOpenActionMenu();
+    setThreadAtFirstComment(atFirstComment);
+    setFocusCommentId(commentId);
+    setSelectedThread(post);
+  };
+  useForwardTarget(Boolean(!loading && profile), (id, commentId) => {
+    const post = posts.find((item) => item.id === id);
+    if (post) openThread(post, false, commentId);
+    else openSiteNotice("Thread unavailable", "That thread is no longer on this profile.");
+  }, (id, commentId) => {
+    const photo = galleryImages.find((item) => item.id === id);
+    if (photo) {
+      setFocusCommentId(commentId);
+      setSelectedGalleryImage(photo);
+    } else openSiteNotice("Photo unavailable", "That photo is no longer in this gallery.");
+  });
 
   // Pending Warning Modal State
   const [warningModalOpen, setWarningModalOpen] = useState(false);
@@ -119,83 +161,60 @@ function ProfileContent() {
     return `${years} Years Old`;
   };
 
-  const getCountry = (fullAddress: string) => {
-    if (!fullAddress || fullAddress === "N/A") return "N/A";
-    const parts = fullAddress.split(",").map((p) => p.trim());
-    return parts.length > 0 ? parts[parts.length - 1] : "N/A";
-  };
-
-  const getCity = (fullAddress: string) => {
-    if (!fullAddress || fullAddress === "N/A") return "N/A";
-    const parts = fullAddress.split(",").map((p) => p.trim());
-    if (parts.length >= 3) {
-      return parts[parts.length - 3];
-    }
-    return parts.length > 0 ? parts[0] : "N/A";
+  const rememberThreads = (next: Post[], cursor: ThreadCursor | null, older: boolean) => {
+    postsRef.current = next;
+    threadCursorRef.current = cursor;
+    hasOlderRef.current = older;
+    setPosts(next);
+    setHasOlderThreads(older);
   };
 
   const fetchPosts = useCallback(
-    async (profileUser: string, activeUser: string) => {
-      const { data: postsData, error } = await supabase
-        .from("posts")
-        .select("*")
-        .ilike("profile_username", profileUser)
-        .order("created_at", { ascending: false });
+    async (profileUser: string, activeUser: string, mode: "reset" | "older" | "refresh" = "refresh") => {
+      const gen = mode === "reset" ? ++wallGen.current : wallGen.current;
+      try {
+        if (mode === "older") {
+          const cursor = threadCursorRef.current;
+          if (!cursor) return;
+          setLoadingOlderThreads(true);
+          const { rows, hasOlder } = await fetchThreadRows(supabase, profileUser, cursor);
+          if (gen !== wallGen.current) return;
+          const hydrated = await hydrateThreads(supabase, rows, activeUser);
+          if (gen !== wallGen.current) return;
+          const seen = new Set(postsRef.current.map((post) => post.id));
+          const next = [...postsRef.current, ...hydrated.filter((post) => !seen.has(post.id))];
+          rememberThreads(next, threadCursor(rows) || cursor, hasOlder);
+          return;
+        }
 
-      if (error) {
-        console.error("Error fetching posts:", error);
-        return;
-      }
+        const { rows, hasOlder } = await fetchThreadRows(supabase, profileUser, null);
+        if (gen !== wallGen.current) return;
+        if (mode === "reset") {
+          const hydrated = await hydrateThreads(supabase, rows, activeUser);
+          if (gen !== wallGen.current) return;
+          rememberThreads(hydrated, threadCursor(rows), hasOlder);
+          return;
+        }
 
-      if (postsData) {
-        const postIds = postsData.map((p) => p.id);
-        const { data: likesData } = await supabase
-          .from("post_likes")
-          .select("post_id, username, reaction_type")
-          .in("post_id", postIds.length > 0 ? postIds : ["none"]);
-
-        const { data: commentsData } = await supabase
-          .from("post_comments")
-          .select("id, post_id, username, content, created_at")
-          .in("post_id", postIds.length > 0 ? postIds : ["none"])
-          .order("created_at", { ascending: false });
-
-        const commentIds = commentsData?.map((c) => c.id) || [];
-        const { data: commentLikesData } = await supabase
-          .from("comment_likes")
-          .select("comment_id, username, reaction_type")
-          .in("comment_id", commentIds.length > 0 ? commentIds : ["none"]);
-
-        const formatted: Post[] = postsData.map((post) => {
-          const postLikes: LikeRecord[] = likesData?.filter((l) => l.post_id === post.id) || [];
-          const rawComments = commentsData?.filter((c) => c.post_id === post.id) || [];
-          const postComments: CommentRecord[] = rawComments.map((comment) => {
-            const commentLikes = commentLikesData?.filter((cl) => cl.comment_id === comment.id) || [];
-            const userCommentLike = commentLikes.find(
-              (cl) => cl.username.toLowerCase() === activeUser.toLowerCase()
-            );
-            return {
-              ...comment,
-              likes: commentLikes,
-              userReaction: userCommentLike ? userCommentLike.reaction_type : null,
-            };
+        const pageIds = new Set(rows.map((row) => row.id));
+        const kept = postsRef.current.filter((post) => !pageIds.has(post.id) && post.profile_username.toLowerCase() === profileUser.toLowerCase());
+        let olderRows: { id: string; username: string; profile_username: string; content: string; image_url: string | null; created_at: string }[] = [];
+        if (kept.length) {
+          const { data } = await supabase.from("posts").select("id, username, profile_username, content, image_url, created_at").in("id", kept.map((post) => post.id));
+          const byId = new Map((data || []).map((row: { id: string; username: string; profile_username: string; content: string; image_url: string | null; created_at: string }) => [row.id, row]));
+          olderRows = kept.flatMap((post) => {
+            const row = byId.get(post.id);
+            return row && !isHiddenThought(row.content) ? [row] : [];
           });
-
-          const userLike = postLikes.find((l) => l.username.toLowerCase() === activeUser.toLowerCase());
-          return {
-            id: post.id,
-            username: post.username,
-            profile_username: post.profile_username,
-            content: post.content,
-            image_url: post.image_url || null,
-            created_at: post.created_at,
-            likes: postLikes,
-            userReaction: userLike ? userLike.reaction_type : null,
-            comments: postComments,
-          };
-        });
-
-        setPosts(formatted);
+        }
+        const hydrated = await hydrateThreads(supabase, [...rows, ...olderRows], activeUser);
+        if (gen !== wallGen.current) return;
+        const oldest = hydrated[hydrated.length - 1];
+        rememberThreads(hydrated, oldest ? { created_at: oldest.created_at, id: oldest.id } : null, kept.length > 0 ? hasOlderRef.current : hasOlder);
+      } catch (err) {
+        console.error("Error fetching posts:", err);
+      } finally {
+        setLoadingOlderThreads(false);
       }
     },
     [supabase]
@@ -203,77 +222,32 @@ function ProfileContent() {
 
   const fetchGallery = useCallback(
     async (profileUser: string, activeUser: string) => {
-      const { data, error } = await supabase
-        .from("profile_gallery")
-        .select("*")
-        .ilike("profile_username", profileUser)
-        .order("created_at", { ascending: false });
-
-      if (error) {
-        console.error("Error fetching gallery items:", error);
-        return;
-      }
-
-      if (data) {
-        const galleryIds = data.map((img) => img.id);
-        const { data: galleryLikesData } = await supabase
-          .from("gallery_likes")
-          .select("gallery_id, username, reaction_type")
-          .in("gallery_id", galleryIds.length > 0 ? galleryIds : ["none"]);
-
-        const formattedGallery: GalleryItem[] = data.map((item) => {
-          const itemLikes = galleryLikesData?.filter((gl) => gl.gallery_id === item.id) || [];
-          const userItemLike = itemLikes.find((gl) => gl.username.toLowerCase() === activeUser.toLowerCase());
-          return {
-            ...item,
-            likes: itemLikes,
-            userReaction: userItemLike ? userItemLike.reaction_type : null,
-          };
-        });
-
-        setGalleryImages(formattedGallery);
-      }
+      const next = await loadProfileGallery(supabase, profileUser, activeUser);
+      if (next) setGalleryImages(next);
     },
     [supabase]
   );
 
   const loadProfileAndData = useCallback(async () => {
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      const session = await readSession(supabase);
 
       if (!session) {
         router.push("/login");
         return;
       }
 
-      let activeProfile: any = null;
-      let loggedInUsername = "";
-      const email = session.user.email || "";
-
-      if (email.toLowerCase() === "lambertdavid1992@gmail.com") {
-        loggedInUsername = "KingDavid";
-        activeProfile = { username: "KingDavid", is_approved: true };
-      } else {
-        const { data: userProf } = await supabase
-          .from("profiles")
-          .select("*")
-          .eq("user_id", session.user.id)
-          .single();
-
-        if (userProf) {
-          loggedInUsername = userProf.username;
-          activeProfile = userProf;
-        }
-      }
+      const account = await loadAccountProfile(supabase, session.user);
+      const loggedInUsername = account.username;
+      const activeProfile = account.profile;
 
       setCurrentUsername(loggedInUsername);
       setProfile(activeProfile);
+      setLoading(false);
 
       if (activeProfile?.username) {
-        await fetchPosts(activeProfile.username, loggedInUsername);
-        await fetchGallery(activeProfile.username, loggedInUsername);
+        void fetchPosts(activeProfile.username, loggedInUsername, "reset");
+        void fetchGallery(activeProfile.username, loggedInUsername);
       }
     } catch (err) {
       console.error("Failed to load profile data", err);
@@ -288,6 +262,16 @@ function ProfileContent() {
 
   useEffect(() => {
     if (!profile?.username || !currentUsername) return;
+    const refresh = () => {
+      void fetchPosts(profile.username, currentUsername);
+      void fetchGallery(profile.username, currentUsername);
+    };
+    window.addEventListener("deez-donated", refresh);
+    return () => window.removeEventListener("deez-donated", refresh);
+  }, [profile?.username, currentUsername, fetchPosts, fetchGallery]);
+
+  useEffect(() => {
+    if (!profile?.username || !currentUsername) return;
 
     const channel = supabase
       .channel(`my-profile-wall-gallery-${profile.username}`)
@@ -296,6 +280,7 @@ function ProfileContent() {
         { event: "*", schema: "public", table: "posts" },
         () => {
           fetchPosts(profile.username, currentUsername);
+          fetchGallery(profile.username, currentUsername);
         }
       )
       .on(
@@ -303,6 +288,7 @@ function ProfileContent() {
         { event: "*", schema: "public", table: "post_likes" },
         () => {
           fetchPosts(profile.username, currentUsername);
+          fetchGallery(profile.username, currentUsername);
         }
       )
       .on(
@@ -317,6 +303,22 @@ function ProfileContent() {
         { event: "*", schema: "public", table: "comment_likes" },
         () => {
           fetchPosts(profile.username, currentUsername);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "donation_likes" },
+        () => {
+          fetchPosts(profile.username, currentUsername);
+          fetchGallery(profile.username, currentUsername);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "reply_earnings" },
+        () => {
+          fetchPosts(profile.username, currentUsername);
+          fetchGallery(profile.username, currentUsername);
         }
       )
       .on(
@@ -349,7 +351,6 @@ function ProfileContent() {
     };
   }, [profile?.username, currentUsername, supabase, fetchPosts, fetchGallery]);
 
-  const isApproved = Boolean(profile?.is_approved);
   const isFemale = profile?.gender?.toLowerCase() === "female";
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -357,15 +358,10 @@ function ProfileContent() {
     if (!files || files.length === 0) return;
     const file = files[0];
 
-    if (!isApproved) {
-      setWarningMessage("Your account is pending approval by King David. Updating profile picture is currently locked.");
-      setWarningModalOpen(true);
-      e.target.value = "";
-      return;
-    }
+
 
     if (file.size > 10 * 1024 * 1024) {
-      alert("Profile picture size exceeds 10MB limit. Please choose a smaller image.");
+      openSiteNotice("Photo not added", "Profile picture size exceeds 10MB limit. Please choose a smaller image.");
       e.target.value = "";
       return;
     }
@@ -377,19 +373,13 @@ function ProfileContent() {
         maxWidthOrHeight: 500,
       });
 
-      if (profile?.photo_url) {
-        const oldPath = extractStoragePath(profile.photo_url, "profile-photos");
-        if (oldPath) {
-          await supabase.storage.from("profile-photos").remove([oldPath]);
-        }
-      }
-
-      const fileName = `avatar-${Date.now()}.webp`;
+      const avatarType = compressedAvatar.type?.startsWith("image/") ? compressedAvatar.type : "image/jpeg";
+      const avatarExt = avatarType.includes("png") ? "png" : avatarType.includes("webp") ? "webp" : "jpg";
+      const fileName = `avatar-${Date.now()}.${avatarExt}`;
       const filePath = `${currentUsername}/${fileName}`;
-
       const { error: uploadError } = await supabase.storage
         .from("profile-photos")
-        .upload(filePath, compressedAvatar, { contentType: "image/webp", upsert: true });
+        .upload(filePath, compressedAvatar, { contentType: avatarType, upsert: true });
 
       if (uploadError) throw uploadError;
 
@@ -397,101 +387,82 @@ function ProfileContent() {
         data: { publicUrl },
       } = supabase.storage.from("profile-photos").getPublicUrl(filePath);
 
-      const { error: updateError } = await supabase
-        .from("profiles")
-        .update({ photo_url: publicUrl })
-        .eq("username", currentUsername);
+      const savedUrl = await saveProfilePhoto(supabase, profile, publicUrl);
+      await retireReplacedAvatar(supabase, profile?.photo_url, savedUrl);
 
-      if (updateError) throw updateError;
-
-      setProfile((prev: any) => ({ ...prev, photo_url: publicUrl }));
+      setProfile((prev: any) => ({ ...prev, photo_url: savedUrl }));
+      await fetchGallery(profile.username, currentUsername);
     } catch (err: any) {
-      alert("Failed to update profile picture: " + (err.message || err));
+      openSiteNotice("Upload failed", "Failed to update profile picture: " + (err.message || err));
     } finally {
       setUploadingAvatar(false);
       e.target.value = "";
     }
   };
 
+  const galleryUploads = useRef(0);
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    const file = files[0];
-
-    if (!isApproved) {
-      setWarningMessage("Your account is pending approval by King David. Uploading images is currently locked.");
-      setWarningModalOpen(true);
-      e.target.value = "";
+    const input = e.currentTarget;
+    const picked = input.files?.[0];
+    if (!picked) return;
+    input.value = "";
+    let file: File;
+    try {
+      file = await snapshotImageFile(picked);
+    } catch (err: any) {
+      openSiteNotice("Upload failed", "Failed to upload image: " + (err.message || err));
       return;
     }
 
     const userUploadedCount = galleryImages.filter(
-      (img) => img.username.toLowerCase() === currentUsername.toLowerCase()
+      (img) => img.id !== "avatar" && img.username.toLowerCase() === currentUsername.toLowerCase()
     ).length;
 
-    if (userUploadedCount >= 50) {
-      alert("You have reached the maximum limit of 50 uploaded pictures for this profile.");
-      e.target.value = "";
+    if (userUploadedCount + galleryUploads.current >= 50) {
+      openSiteNotice("Photo not added", "You have reached the maximum limit of 50 uploaded pictures for this profile.");
       return;
     }
 
     if (file.size > 10 * 1024 * 1024) {
-      alert("File size exceeds 10MB limit. Please choose a smaller image.");
-      e.target.value = "";
+      openSiteNotice("Photo not added", "File size exceeds 10MB limit. Please choose a smaller image.");
       return;
     }
 
+    galleryUploads.current += 1;
     setUploadingImage(true);
-    try {
-      const optimizedFile = await compressImageFile(file, {
-        maxSizeMB: 0.35,
-        maxWidthOrHeight: 1440,
-      });
-
-      const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.webp`;
-      const filePath = `${profile.username}/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("gallery")
-        .upload(filePath, optimizedFile, { contentType: "image/webp" });
-
-      if (uploadError) throw uploadError;
-
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from("gallery").getPublicUrl(filePath);
-
-      const { error: dbError } = await supabase.from("profile_gallery").insert({
-        profile_username: profile.username,
-        image_url: publicUrl,
-        username: currentUsername,
-      });
-
-      if (dbError) throw dbError;
-
-      await fetchGallery(profile.username, currentUsername);
-    } catch (err: any) {
-      alert("Failed to upload image: " + (err.message || err));
-    } finally {
-      setUploadingImage(false);
-      e.target.value = "";
-    }
+    void enqueueGalleryUpload(async () => {
+      try {
+        const saved = await uploadGalleryPhoto(supabase, file, profile.username, currentUsername);
+        setGalleryImages((prev) => pinProfilePhoto([saved, ...prev.filter((item) => item.id !== saved.id)], profile?.photo_url));
+        await fetchGallery(profile.username, currentUsername);
+      } catch (err: any) {
+        openSiteNotice("Upload failed", "Failed to upload image: " + (err.message || err));
+      } finally {
+        galleryUploads.current = Math.max(0, galleryUploads.current - 1);
+        if (galleryUploads.current === 0) setUploadingImage(false);
+      }
+    });
   };
 
-  const confirmDeleteImage = (img: GalleryItem) => {
+  const confirmDeleteImage = (img: ProfileGalleryItem) => {
+    if (profile?.photo_url && img.image_url === profile.photo_url) {
+      openSiteNotice("Profile photo", "Set another gallery photo as your profile photo before deleting this one.");
+      return;
+    }
     setConfirmModal({
       isOpen: true,
       title: "Delete Image Confirmation",
       message: "Are you sure you want to delete this image?",
       onConfirm: async () => {
-        const storagePath = extractStoragePath(img.image_url, "gallery");
-        if (storagePath) {
-          await supabase.storage.from("gallery").remove([storagePath]);
+        const stored = mediaStorageRef(img.image_url);
+        if (stored) {
+          await supabase.storage.from(stored.bucket).remove([stored.path]);
         }
         const { error } = await supabase.from("profile_gallery").delete().eq("id", img.id);
         if (error) {
-          alert("Failed to delete image: " + error.message);
+          openSiteNotice("Couldn't delete", "Failed to delete image: " + error.message);
         } else {
+          setSelectedGalleryImage((open) => (open?.id === img.id ? null : open));
           if (profile?.username && currentUsername) {
             await fetchGallery(profile.username, currentUsername);
           }
@@ -500,54 +471,43 @@ function ProfileContent() {
     });
   };
 
-  const handlePostImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    const file = files[0];
-
-    if (file.size > 10 * 1024 * 1024) {
-      alert("Thought image size exceeds 10MB limit.");
-      e.target.value = "";
-      return;
+  const makeProfilePhoto = async (imageUrl: string) => {
+    if (!profile || imageUrl === profile.photo_url) return;
+    try {
+      const savedUrl = await saveProfilePhoto(supabase, profile, imageUrl);
+      setProfile((prev: any) => ({ ...prev, photo_url: savedUrl }));
+      await fetchGallery(profile.username, currentUsername);
+    } catch (err: any) {
+      openSiteNotice("Profile photo", err?.message || "Profile picture was not saved.");
     }
-
-    setNewPostImageFile(file);
-    setNewPostImagePreview(URL.createObjectURL(file));
   };
 
-  const handleCreatePost = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!isApproved) {
-      setWarningMessage("Your account is pending approval by King David. Posting thoughts is currently locked.");
-      setWarningModalOpen(true);
-      return;
-    }
-
-    if ((!newPostContent.trim() && !newPostImageFile) || !currentUsername || !profile?.username) return;
+  const handleCreatePost = async (text: string, file: File | null) => {
+    if ((!text.trim() && !file) || !currentUsername || !profile?.username) return false;
 
     setPosting(true);
     try {
       let uploadedImageUrl: string | null = null;
 
-      if (newPostImageFile) {
-        const optimizedFile = await compressImageFile(newPostImageFile, {
+      if (file) {
+        const optimizedFile = await compressImageFile(file, {
           maxSizeMB: 0.35,
           maxWidthOrHeight: 1440,
         });
-
-        const fileName = `post-${Math.random().toString(36).substring(2)}-${Date.now()}.webp`;
+        const imageType = optimizedFile.type?.startsWith("image/") ? optimizedFile.type : "image/webp";
+        const extension = imageType.includes("png") ? "png" : imageType.includes("webp") ? "webp" : "jpg";
+        const fileName = `post-${Math.random().toString(36).substring(2)}-${Date.now()}.${extension}`;
         const filePath = `${profile.username}/posts/${fileName}`;
 
         const { error: uploadError } = await supabase.storage
-          .from("gallery")
-          .upload(filePath, optimizedFile, { contentType: "image/webp" });
+          .from(MEDIA_BUCKET)
+          .upload(filePath, optimizedFile, { contentType: imageType, upsert: false });
 
         if (uploadError) throw uploadError;
 
         const {
           data: { publicUrl },
-        } = supabase.storage.from("gallery").getPublicUrl(filePath);
+        } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(filePath);
 
         uploadedImageUrl = publicUrl;
       }
@@ -555,18 +515,23 @@ function ProfileContent() {
       const { error } = await supabase.from("posts").insert({
         profile_username: profile.username,
         username: currentUsername,
-        content: newPostContent.trim(),
+        content: clipGraphemes(text.trim(), THREAD_POST_CHAR_LIMIT) || (uploadedImageUrl ? " " : ""),
         image_url: uploadedImageUrl,
       });
 
-      if (error) throw error;
+      if (error) {
+        if (uploadedImageUrl) {
+          const stored = mediaStorageRef(uploadedImageUrl);
+          if (stored) await supabase.storage.from(stored.bucket).remove([stored.path]);
+        }
+        throw error;
+      }
 
-      setNewPostContent("");
-      setNewPostImageFile(null);
-      setNewPostImagePreview(null);
       await fetchPosts(profile.username, currentUsername);
+      return true;
     } catch (err: any) {
-      alert("Failed to create post: " + (err.message || err));
+      openSiteNotice("Post not created", "Failed to create post: " + (err.message || err));
+      return false;
     } finally {
       setPosting(false);
     }
@@ -576,18 +541,19 @@ function ProfileContent() {
     setConfirmModal({
       isOpen: true,
       title: "Delete Thought Confirmation",
-      message: "Are you sure you want to delete this thought?",
+      message: "Are you sure you want to delete this thread?",
       onConfirm: async () => {
         if (post.image_url) {
-          const storagePath = extractStoragePath(post.image_url, "gallery");
-          if (storagePath) {
-            await supabase.storage.from("gallery").remove([storagePath]);
+          const stored = mediaStorageRef(post.image_url);
+          if (stored) {
+            await supabase.storage.from(stored.bucket).remove([stored.path]);
           }
         }
         const { error } = await supabase.from("posts").delete().eq("id", post.id);
         if (error) {
-          alert("Failed to delete post: " + error.message);
+          openSiteNotice("Couldn't delete", "Failed to delete post: " + error.message);
         } else {
+          setSelectedThread((open) => (open?.id === post.id ? null : open));
           if (profile?.username && currentUsername) {
             await fetchPosts(profile.username, currentUsername);
           }
@@ -596,76 +562,133 @@ function ProfileContent() {
     });
   };
 
-  const handleAddComment = async (postId: string, e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!isApproved) {
-      setWarningMessage("Your account is pending approval by King David. Replying to thoughts is currently locked.");
-      setWarningModalOpen(true);
-      return;
-    }
-
-    const commentText = commentInputs[postId];
-    if (!commentText?.trim() || !currentUsername) return;
-
-    const { error } = await supabase.from("post_comments").insert({
-      post_id: postId,
-      username: currentUsername,
-      content: commentText.trim(),
-    });
-
-    if (error) {
-      alert("Failed to add comment: " + error.message);
-    } else {
-      setCommentInputs({ ...commentInputs, [postId]: "" });
-      if (profile?.username && currentUsername) {
-        await fetchPosts(profile.username, currentUsername);
+  const saveThreadPhoto = (post: Post) => {
+    if (!post.image_url || !currentUsername || !profile?.username) return;
+    void (async () => {
+      try {
+        const result = await addThreadImageToGallery(supabase, post.id, currentUsername);
+        openSiteNotice(
+          result === "added" ? "Added to your gallery" : "In your gallery",
+          result === "added" ? "The photo is in your gallery." : "That photo is already in your gallery."
+        );
+        await fetchGallery(profile.username, currentUsername);
+      } catch (err: any) {
+        openSiteNotice("Photo not added", err?.message || "That photo was not added.");
       }
+    })();
+  };
+
+  const handleAddComment = async (postId: string, text?: string) => {
+    const commentText = (text ?? "").trim();
+    if (!commentText || !currentUsername) return false;
+    const result = await sendReply(supabase, "thread", postId, commentText, currentUsername);
+    if ("error" in result) {
+      if (/credit|fund/i.test(result.error)) openCreditNotice(result.error);
+      else openSiteNotice("Comment not sent", result.error);
+      return false;
     }
+    const post = posts.find((item) => item.id === postId);
+    pushAlert(supabase, post?.username, `${atName(currentUsername)} replied to your post`, currentUsername);
+    if (profile?.username) await fetchPosts(profile.username, currentUsername);
+    return result.cents;
+  };
+
+  const handleReplyToComment = async (postId: string, parentId: string, text: string) => {
+    if (!text || !currentUsername) return false;
+    const result = await sendReply(supabase, "thread", postId, text, currentUsername, parentId);
+    if ("error" in result) {
+      if (/credit|fund/i.test(result.error)) openCreditNotice(result.error);
+      else openSiteNotice("Reply not sent", result.error);
+      return false;
+    }
+    const post = posts.find((item) => item.id === postId);
+    const parent = post ? findInComments(post.comments, parentId) : undefined;
+    pushAlert(supabase, parent?.username, `${atName(currentUsername)} replied to your comment`, currentUsername);
+    if (post && parent?.username.toLowerCase() !== post.username.toLowerCase()) {
+      pushAlert(supabase, post.username, `${atName(currentUsername)} replied on your thread`, currentUsername);
+    }
+    if (profile?.username) await fetchPosts(profile.username, currentUsername);
+    return result.cents;
   };
 
   const confirmDeleteComment = (commentId: string) => {
-    setConfirmModal({
-      isOpen: true,
-      title: "Delete Comment Confirmation",
-      message: "Are you sure you want to delete this comment?",
-      onConfirm: async () => {
-        const { error } = await supabase.from("post_comments").delete().eq("id", commentId);
-        if (error) {
-          alert("Failed to delete comment: " + error.message);
-        } else {
+    if (donationTargetId(commentId)) {
+      const donor = posts.flatMap((item) => item.donors || []).find((item) => `donation:${item.id}` === commentId);
+      const prompt = donationRefundPrompt(donor || { username: "", cents: 0 }, "thread");
+      setConfirmModal({
+        isOpen: true,
+        title: prompt.title,
+        message: prompt.message,
+        refund: prompt.refund,
+        confirmLabel: prompt.label,
+        onConfirm: async () => {
+          const result = await refundDonation(supabase, commentId);
+          if ("error" in result) {
+            if (/credit|fund/i.test(result.error)) openCreditNotice(result.error);
+            else openSiteNotice("Couldn't refund", result.error);
+            return;
+          }
+          if (result.charged) {
+            showDebit(result.cents);
+            setProfile((prev: { balance_cents?: number } | null) =>
+              prev ? { ...prev, balance_cents: Math.max(0, (prev.balance_cents || 0) - result.cents) } : prev
+            );
+          }
           if (profile?.username && currentUsername) {
             await fetchPosts(profile.username, currentUsername);
+            await fetchGallery(profile.username, currentUsername);
           }
+        },
+      });
+      return;
+    }
+    const comment = findInComments(posts.flatMap((item) => item.comments), commentId);
+    const post = posts.find((item) => findInComments(item.comments, commentId));
+    const owns = Boolean(post && post.username.toLowerCase() === currentUsername.toLowerCase());
+    const prompt = commentDeletePrompt(comment || { username: currentUsername, earned: 0 }, currentUsername, owns, isAdminUsername(currentUsername));
+    setConfirmModal({
+      isOpen: true,
+      title: prompt.title,
+      message: prompt.message,
+      refund: prompt.refund,
+      confirmLabel: prompt.label,
+        onConfirm: async () => {
+        const result = await removeReply(supabase, commentId);
+        if ("error" in result) {
+          if (/credit|fund/i.test(result.error)) openCreditNotice(result.error);
+          else openSiteNotice("Couldn't remove", result.error);
+          return;
         }
+        if (result.charged) {
+          showDebit(result.cents);
+          setProfile((prev: { balance_cents?: number } | null) =>
+            prev ? { ...prev, balance_cents: Math.max(0, (prev.balance_cents || 0) - result.cents) } : prev
+          );
+        }
+        if (profile?.username && currentUsername) await fetchPosts(profile.username, currentUsername);
       },
     });
   };
 
-  const handleSelectReaction = async (postId: string, reactionType: string, existingReaction: string | null) => {
-    if (!isApproved) {
-      setWarningMessage("Your account is pending approval by King David. Reacting to posts is currently locked.");
-      setWarningModalOpen(true);
-      return;
-    }
-
+  const handleSelectReaction = (postId: string, reactionType: string, existingReaction: string | null) => {
     if (!currentUsername || !profile?.username) return;
-
-    if (existingReaction === reactionType) {
-      await supabase
-        .from("post_likes")
-        .delete()
-        .eq("post_id", postId)
-        .eq("username", currentUsername);
-    } else {
-      await supabase
-        .from("post_likes")
-        .upsert(
-          { post_id: postId, username: currentUsername, reaction_type: reactionType },
+    const me = currentUsername;
+    const owner = profile.username;
+    const removing = sameReaction(existingReaction, reactionType);
+    const author = posts.find((item) => item.id === postId)?.username;
+    setPosts((prev) => prev.map((post) => (post.id === postId ? withReaction(post, me, reactionType) : post)));
+    void (async () => {
+      if (removing) {
+        await supabase.from("post_likes").delete().eq("post_id", postId).eq("username", me);
+      } else {
+        const { error } = await supabase.from("post_likes").upsert(
+          { post_id: postId, username: me, reaction_type: reactionType },
           { onConflict: "post_id,username" }
         );
-    }
-    await fetchPosts(profile.username, currentUsername);
+        if (!error) pushAlert(supabase, author, `${atName(me)} reacted to your post`, me);
+      }
+      await fetchPosts(owner, me);
+    })();
   };
 
   const handleSelectCommentReaction = async (
@@ -673,63 +696,184 @@ function ProfileContent() {
     reactionType: string,
     existingReaction: string | null
   ) => {
-    if (!isApproved) {
-      setWarningMessage("Your account is pending approval by King David. Reacting to comments is currently locked.");
-      setWarningModalOpen(true);
-      return;
-    }
+
 
     if (!currentUsername || !profile?.username) return;
-
-    if (existingReaction === reactionType) {
-      await supabase
-        .from("comment_likes")
-        .delete()
-        .eq("comment_id", commentId)
-        .eq("username", currentUsername);
-    } else {
-      await supabase
-        .from("comment_likes")
-        .upsert(
-          { comment_id: commentId, username: currentUsername, reaction_type: reactionType },
-          { onConflict: "comment_id,username" }
-        );
-    }
-    await fetchPosts(profile.username, currentUsername);
+    const me = currentUsername;
+    const owner = profile.username;
+    const donor = posts.flatMap((item) => item.donors || []).find((item) => `donation:${item.id}` === commentId);
+    const comment = findInComments(posts.flatMap((item) => item.comments), commentId);
+    setPosts((prev) => prev.map((post) => ({
+      ...post,
+      comments: mapCommentTree(post.comments, commentId, (item) => withReaction(item, me, reactionType)),
+      donors: (post.donors || []).map((item) => (`donation:${item.id}` === commentId ? withReaction(item, me, reactionType) : item)),
+    })));
+    void (async () => {
+      if (donationTargetId(commentId)) {
+        const step = await toggleDonationReaction(supabase, commentId, me, reactionType, donor?.userReaction || existingReaction);
+        if (step === "added" && donor) pushAlert(supabase, donor.username, `${atName(me)} reacted to your comment`, me);
+      } else {
+        const step = await setOneReaction(supabase, "comment_likes", "comment_id", commentId, me, reactionType, comment?.userReaction || existingReaction);
+        if (step === "added") pushAlert(supabase, comment?.username, `${atName(me)} reacted to your comment`, me);
+      }
+      await fetchPosts(owner, me);
+    })();
   };
 
-  const handleSelectGalleryReaction = async (
+  const handleSelectGalleryReaction = (
     galleryId: string,
     reactionType: string,
     existingReaction: string | null
   ) => {
-    if (!isApproved) {
-      setWarningMessage("Your account is pending approval by King David. Reacting to gallery photos is currently locked.");
-      setWarningModalOpen(true);
-      return;
-    }
-
     if (!currentUsername || !profile?.username) return;
-
-    if (existingReaction === reactionType) {
-      await supabase
-        .from("gallery_likes")
-        .delete()
-        .eq("gallery_id", galleryId)
-        .eq("username", currentUsername);
-    } else {
-      await supabase
-        .from("gallery_likes")
-        .upsert(
-          { gallery_id: galleryId, username: currentUsername, reaction_type: reactionType },
+    const me = currentUsername;
+    const owner = profile.username;
+    const removing = sameReaction(existingReaction, reactionType);
+    const photo = galleryImages.find((item) => item.id === galleryId);
+    setGalleryImages((prev) => prev.map((item) => (item.id === galleryId ? withReaction(item, me, reactionType) : item)));
+    void (async () => {
+      if (removing) {
+        await supabase.from("gallery_likes").delete().eq("gallery_id", galleryId).eq("username", me);
+      } else {
+        const { error } = await supabase.from("gallery_likes").upsert(
+          { gallery_id: galleryId, username: me, reaction_type: reactionType },
           { onConflict: "gallery_id,username" }
         );
-    }
-    await fetchGallery(profile.username, currentUsername);
+        if (!error) {
+          pushAlert(supabase, photo?.profile_username || owner, `${atName(me)} reacted to your photo`, me);
+          pushAlert(supabase, photo?.username, `${atName(me)} reacted to your photo`, me);
+        }
+      }
+      await fetchGallery(owner, me);
+    })();
   };
 
-  const toggleExpandComments = (postId: string) => {
-    setExpandedComments((prev) => ({ ...prev, [postId]: !prev[postId] }));
+  const handleAddGalleryComment = async (galleryId: string, typed?: string) => {
+    const text = (typed ?? "").trim();
+    if (!text || !currentUsername || !profile?.username) return false;
+    const result = await sendReply(supabase, "photo", galleryId, text, currentUsername);
+    if ("error" in result) {
+      if (/credit|fund/i.test(result.error)) openCreditNotice(result.error);
+      else openSiteNotice("Comment not sent", result.error);
+      return false;
+    }
+    const photo = galleryImages.find((item) => item.id === galleryId);
+    pushAlert(supabase, photo?.profile_username || profile.username, `${atName(currentUsername)} commented on your photo`, currentUsername);
+    pushAlert(supabase, photo?.username, `${atName(currentUsername)} commented on your photo`, currentUsername);
+    await fetchGallery(profile.username, currentUsername);
+    return result.cents;
+  };
+
+  const handleReplyToGalleryComment = async (galleryId: string, parentId: string, text: string) => {
+    if (!text || !currentUsername || !profile?.username) return false;
+    const result = await sendReply(supabase, "photo", galleryId, text, currentUsername, parentId);
+    if ("error" in result) {
+      if (/credit|fund/i.test(result.error)) openCreditNotice(result.error);
+      else openSiteNotice("Reply not sent", result.error);
+      return false;
+    }
+    const photo = galleryImages.find((item) => item.id === galleryId);
+    const parent = photo ? findInComments(photo.comments, parentId) : undefined;
+    pushAlert(supabase, parent?.username, `${atName(currentUsername)} replied to your comment`, currentUsername);
+    const owner = photo?.profile_username || profile.username;
+    if (parent?.username.toLowerCase() !== owner.toLowerCase()) {
+      pushAlert(supabase, owner, `${atName(currentUsername)} replied on your photo`, currentUsername);
+    }
+    if (photo && parent?.username.toLowerCase() !== photo.username.toLowerCase() && photo.username.toLowerCase() !== owner.toLowerCase()) {
+      pushAlert(supabase, photo.username, `${atName(currentUsername)} replied on your photo`, currentUsername);
+    }
+    await fetchGallery(profile.username, currentUsername);
+    return result.cents;
+  };
+
+  const handleSelectGalleryCommentReaction = async (
+    commentId: string,
+    reactionType: string,
+    existingReaction: string | null
+  ) => {
+    if (!currentUsername || !profile?.username) return;
+    const me = currentUsername;
+    const owner = profile.username;
+    const donor = galleryImages.flatMap((item) => item.donors || []).find((item) => `donation:${item.id}` === commentId);
+    const comment = findInComments(galleryImages.flatMap((item) => item.comments), commentId);
+    setGalleryImages((prev) => prev.map((item) => ({
+      ...item,
+      comments: mapCommentTree(item.comments, commentId, (row) => withReaction(row, me, reactionType)),
+      donors: (item.donors || []).map((row) => (`donation:${row.id}` === commentId ? withReaction(row, me, reactionType) : row)),
+    })));
+    void (async () => {
+      if (donationTargetId(commentId)) {
+        const step = await toggleDonationReaction(supabase, commentId, me, reactionType, donor?.userReaction || existingReaction);
+        if (step === "added" && donor) pushAlert(supabase, donor.username, `${atName(me)} reacted to your photo comment`, me);
+      } else {
+        const step = await setOneReaction(supabase, "post_likes", "post_id", commentId, me, reactionType, comment?.userReaction || existingReaction);
+        if (step === "added") pushAlert(supabase, comment?.username, `${atName(me)} reacted to your photo comment`, me);
+      }
+      await fetchGallery(owner, me);
+    })();
+  };
+
+  const confirmDeleteGalleryComment = (commentId: string) => {
+    if (donationTargetId(commentId)) {
+      const donor = galleryImages.flatMap((item) => item.donors || []).find((item) => `donation:${item.id}` === commentId);
+      const prompt = donationRefundPrompt(donor || { username: "", cents: 0 }, "photo");
+      setConfirmModal({
+        isOpen: true,
+        title: prompt.title,
+        message: prompt.message,
+        refund: prompt.refund,
+        confirmLabel: prompt.label,
+        onConfirm: async () => {
+          const result = await refundDonation(supabase, commentId);
+          if ("error" in result) {
+            if (/credit|fund/i.test(result.error)) openCreditNotice(result.error);
+            else openSiteNotice("Couldn't refund", result.error);
+            return;
+          }
+          if (result.charged) {
+            showDebit(result.cents);
+            setProfile((prev: { balance_cents?: number } | null) =>
+              prev ? { ...prev, balance_cents: Math.max(0, (prev.balance_cents || 0) - result.cents) } : prev
+            );
+          }
+          if (profile?.username && currentUsername) {
+            await fetchPosts(profile.username, currentUsername);
+            await fetchGallery(profile.username, currentUsername);
+          }
+        },
+      });
+      return;
+    }
+    const comment = findInComments(galleryImages.flatMap((item) => item.comments), commentId);
+    const photo = galleryImages.find((item) => findInComments(item.comments, commentId));
+    const owns = Boolean(photo && (photo.username.toLowerCase() === currentUsername.toLowerCase() || photo.profile_username?.toLowerCase() === currentUsername.toLowerCase()));
+    const prompt = commentDeletePrompt(comment || { username: currentUsername, earned: 0 }, currentUsername, owns, isAdminUsername(currentUsername));
+    setConfirmModal({
+      isOpen: true,
+      title: prompt.title,
+      message: prompt.message,
+      refund: prompt.refund,
+      confirmLabel: prompt.label,
+      onConfirm: async () => {
+        const result = await removePhotoComment(supabase, commentId);
+        if ("error" in result) {
+          if (/credit|fund/i.test(result.error)) openCreditNotice(result.error);
+          else openSiteNotice("Couldn't delete", result.error);
+          return;
+        }
+        if (result.charged) {
+          showDebit(result.cents);
+          setProfile((prev: { balance_cents?: number } | null) =>
+            prev ? { ...prev, balance_cents: Math.max(0, (prev.balance_cents || 0) - result.cents) } : prev
+          );
+        } else if (result.refunded && photo && profile?.username?.toLowerCase() === photo.username.toLowerCase()) {
+          setProfile((prev: { balance_cents?: number } | null) =>
+            prev ? { ...prev, balance_cents: Math.max(0, (prev.balance_cents || 0) - result.cents) } : prev
+          );
+        }
+        if (profile?.username && currentUsername) await fetchGallery(profile.username, currentUsername);
+      },
+    });
   };
 
   const formatTimestamp = (isoString: string) => {
@@ -747,13 +891,17 @@ function ProfileContent() {
       .toLowerCase();
   };
 
+  const ownerThoughts = posts.filter(
+    (post) => post.username.toLowerCase() === profile?.username?.toLowerCase()
+  );
+
   if (loading) {
     return <div className="py-20 text-center text-xs font-semibold text-gray-500">Loading Profile...</div>;
   }
 
   if (!profile) {
     return (
-      <div className="py-20 text-center text-xs font-semibold text-red-500">
+      <div className="py-20 text-center text-xs font-semibold text-scarlet">
         Profile details could not be loaded.
       </div>
     );
@@ -761,76 +909,113 @@ function ProfileContent() {
 
   return (
     <div className="space-y-6">
-      {/* Pending Account Notice */}
-      {!isApproved && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-center justify-between shadow-xs print:hidden">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center font-bold text-base">
-              ⏳
-            </div>
-            <div>
-              <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wide">Account Pending Approval</h3>
-              <p className="text-[11px] text-amber-700">Your profile is currently under review by King David.</p>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Profile Header Identity Card */}
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden p-6">
-        <div className="flex flex-col sm:flex-row items-center gap-6">
-          <div className="relative group w-28 h-36 rounded-lg bg-gray-100 border border-gray-300 overflow-hidden shadow-inner flex items-center justify-center shrink-0">
-            {profile?.photo_url ? (
-              <img src={profile.photo_url} alt="Profile Identity" className="w-full h-full object-cover" />
-            ) : (
-              <span className="text-xs text-gray-400">No Image</span>
-            )}
-            <label
-              className={`absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center text-white text-[10px] font-bold cursor-pointer p-1 text-center ${
-                uploadingAvatar ? "opacity-100" : ""
-              }`}
+      <div ref={photoCardRef} className="relative bg-white rounded-lg border border-gray-200 shadow-sm p-4 sm:p-6">
+        <ProfileThought supabase={supabase} username={profile.username} mine />
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 sm:gap-x-6">
+        <div className="contents">
+          <div
+            className="relative col-start-1 row-start-1 w-[var(--photo-w,6rem)] h-[calc(var(--photo-w,6rem)*4/3)] select-none rounded-lg bg-gray-100 border-[3px] overflow-hidden shadow-inner flex items-center justify-center shrink-0"
+            style={gemBorderStyle(profile?.balance_cents)}
+          >
+            <button
+              type="button"
+              className={`absolute inset-0 ${profile?.photo_url ? "cursor-pointer" : "cursor-default"}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (!profile?.photo_url) return;
+                const first = galleryImages.find((img) => img.image_url === profile.photo_url) || galleryImages[0];
+                if (first) setSelectedGalleryImage(first);
+              }}
             >
-              <span>{uploadingAvatar ? "Updating..." : "📷 Change Photo"}</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleAvatarUpload}
-                disabled={uploadingAvatar}
-                className="hidden"
-              />
-            </label>
+              {profile?.photo_url ? (
+                <img src={profile.photo_url} alt="Profile Identity" draggable={false} className="pointer-events-none h-full w-full object-cover" />
+              ) : (
+                <span className="text-xs text-gray-400">No Image</span>
+              )}
+            </button>
+            <button
+              type="button"
+              title="Change photo"
+              onClick={() => setPhotoChoiceOpen(true)}
+              className="absolute bottom-1 right-1 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/70 text-sm text-white shadow"
+            >
+              {uploadingAvatar ? "…" : <Emoji emoji="📷" animated={false} className="h-4 w-4 -translate-y-[1.4px]" align="" />}
+            </button>
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleAvatarUpload}
+              disabled={uploadingAvatar}
+              className="hidden"
+            />
           </div>
-          <div className="space-y-1.5 text-center sm:text-left flex-1">
-            <div>
-              <span
-                className={`inline-block px-3 py-1 rounded-lg text-lg font-black uppercase tracking-wide text-gray-900 shadow-2xs ${
+          <div ref={gemLabelRef} className="col-start-1 row-start-2 w-[var(--photo-w,6rem)] pt-1.5">
+            <GemMember
+              compact
+              own
+              username={profile.username}
+              balanceCents={typeof profile.balance_cents === "number" ? profile.balance_cents : null}
+              onBalance={(cents) => setProfile((prev: { balance_cents?: number } | null) => prev ? { ...prev, balance_cents: cents } : prev)}
+            />
+          </div>
+          <TimeRankBadge supabase={supabase} username={profile.username} totalSeconds={Math.floor(liveSessionMs / 1000)} />
+          <div ref={photoInfoRef} className="col-start-2 row-span-2 row-start-1 min-w-0 space-y-1.5 self-start pr-11 text-left sm:pr-14">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+              <Link
+                href={`/user/${encodeURIComponent(profile?.username || "")}`}
+                onClick={() => pinPageTop()}
+                className={`inline-block min-w-0 max-w-full px-2 py-1 sm:px-3 rounded-lg text-sm sm:text-lg font-black uppercase [overflow-wrap:anywhere] tracking-wide text-gray-900 shadow-2xs hover:underline ${
                   isFemale ? "bg-pink-200" : "bg-blue-200"
                 }`}
               >
-                {profile?.first_name || "Account"} {profile?.last_name || ""}
-              </span>
+                {isAdminUsername(profile?.username)
+                  ? <Handle name={profile?.username} />
+                  : `${profile?.first_name || "Account"} ${profile?.last_name || ""}`}
+              </Link>
             </div>
-            <p className={`text-xs font-mono font-bold ${isFemale ? "text-pink-600" : "text-blue-600"}`}>
-              Payment ID: @{profile?.username}
-            </p>
-            <div className="text-[11px] text-gray-600 space-y-0.5 pt-1 font-medium">
+            <ProfileBalance
+              own
+              balanceCents={typeof profile.balance_cents === "number" ? profile.balance_cents : null}
+              onBalance={(cents) => setProfile((prev: { balance_cents?: number } | null) => prev ? { ...prev, balance_cents: cents } : prev)}
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => openPayDialog()}
+                title="Pay someone"
+                aria-label="Pay someone"
+                className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-gray-300 bg-brand text-gray-900 shadow-inner transition hover:bg-brand-hover sm:h-7 sm:w-7"
+              >
+                <span className="text-xs font-bold leading-none sm:text-sm">⇄</span>
+              </button>
+              <p className={`min-w-0 text-[11px] sm:text-xs font-mono font-bold [overflow-wrap:anywhere] ${isFemale ? "text-pink-600" : "text-blue-600"}`}>
+                Payment ID: <Handle name={profile?.username} />
+              </p>
+            </div>
+            <div className="text-[11px] text-gray-600 space-y-0.5 pt-1 font-medium [overflow-wrap:anywhere]">
               <p>{calculateAge(profile?.dob)}</p>
               <p>
-                {getCity(profile?.address)}, {getCountry(profile?.address)}
+                {profile?.city || "N/A"}, {profile?.country || "N/A"}
               </p>
               <p>{profile?.religion || "N/A"}</p>
               <p>{profile?.employment_status || "N/A"}</p>
             </div>
           </div>
         </div>
+        </div>
+        <ProfileViews supabase={supabase} username={profile.username} mine viewer={profile.username} />
       </div>
 
+      <ProfileAbout supabase={supabase} username={profile.username} mine />
+
       {/* Gallery Section */}
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden p-6 space-y-4">
+      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-gray-900">My Gallery</h2>
           <label
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow-sm transition cursor-pointer flex items-center gap-2 ${
+            className={`px-4 py-1.5 rounded-lg text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow-sm transition cursor-pointer flex items-center gap-2 ${
               uploadingImage ? "opacity-50 cursor-not-allowed" : ""
             }`}
           >
@@ -852,335 +1037,280 @@ function ProfileContent() {
               No photos uploaded to your gallery yet (Max 50 images, compressed automatically).
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-              {galleryImages.map((img) => (
-                <div key={img.id} className="bg-gray-50 rounded-xl overflow-hidden border border-gray-200 flex flex-col">
-                  <div
-                    onClick={() => setSelectedGalleryImage(img)}
-                    className="relative group bg-black aspect-square flex items-center justify-center cursor-pointer overflow-hidden"
-                    title="Click to view full screen"
-                  >
-                    <img
-                      src={img.image_url}
-                      alt="Gallery upload"
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                    />
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white font-bold text-xs">
-                      🔍 Click to Expand
-                    </div>
-                    <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 via-black/50 to-transparent p-2.5 flex items-center justify-between text-[11px] text-white">
-                      <span className="font-mono opacity-90 truncate max-w-[120px]">By @{img.username}</span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          confirmDeleteImage(img);
+            <div className={galleryGridClass(galleryImages.length)}>
+              {galleryImages.map((img) => {
+                const isProfilePhoto = Boolean(profile.photo_url) && img.image_url === profile.photo_url;
+                return (
+                <div key={img.id} className="flex min-w-0 flex-col self-start rounded-xl border border-gray-200 bg-gray-50">
+                  <div className="relative z-20 border-b border-gray-200 bg-white px-1 py-1.5">
+                    <div className="flex h-4 items-center gap-0.5">
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs leading-none text-gray-400">
+                        {new Date(img.created_at).getFullYear() >= 2000 ? formatTimestamp(img.created_at) : ""}
+                      </span>
+                      <ActionMenu
+                        dock
+                        faint
+                        deleteLabel="Delete photo"
+                        onSetProfile={!isProfilePhoto ? () => void makeProfilePhoto(img.image_url) : undefined}
+                        onChangeProfile={isProfilePhoto ? () => setPhotoChoiceOpen(true) : undefined}
+                        onDelete={img.id !== "avatar" && !isProfilePhoto ? () => confirmDeleteImage(img) : undefined}
+                        forward={{
+                          kind: "photo",
+                          profileUsername: img.profile_username || profile.username,
+                          itemId: img.id,
+                          senderUsername: currentUsername,
+                          authorUsername: img.username,
                         }}
-                        className="bg-rose-600/90 hover:bg-rose-700 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow transition cursor-pointer shrink-0"
-                      >
-                        Delete
-                      </button>
+                      />
                     </div>
                   </div>
-                  <div className="p-3 space-y-2.5">
-                    {/* Gallery Reaction Bar */}
-                    <div className="bg-white rounded-full px-3 py-1.5 flex items-center justify-between shadow-2xs border border-gray-200">
-                      <div className="flex items-center gap-3">
-                        {REACTION_CONFIG.map((rc) => {
-                          const count = img.likes.filter((l) => l.reaction_type === rc.type).length;
-                          const isActive = img.userReaction === rc.type;
-                          return (
-                            <button
-                              key={rc.type}
-                              onClick={() => handleSelectGalleryReaction(img.id, rc.type, img.userReaction)}
-                              className={`flex items-center gap-1 transition cursor-pointer hover:scale-110 ${
-                                isActive
-                                  ? "opacity-100 scale-105 font-bold text-rose-600"
-                                  : "opacity-40 grayscale hover:grayscale-0 hover:opacity-90 text-gray-700"
-                              }`}
-                              title={rc.label}
-                            >
-                              <span className="text-base">{rc.emoji}</span>
-                              <span className="font-mono text-xs">{count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {img.userReaction && <span className="text-[10px] text-gray-400">Reacted</span>}
-                    </div>
+                  <GalleryThumb
+                    src={img.image_url}
+                    onOpen={() => setSelectedGalleryImage(img)}
+                    overlay={
+                      <>
+                        {isProfilePhoto ? <ProfileMark compact /> : null}
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 justify-end p-2">
+                          <FitReplyTally cents={img.earned} />
+                        </div>
+                      </>
+                    }
+                  />
+                  <div className="min-w-0 overflow-hidden border-t border-gray-200 bg-white px-2.5 py-1.5">
+                    <StampReactions
+                      likes={img.likes}
+                      username={currentUsername}
+                      onSelect={(emoji) => handleSelectGalleryReaction(img.id, emoji, img.userReaction)}
+                      wide
+                      icons="card"
+                      yours
+                    />
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
-      {/* LIGHTBOX MODAL FOR FULL SCREEN GALLERY VIEW */}
-      {selectedGalleryImage && (
-        <div className="fixed inset-0 bg-black/90 backdrop-blur-md flex items-center justify-center z-[200] p-2 sm:p-6">
-          <button
-            onClick={() => setSelectedGalleryImage(null)}
-            className="absolute top-4 right-4 bg-white/15 hover:bg-white/25 text-white w-12 h-12 rounded-full flex items-center justify-center text-2xl font-black transition cursor-pointer z-[210] shadow-xl"
-            title="Close"
-          >
-            ✕
-          </button>
-          <div className="relative max-w-full max-h-full flex flex-col items-center justify-center">
-            <img
-              src={selectedGalleryImage.image_url}
-              alt="Full size gallery view"
-              className="max-w-[95vw] max-h-[85vh] object-contain rounded-lg shadow-2xl"
-            />
-            <div className="mt-3 text-white text-xs font-mono tracking-wide opacity-80">
-              Uploaded by @{selectedGalleryImage.username}
-            </div>
-          </div>
-        </div>
-      )}
+      {selectedGalleryImage && (() => {
+        const photo = galleryImages.find((img) => img.id === selectedGalleryImage.id) || selectedGalleryImage;
+        return (
+          <GalleryPhotoDialog
+            photo={photo}
+            focusCommentId={focusCommentId}
+            username={currentUsername}
+            onClose={() => setSelectedGalleryImage(null)}
+            onReact={(emoji) => handleSelectGalleryReaction(photo.id, emoji, photo.userReaction)}
+            onReactComment={(commentId, emoji) => {
+              const comment = findInComments(photo.comments, commentId);
+              void handleSelectGalleryCommentReaction(commentId, emoji, comment?.userReaction || null);
+            }}
+            onReply={(commentId, text) => handleReplyToGalleryComment(photo.id, commentId, text)}
+            onSubmit={(text) => handleAddGalleryComment(photo.id, text)}
+            authorTheme={profile?.theme}
+            canDelete={() => true}
+            onDeleteComment={confirmDeleteGalleryComment}
+            isProfilePhoto={Boolean(profile.photo_url) && photo.image_url === profile.photo_url}
+            onUseAsProfile={() => makeProfilePhoto(photo.image_url)}
+            onChangeProfile={() => setPhotoChoiceOpen(true)}
+            onDelete={
+              photo.id !== "avatar" && !(Boolean(profile.photo_url) && photo.image_url === profile.photo_url)
+                ? () => confirmDeleteImage(photo)
+                : undefined
+            }
+          />
+        );
+      })()}
 
-      {/* LIGHTBOX MODAL FOR FULL SCREEN POST IMAGE VIEW */}
-      {selectedPostImage && (
-        <div className="fixed inset-0 bg-black/90 backdrop-blur-md flex items-center justify-center z-[200] p-2 sm:p-6">
-          <button
-            onClick={() => setSelectedPostImage(null)}
-            className="absolute top-4 right-4 bg-white/15 hover:bg-white/25 text-white w-12 h-12 rounded-full flex items-center justify-center text-2xl font-black transition cursor-pointer z-[210] shadow-xl"
-            title="Close"
-          >
-            ✕
-          </button>
-          <div className="relative max-w-full max-h-full flex flex-col items-center justify-center">
-            <img
-              src={selectedPostImage}
-              alt="Full size thought attachment view"
-              className="max-w-[95vw] max-h-[85vh] object-contain rounded-lg shadow-2xl"
-            />
-          </div>
-        </div>
-      )}
+      {selectedThread && (() => {
+        const thread = posts.find((item) => item.id === selectedThread.id) || selectedThread;
+        return (
+          <ThreadDialog
+            post={thread}
+            focusCommentId={focusCommentId}
+            username={currentUsername}
+            onClose={() => setSelectedThread(null)}
+            onReact={(emoji) => handleSelectReaction(thread.id, emoji, thread.userReaction)}
+            onReactComment={(commentId, emoji) => {
+              const comment = findInComments(thread.comments, commentId);
+              void handleSelectCommentReaction(commentId, emoji, comment?.userReaction || null);
+            }}
+            onReply={(commentId, text) => handleReplyToComment(thread.id, commentId, text)}
+            onSubmit={(text) => handleAddComment(thread.id, text)}
+            authorTheme={profile?.theme}
+            canDeleteComment={() => true}
+            onDeleteComment={confirmDeleteComment}
+            onDelete={() => confirmDeletePost(thread)}
+            onAddToGallery={thread.image_url ? () => saveThreadPhoto(thread) : undefined}
+            inGallery={galleryImages.some((img) => img.source_post_id === thread.id)}
+            atFirstComment={threadAtFirstComment}
+          />
+        );
+      })()}
 
       {/* Timeline Section */}
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden p-6 space-y-6">
-        <h2 className="text-sm font-bold text-gray-900">My thoughts</h2>
+      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6 space-y-6">
+        <h2 className="text-sm font-bold text-gray-900">My threads</h2>
 
-        {/* Post Composer Box */}
-        <form onSubmit={handleCreatePost} className="space-y-3 bg-gray-50 p-4 rounded-xl border border-gray-200">
-          <textarea
-            rows={3}
-            value={newPostContent}
-            onChange={(e) => setNewPostContent(e.target.value)}
-            placeholder={`What's on your mind, @${currentUsername}?`}
-            className="w-full p-3 text-xs text-gray-900 bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-[#e7b833] resize-none"
-          />
-          {newPostImagePreview && (
-            <div className="relative w-28 h-28 rounded-lg overflow-hidden border border-gray-300 bg-black">
-              <img src={newPostImagePreview} alt="Preview" className="w-full h-full object-cover" />
-              <button
-                type="button"
-                onClick={() => {
-                  setNewPostImageFile(null);
-                  setNewPostImagePreview(null);
-                }}
-                className="absolute top-1 right-1 bg-black/70 text-white text-[10px] px-1.5 py-0.5 rounded font-bold cursor-pointer hover:bg-rose-600"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-          <div className="flex items-center justify-between pt-1">
-            <label className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 shadow-2xs transition cursor-pointer flex items-center gap-1.5">
-              <span>📷 Attach Image (Max 10MB)</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handlePostImageSelect}
-                className="hidden"
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={posting || (!newPostContent.trim() && !newPostImageFile)}
-              className="px-5 py-2 rounded-lg text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 shadow-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {posting ? "Posting..." : "Post thoughts"}
-            </button>
-          </div>
-        </form>
+        <ThreadWriteBox username={atName(currentUsername)} posting={posting} photos={galleryImages} onPost={handleCreatePost} />
 
         {/* Posts Feed */}
         <div className="space-y-4">
-          {posts.length === 0 ? (
+          {ownerThoughts.length === 0 ? (
             <div className="py-10 text-center text-xs text-gray-400 font-medium italic">
               &ldquo;Like a blank slate, so are the thoughts of some&rdquo;
             </div>
           ) : (
-            posts.map((post) => {
-              const isExpanded = expandedComments[post.id];
-              const visibleComments = isExpanded ? post.comments : post.comments.slice(0, 3);
+            ownerThoughts.map((post) => {
+              const orderedComments = repliesWithDonors(post.comments, post.donors);
+              const visibleComments = orderedComments.slice(-3);
+              const earlierComments = orderedComments.length - visibleComments.length;
               return (
-                <div key={post.id} className="bg-white border border-gray-200 rounded-xl p-4 shadow-2xs space-y-3 relative">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center font-bold text-xs text-gray-700">
-                        {post.username.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-gray-900 block">@{post.username}</span>
-                        <span className="text-[10px] text-gray-400 font-mono">{formatTimestamp(post.created_at)}</span>
+                <div
+                  key={post.id}
+                  onClick={() => openThread(post, false)}
+                  className="relative cursor-default rounded-xl border border-gray-200 bg-white shadow-2xs"
+                >
+                  <div className="overflow-hidden rounded-xl">
+                  <div className="flex cursor-pointer items-start border-b-2 border-brand bg-white">
+                    <div className="min-w-0 flex-1 px-2.5 py-2 pr-8">
+                      <PersonName username={post.username} />
+                      <p className="mt-1 font-mono text-[10px] leading-none text-gray-400">{formatTimestamp(post.created_at)}</p>
+                    </div>
+                  </div>
+                  {(post.content || "").trim() && post.image_url ? (
+                    <div className="cursor-pointer whitespace-pre-wrap break-words px-2.5 py-2 text-left text-base font-medium leading-8 text-gray-800 [overflow-wrap:anywhere]">
+                      <ThreadCardText text={post.content || ""} emojiClassName="h-6 w-6" profileAuthor={post.username} onOpen={() => openThread(post, false)} />
+                    </div>
+                  ) : null}
+                  {post.image_url ? (
+                    <div className="relative cursor-pointer bg-white">
+                      <FeedThreadPhoto src={post.image_url} />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 justify-end p-2">
+                        <FitReplyTally cents={post.earned} />
                       </div>
                     </div>
+                  ) : (
+                    <div className="relative min-h-16 cursor-pointer bg-white px-2.5 py-3">
+                      <div className="whitespace-pre-wrap break-words pb-5 text-left text-base font-medium leading-8 text-gray-800 [overflow-wrap:anywhere]">
+                        <ThreadCardText text={post.content || ""} emojiClassName="h-6 w-6" profileAuthor={post.username} onOpen={() => openThread(post, false)} />
+                      </div>
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 justify-end p-2">
+                        <FitReplyTally cents={post.earned} />
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    className="cursor-default space-y-3 border-t-2 border-brand px-2.5 pt-3 pb-3"
+                    onClick={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                  >
+                    <StampReactions
+                      likes={post.likes}
+                      username={currentUsername}
+                      onSelect={(emoji) => handleSelectReaction(post.id, emoji, post.userReaction)}
+                      wide
+                      icons="gallery"
+                      yours
+                    />
                     <button
-                      onClick={() => confirmDeletePost(post)}
-                      className="text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded transition cursor-pointer shadow-2xs"
-                      title="Delete thought"
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openThread(post, true);
+                      }}
+                      className="cursor-pointer text-left text-[11px] font-black uppercase tracking-wide text-gray-500 hover:underline"
                     >
-                      Delete
+                      Comments ({countComments(post.comments) + (post.donors?.length || 0)})
                     </button>
-                  </div>
-                  {post.content && (
-                    <p className="text-xs text-gray-800 whitespace-pre-wrap leading-relaxed px-1">
-                      {post.content}
-                    </p>
-                  )}
-                  {post.image_url && (
-                    <div
-                      onClick={() => setSelectedPostImage(post.image_url)}
-                      className="rounded-lg overflow-hidden border border-gray-200 bg-gray-50 max-h-96 flex items-center justify-center cursor-pointer group relative"
-                      title="Click to view full screen"
-                    >
-                      <img
-                        src={post.image_url}
-                        alt="Thought attachment"
-                        className="max-h-96 w-auto object-contain"
-                      />
-                      <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white font-bold text-xs">
-                        🔍 Click to Expand
-                      </div>
-                    </div>
-                  )}
-                  {/* Reaction Bar */}
-                  <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
-                    <div className="bg-gray-100 rounded-full px-4 py-1.5 flex items-center gap-4 shadow-2xs">
-                      {REACTION_CONFIG.map((rc) => {
-                        const count = post.likes.filter((l) => l.reaction_type === rc.type).length;
-                        const isActive = post.userReaction === rc.type;
-                        return (
+                    {orderedComments.length > 0 && (
+                      <div>
+                        {earlierComments > 0 && (
                           <button
-                            key={rc.type}
-                            onClick={() => handleSelectReaction(post.id, rc.type, post.userReaction)}
-                            className={`flex items-center gap-1 transition cursor-pointer hover:scale-110 ${
-                              isActive
-                                ? "opacity-100 scale-105 font-bold text-rose-600"
-                                : "opacity-40 grayscale hover:grayscale-0 hover:opacity-90 text-gray-700"
-                            }`}
-                            title={rc.label}
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openThread(post, true);
+                            }}
+                            className="mb-0.5 block cursor-pointer text-[11px] font-semibold text-[#a16207] hover:underline"
                           >
-                            <span className="text-base">{rc.emoji}</span>
-                            <span className="font-mono text-xs">{count}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {post.userReaction && (
-                      <span className="text-gray-500 font-normal ml-3">You Reacted</span>
-                    )}
-                  </div>
-
-                  {/* Comments Section */}
-                  <div className="mt-3 pt-3 border-t border-gray-100 space-y-3">
-                    {post.comments.length > 0 && (
-                      <div className="space-y-2 pl-2 sm:pl-4 border-l-2 border-gray-200">
-                        {visibleComments.map((comment) => (
-                          <div key={comment.id} className="text-xs bg-gray-50 p-2.5 rounded-lg space-y-2">
-                            <div className="flex items-start justify-between">
-                              <div className="space-y-0.5">
-                                <span className="font-bold text-gray-900">@{comment.username}</span>
-                                <p className="text-gray-700 whitespace-pre-wrap">{comment.content}</p>
-                                <span className="text-[9px] text-gray-400 font-mono">
-                                  {formatTimestamp(comment.created_at)}
-                                </span>
-                              </div>
-                              <button
-                                onClick={() => confirmDeleteComment(comment.id)}
-                                className="text-[10px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded transition cursor-pointer shrink-0 ml-2"
-                                title="Delete comment"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                            {/* Comment Reaction Bar */}
-                            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-gray-200/60">
-                              <div className="bg-white rounded-full px-3 py-1 flex items-center gap-3 shadow-2xs border border-gray-200">
-                                {REACTION_CONFIG.map((rc) => {
-                                  const count = comment.likes.filter((l) => l.reaction_type === rc.type).length;
-                                  const isActive = comment.userReaction === rc.type;
-                                  return (
-                                    <button
-                                      key={rc.type}
-                                      onClick={() =>
-                                        handleSelectCommentReaction(comment.id, rc.type, comment.userReaction)
-                                      }
-                                      className={`flex items-center gap-1 transition cursor-pointer hover:scale-110 ${
-                                        isActive
-                                          ? "opacity-100 scale-105 font-bold text-rose-600"
-                                          : "opacity-40 grayscale hover:grayscale-0 hover:opacity-90 text-gray-700"
-                                      }`}
-                                      title={rc.label}
-                                    >
-                                      <span className="text-sm">{rc.emoji}</span>
-                                      <span className="font-mono text-[10px]">{count}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              {comment.userReaction && (
-                                <span className="text-gray-400 text-[10px]">You reacted</span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-
-                        {post.comments.length > 3 && (
-                          <button
-                            onClick={() => toggleExpandComments(post.id)}
-                            className="text-[11px] text-blue-600 font-semibold hover:underline cursor-pointer pt-1 block"
-                          >
-                            {isExpanded
-                              ? "Show Less Comments"
-                              : `View All ${post.comments.length} Comments`}
+                            {earlierComments === 1 ? "1 earlier comment" : `${earlierComments} earlier comments`}
                           </button>
                         )}
+                        <ReplyList
+                          comments={visibleComments}
+                          author={post.username}
+                          authorTheme={profile?.theme}
+                          viewer={currentUsername}
+                          onReact={(commentId, emoji) => {
+                            const comment = findInComments(post.comments, commentId);
+                            void handleSelectCommentReaction(commentId, emoji, comment?.userReaction || null);
+                          }}
+                          canDelete={() => true}
+                          onDelete={confirmDeleteComment}
+                          onReply={(commentId, text) => handleReplyToComment(post.id, commentId, text)}
+                          replyDepth={2}
+                          onReplyingChange={(open) => setReplyingPost((current) => (open ? post.id : current === post.id ? null : current))}
+                          earnedOn={{ kind: "thread", id: post.id }}
+                          forward={{
+                            kind: "thread",
+                            profileUsername: post.profile_username || post.username,
+                            itemId: post.id,
+                            senderUsername: currentUsername,
+                            authorUsername: post.username,
+                          }}
+                        />
                       </div>
                     )}
 
                     {/* Add Comment Input Form */}
-                    <form
-                      onSubmit={(e) => handleAddComment(post.id, e)}
-                      className="flex items-center gap-2 pt-1"
-                    >
-                      <input
-                        type="text"
-                        value={commentInputs[post.id] || ""}
-                        onChange={(e) =>
-                          setCommentInputs({
-                            ...commentInputs,
-                            [post.id]: e.target.value,
-                          })
-                        }
-                        placeholder="Write a reply..."
-                        className="flex-1 px-3 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:border-[#e7b833]"
+                    {replyingPost !== post.id && <div className={orderedComments.length > 0 ? "!mt-0" : ""}>
+                      <QuietReply
+                        onSubmit={(text) => handleAddComment(post.id, text)}
+                        paying={currentUsername.toLowerCase() !== post.username.toLowerCase()}
                       />
-                      <button
-                        type="submit"
-                        disabled={!commentInputs[post.id]?.trim()}
-                        className="px-3 py-1.5 text-xs font-bold bg-[#e7b833] hover:bg-[#d4a52b] text-gray-900 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                      >
-                        Reply
-                      </button>
-                    </form>
+                    </div>}
+                  </div>
+                  </div>
+                  <div
+                    className="absolute top-2 right-3 z-20"
+                    onClick={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                  >
+                    <ActionMenu
+                      dock
+                      deleteLabel="Delete thread"
+                      onDelete={() => confirmDeletePost(post)}
+                      onAddToGallery={post.image_url ? () => saveThreadPhoto(post) : undefined}
+                      inGallery={galleryImages.some((img) => img.source_post_id === post.id)}
+                      copyText={post.content}
+                      forward={{
+                        kind: "thread",
+                        profileUsername: post.profile_username || post.username,
+                        itemId: post.id,
+                        senderUsername: currentUsername,
+                        authorUsername: post.username,
+                      }}
+                    />
                   </div>
                 </div>
               );
             })
+          )}
+          {hasOlderThreads && (
+            <button
+              type="button"
+              disabled={loadingOlderThreads}
+              onClick={() => {
+                if (profile?.username && currentUsername) void fetchPosts(profile.username, currentUsername, "older");
+              }}
+              className="w-full cursor-pointer rounded-xl border border-gray-200 bg-white py-2.5 text-xs font-bold text-gray-800 shadow-2xs hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loadingOlderThreads ? "Loading..." : "Older threads"}
+            </button>
           )}
         </div>
       </div>
@@ -1188,18 +1318,20 @@ function ProfileContent() {
       {/* Warning Modal */}
       {warningModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-[300] p-4">
-          <div className="bg-white rounded-xl p-6 max-w-sm w-full space-y-4 shadow-xl border border-gray-200">
-            <div className="flex items-center gap-2 text-amber-600 font-bold text-sm">
-              <span>⚠️</span>
-              <span>Account Pending</span>
+          <div className="bg-white rounded-xl max-w-sm w-full overflow-hidden shadow-2xl border border-gray-200 text-left">
+            <div className="bg-[#000000] text-white p-4 flex justify-between items-center font-bold">
+              <h3 className="text-base font-bold text-white">Account Pending</h3>
+              <button type="button" onClick={() => setWarningModalOpen(false)} className="text-gray-400 hover:text-white text-lg leading-none cursor-pointer">✕</button>
             </div>
-            <p className="text-xs text-gray-700 leading-relaxed">{warningMessage}</p>
-            <div className="flex justify-end">
+            <div className="h-1 bg-brand" />
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-gray-700 font-medium leading-relaxed">{warningMessage}</p>
               <button
+                type="button"
                 onClick={() => setWarningModalOpen(false)}
-                className="px-4 py-1.5 text-xs font-bold bg-gray-900 text-white rounded-lg hover:bg-gray-800 transition cursor-pointer"
+                className="w-full py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
               >
-                Understand
+                OK
               </button>
             </div>
           </div>
@@ -1207,33 +1339,57 @@ function ProfileContent() {
       )}
 
       {/* Confirmation Modal */}
-      {confirmModal.isOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-[300] p-4">
-          <div className="bg-white rounded-xl p-6 max-w-sm w-full space-y-4 shadow-xl border border-gray-200">
-            <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">
-              {confirmModal.title}
-            </h3>
-            <p className="text-xs text-gray-700 leading-relaxed">{confirmModal.message}</p>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
-                className="px-3 py-1.5 text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={async () => {
-                  const action = confirmModal.onConfirm;
-                  setConfirmModal((prev) => ({ ...prev, isOpen: false }));
-                  await action();
-                }}
-                className="px-3 py-1.5 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition cursor-pointer"
-              >
-                Confirm
-              </button>
+      <ProfilePhotoChoice
+        open={photoChoiceOpen}
+        photos={galleryImages}
+        currentUrl={profile.photo_url}
+        onClose={() => setPhotoChoiceOpen(false)}
+        onUpload={() => {
+          setPhotoChoiceOpen(false);
+          avatarInputRef.current?.click();
+        }}
+        onPick={(imageUrl) => {
+          setPhotoChoiceOpen(false);
+          void makeProfilePhoto(imageUrl);
+        }}
+      />
+      {confirmModal.isOpen && createPortal(
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-[530] p-4">
+          <div className="bg-white rounded-xl max-w-sm w-full overflow-hidden shadow-2xl border border-gray-200 text-left">
+            <div className="bg-[#000000] text-white p-4 flex justify-between items-center font-bold">
+              <h3 className="text-base font-bold text-white">{confirmModal.title}</h3>
+              <button type="button" onClick={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))} className="text-gray-400 hover:text-white text-lg leading-none cursor-pointer">✕</button>
+            </div>
+            <div className="h-1 bg-brand" />
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-gray-700 font-medium leading-relaxed">{confirmModal.message}</p>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+                  className="w-1/2 py-2 rounded text-xs font-semibold border border-gray-300 hover:bg-gray-100 transition cursor-pointer text-gray-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async (event) => {
+                    aimDebit(event.currentTarget);
+                    const action = confirmModal.onConfirm;
+                    await action();
+                    await debitSeen();
+                    setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+                  }}
+                  className={`flex w-1/2 items-center justify-center gap-1.5 py-2 rounded text-xs font-bold shadow transition cursor-pointer ${confirmModal.refund ? "bg-brand text-gray-900 hover:bg-brand-hover" : "bg-scarlet text-white hover:bg-scarlet-dark"}`}
+                >
+                  {confirmModal.refund && <RefundGlyph className="h-3.5 w-3.5" />}
+                  {confirmModal.confirmLabel || "Confirm"}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
