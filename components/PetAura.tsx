@@ -32,6 +32,10 @@ function petAuraMedia(variation: string, age = 0) {
   };
 }
 
+function petStageBackground(age = 0) {
+  return `/pets/stages/${petAgeStage(age)}.jpg`;
+}
+
 const PLACEHOLDER_FOLDERS: Record<string, string> = {
   Nature: "nature",
   Aqua: "aqua",
@@ -74,7 +78,62 @@ export function petAuraTone(variation: string) {
   return { core: "#ecfccb", flame: "#22c55e", outer: "#14532d", spark: "#bbf7d0", stage: "#000000", variation };
 }
 
-function useFadingImage(src: string, growOnSwap: boolean) {
+const STAGE_WASH: Record<string, string> = {
+  Nature: "58, 179, 28",
+  Aqua: "35, 142, 173",
+  Shadow: "125, 86, 185",
+  Inferno: "182, 78, 74",
+  Volt: "161, 118, 27",
+  Secret: "119, 119, 119",
+  Rainbow: "168, 55, 182",
+};
+
+const WASH_PEAK_MS = 340;
+const WASH_MS = 900;
+
+function useStageWash(src: string) {
+  const [shown, setShown] = useState(src);
+  const [washId, setWashId] = useState(0);
+  const live = useRef(src);
+
+  useEffect(() => {
+    if (src === live.current) return;
+    let cancel = false;
+    let peak = 0;
+    const img = new Image();
+    const show = () => {
+      if (cancel) return;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      live.current = src;
+      if (reduce) {
+        setShown(src);
+        setWashId(0);
+        return;
+      }
+      setWashId((id) => id + 1);
+      peak = window.setTimeout(() => {
+        if (!cancel) setShown(src);
+      }, WASH_PEAK_MS);
+    };
+    img.onload = show;
+    img.onerror = show;
+    img.src = src;
+    return () => {
+      cancel = true;
+      window.clearTimeout(peak);
+    };
+  }, [src]);
+
+  useEffect(() => {
+    if (!washId) return;
+    const id = window.setTimeout(() => setWashId(0), WASH_MS);
+    return () => window.clearTimeout(id);
+  }, [washId]);
+
+  return { shown, washId };
+}
+
+function useFadingImage(src: string, growOnSwap: boolean, fade = true) {
   const [frame, setFrame] = useState({ current: src, previous: null as string | null, grow: false, id: 0 });
   const live = useRef(src);
 
@@ -85,7 +144,7 @@ function useFadingImage(src: string, growOnSwap: boolean) {
     const show = () => {
       if (cancel) return;
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const previous = reduce || live.current === src ? null : live.current;
+      const previous = !fade || reduce || live.current === src ? null : live.current;
       live.current = src;
       setFrame((prev) => ({
         current: src,
@@ -100,7 +159,7 @@ function useFadingImage(src: string, growOnSwap: boolean) {
     return () => {
       cancel = true;
     };
-  }, [src, growOnSwap]);
+  }, [src, growOnSwap, fade]);
 
   useEffect(() => {
     if (!frame.previous) return;
@@ -116,30 +175,31 @@ function useFadingImage(src: string, growOnSwap: boolean) {
 export function PetAura({
   variation = "Nature",
   age = 0,
+  stageAge,
   compact = false,
   still = false,
   hidePet = false,
 }: {
   variation?: string;
   age?: number;
+  stageAge?: number;
   compact?: boolean;
   still?: boolean;
   hidePet?: boolean;
 }) {
   const stage = petAgeStage(age);
-  const [track, setTrack] = useState({ stage, variation, grow: false });
+  const backdrop = petAgeStage(stageAge ?? age);
+  const [track, setTrack] = useState({ stage, variation });
   if (track.stage !== stage || track.variation !== variation) {
-    setTrack({
-      stage,
-      variation,
-      grow: track.variation === variation && track.stage !== stage,
-    });
+    setTrack({ stage, variation });
   }
   const aura = petAuraMedia(variation, age);
   const petSrc = petAgePlaceholder(variation, age);
   const idleSrc = petIdleMedia(variation, age);
   const poster = useFadingImage(aura.poster, false);
-  const pet = useFadingImage(petSrc, track.grow);
+  const pet = useFadingImage(petSrc, false, false);
+  const stagePic = useStageWash(petStageBackground(backdrop));
+  const wash = STAGE_WASH[variation] ?? STAGE_WASH.Nature;
   const wrapRef = useRef<HTMLSpanElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const idleRef = useRef<HTMLVideoElement>(null);
@@ -206,6 +266,8 @@ export function PetAura({
     nextIdle.muted = true;
     nextIdle.src = petIdleMedia(variation, next);
     nextIdle.load();
+    const nextStage = new Image();
+    nextStage.src = petStageBackground(next);
     return () => {
       nextVideo.src = "";
       nextIdle.src = "";
@@ -214,11 +276,14 @@ export function PetAura({
 
   const hatchClass = `pet-master-hatchling${variation === "Rainbow" ? " is-rainbow" : ""}`;
   const showIdleFilm = playVideo && !still && !hidePet && !reduceMotion;
-  const idle = !still && !pet.grow && !pet.previous && !showIdleFilm;
+  const idle = !still && !showIdleFilm;
   const auraSize = stage === 0 ? " is-aura-small" : stage === 11 ? " is-aura-large" : "";
 
   return (
     <span ref={wrapRef} className={`pet-master-aura${compact ? " is-compact" : ""}${idle ? " is-idle" : ""}${auraSize}`} aria-hidden="true">
+      <span className="pet-stage">
+        <span className="pet-stage-image" style={{ backgroundImage: `url("${stagePic.shown}")` }} />
+      </span>
       <img className="pet-master-aura-video" src={poster.current} alt="" />
       {poster.previous && <img className="pet-master-aura-video is-age-out" src={poster.previous} alt="" />}
       {playVideo && (
@@ -236,13 +301,8 @@ export function PetAura({
           onLoadedData={() => setVideoReady(true)}
         />
       )}
-      {!hidePet && pet.previous && (
-        <span className="pet-age-layer is-age-out">
-          <img className={hatchClass} src={pet.previous} alt="" />
-        </span>
-      )}
       {!hidePet && (
-        <span key={pet.current} className={`pet-age-layer${pet.grow ? " is-age-in" : ""}`}>
+        <span key={pet.current} className="pet-age-layer">
           <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
           {showIdleFilm && (
             <video
@@ -261,6 +321,13 @@ export function PetAura({
             </video>
           )}
         </span>
+      )}
+      {stagePic.washId > 0 && (
+        <span
+          key={stagePic.washId}
+          className="pet-stage-wash"
+          style={{ ["--pet-wash" as string]: wash }}
+        />
       )}
     </span>
   );

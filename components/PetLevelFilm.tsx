@@ -4,17 +4,20 @@ import { useEffect, useRef, useState } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
 
 const LEVEL_MS = 3040;
+const END_MS = 6040;
 
 export function PetLevelFilm({
   fromAge,
   variation,
   hatch = false,
+  end = false,
   onReady,
   onDone,
 }: {
   fromAge?: number;
   variation: string;
   hatch?: boolean;
+  end?: boolean;
   onReady?: () => void;
   onDone: () => void;
 }) {
@@ -26,7 +29,8 @@ export function PetLevelFilm({
   show.current = onReady;
   const [visible, setVisible] = useState(false);
   const file = petCareFile(variation);
-  const folder = hatch ? "hatch" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
+  const folder = hatch ? "hatch" : end ? "11-end" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
+  const holdMs = end ? END_MS : LEVEL_MS;
 
   const close = () => {
     if (done.current) return;
@@ -42,7 +46,7 @@ export function PetLevelFilm({
   };
 
   useEffect(() => {
-    const timer = window.setTimeout(close, LEVEL_MS + 600);
+    const timer = window.setTimeout(close, holdMs + 600);
     return () => window.clearTimeout(timer);
   }, []);
 

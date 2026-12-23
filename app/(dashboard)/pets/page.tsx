@@ -132,6 +132,7 @@ function RaiseArt({
   feeding = false,
   careFilm = "feed",
   levelFrom = null,
+  stageAge,
   onFeedDone,
 }: {
   pet: PetKind;
@@ -143,18 +144,28 @@ function RaiseArt({
   feeding?: boolean;
   careFilm?: PetCareFilmKind;
   levelFrom?: number | null;
+  stageAge?: number;
   onFeedDone?: () => void;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
   const [filmReady, setFilmReady] = useState(false);
+  const nextStage = stageAge ?? age;
+  const [shownStage, setShownStage] = useState(age);
   useEffect(() => {
     if (!feeding) setFilmReady(false);
   }, [feeding, careFilm, levelFrom]);
+  useEffect(() => {
+    if (nextStage === age) {
+      setShownStage(nextStage);
+      return;
+    }
+    setShownStage(age);
+  }, [age, nextStage]);
   return (
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large />
       <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
-        <PetAura variation={variation.name} age={age} hidePet={feeding && filmReady} />
+        <PetAura variation={variation.name} age={age} stageAge={shownStage} hidePet={feeding && filmReady} />
         {feeding && onFeedDone && levelFrom == null && (
           <PetFeedFilm
             key={`${careFilm}-${age}`}
@@ -170,6 +181,7 @@ function RaiseArt({
             key={`level-${levelFrom}`}
             fromAge={levelFrom}
             variation={variation.name}
+            end={levelFrom >= 10}
             onReady={() => setFilmReady(true)}
             onDone={onFeedDone}
           />
@@ -322,7 +334,6 @@ export default function PetsPage() {
     setBusy(true);
     setHatching(true);
     armSounds();
-    void playEffect("/sfx/pet-hatch.wav", { volume: 0.95, maxMs: 1200 });
     const started = Date.now();
     const { data, error } = await supabase.rpc("deez_hatch_pet");
     const remain = 900 - (Date.now() - started);
@@ -431,8 +442,6 @@ export default function PetsPage() {
       openSiteNotice("Pets", error.message);
       return;
     }
-    armSounds();
-    void playEffect("/sfx/pet-hatch.wav", { volume: 0.95, maxMs: 1200 });
     showEgg(data);
   }
 
@@ -450,7 +459,6 @@ export default function PetsPage() {
     }
     showDebit(price);
     armSounds();
-    void playEffect("/sfx/pet-hatch.wav", { volume: 0.95, maxMs: 1200 });
     showEgg(data);
   }
 
@@ -485,7 +493,6 @@ export default function PetsPage() {
     }
     showDebit(price);
     armSounds();
-    void playEffect("/sfx/pet-hatch.wav", { volume: 0.95, maxMs: 1200 });
     showEgg(data);
   }
 
@@ -619,6 +626,7 @@ export default function PetsPage() {
                       pet={raised.pet}
                       variation={raised.variation}
                       age={levelFrom ?? careFilm?.age ?? raise.age}
+                      stageAge={raise.age}
                       points={raise.points}
                       rebirths={raise.rebirth_count}
                       luck={raise.luck_bonus}

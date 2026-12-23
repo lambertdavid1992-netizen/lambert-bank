@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { PetAura } from "@/components/PetAura";
+import { PetLevelFilm } from "@/components/PetLevelFilm";
+import { armSounds, playEffect } from "@/lib/sfx";
 import { VariationBadge } from "@/components/PetCollectionArt";
 import { PET_CARE_LABEL } from "@/components/PetCareIcon";
 import { formatRetail } from "@/lib/money";
@@ -53,6 +55,9 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const special = isSpecialPet(pet.petNo, pet.variation);
   const each = petRaiseCostCents(pet.petNo, pet.variation);
   const raising = pet.raising;
+  const finale = pet.age >= 11;
+  const [filmReady, setFilmReady] = useState(false);
+  const [filmDone, setFilmDone] = useState(!finale);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -82,7 +87,19 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
           <div className="mx-auto w-full max-w-[20rem] overflow-hidden rounded-lg border border-gray-200">
             <div className="relative aspect-square bg-black">
-              <PetAura variation={look.variation.name} age={pet.age} />
+              <PetAura variation={look.variation.name} age={pet.age} hidePet={finale && filmReady && !filmDone} />
+              {finale && !filmDone && (
+                <PetLevelFilm
+                  variation={look.variation.name}
+                  end
+                  onReady={() => {
+                    setFilmReady(true);
+                    armSounds();
+                    void playEffect("/sfx/pet-apocalyptic-level.wav", { volume: 0.95 });
+                  }}
+                  onDone={() => setFilmDone(true)}
+                />
+              )}
             </div>
           </div>
           <div className="flex items-center justify-between gap-3">
