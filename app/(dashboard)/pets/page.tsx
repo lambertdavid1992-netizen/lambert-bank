@@ -143,13 +143,24 @@ function RaiseArt({
   onFeedDone?: () => void;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
+  const [filmReady, setFilmReady] = useState(false);
+  useEffect(() => {
+    if (!feeding) setFilmReady(false);
+  }, [feeding]);
   return (
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large />
       <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
-        <PetAura variation={variation.name} age={age} hidePet={feeding} />
+        <PetAura variation={variation.name} age={age} hidePet={feeding && filmReady} />
         {feeding && onFeedDone && (
-          <PetFeedFilm key={`${careFilm}-${age}`} age={age} variation={variation.name} kind={careFilm} onDone={onFeedDone} />
+          <PetFeedFilm
+            key={`${careFilm}-${age}`}
+            age={age}
+            variation={variation.name}
+            kind={careFilm}
+            onReady={() => setFilmReady(true)}
+            onDone={onFeedDone}
+          />
         )}
         <AgingName age={age} />
         {!special && (

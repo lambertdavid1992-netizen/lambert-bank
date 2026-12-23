@@ -643,6 +643,11 @@ img[src*="/notoemoji/"],
 
 .pet-master-hatchling.pet-hatchling-feed {
   z-index: 4;
+  opacity: 0;
+}
+
+.pet-master-hatchling.pet-hatchling-feed.is-ready {
+  opacity: 1;
 }
 
 @keyframes pet-placeholder-rainbow {

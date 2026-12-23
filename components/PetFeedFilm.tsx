@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const CARE_MS = 3040;
 
@@ -89,16 +89,22 @@ export function PetFeedFilm({
   age,
   variation,
   kind = "feed",
+  onReady,
   onDone,
 }: {
   age: number;
   variation: string;
   kind?: PetCareFilmKind;
+  onReady?: () => void;
   onDone: () => void;
 }) {
   const done = useRef(false);
+  const ready = useRef(false);
   const finish = useRef(onDone);
+  const show = useRef(onReady);
   finish.current = onDone;
+  show.current = onReady;
+  const [visible, setVisible] = useState(false);
   const folder = CARE_FOLDER[age] ?? CARE_FOLDER[0];
   const file = CARE_FILE[variation] ?? "nature";
   const root = kind === "water" ? "waters" : "feeds";
@@ -109,6 +115,13 @@ export function PetFeedFilm({
     finish.current();
   };
 
+  const markReady = () => {
+    if (ready.current) return;
+    ready.current = true;
+    setVisible(true);
+    show.current?.();
+  };
+
   useEffect(() => {
     const timer = window.setTimeout(close, CARE_MS + 600);
     return () => window.clearTimeout(timer);
@@ -116,11 +129,13 @@ export function PetFeedFilm({
 
   return (
     <video
-      className={`pet-master-hatchling pet-hatchling-feed${variation === "Rainbow" ? " is-rainbow" : ""}`}
+      className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
       muted
       playsInline
       autoPlay
       preload="auto"
+      onLoadedData={markReady}
+      onPlaying={markReady}
       onEnded={close}
       onError={close}
     >
