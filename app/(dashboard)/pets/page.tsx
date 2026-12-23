@@ -47,7 +47,7 @@ import { PetAura } from "@/components/PetAura";
 import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
 import { HatchFilm } from "@/components/PetHatchFilm";
-import { hasPetCareFilm, PetFeedFilm, petCareSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
+import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 
@@ -132,6 +132,7 @@ function RaiseArt({
   feeding = false,
   careFilm = "feed",
   levelFrom = null,
+  finaleFilm = false,
   stageAge,
   onFeedDone,
 }: {
@@ -144,6 +145,7 @@ function RaiseArt({
   feeding?: boolean;
   careFilm?: PetCareFilmKind;
   levelFrom?: number | null;
+  finaleFilm?: boolean;
   stageAge?: number;
   onFeedDone?: () => void;
 }) {
@@ -153,7 +155,7 @@ function RaiseArt({
   const [shownStage, setShownStage] = useState(age);
   useEffect(() => {
     if (!feeding) setFilmReady(false);
-  }, [feeding, careFilm, levelFrom]);
+  }, [feeding, careFilm, levelFrom, finaleFilm]);
   useEffect(() => {
     if (nextStage === age) {
       setShownStage(nextStage);
@@ -166,7 +168,7 @@ function RaiseArt({
       <PetCardTitle name={pet.name} variation={variation.name} large />
       <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
         <PetAura variation={variation.name} age={age} stageAge={shownStage} hidePet={feeding && filmReady} />
-        {feeding && onFeedDone && levelFrom == null && (
+        {feeding && onFeedDone && levelFrom == null && !finaleFilm && (
           <PetFeedFilm
             key={`${careFilm}-${age}`}
             age={age}
@@ -176,12 +178,12 @@ function RaiseArt({
             onDone={onFeedDone}
           />
         )}
-        {feeding && onFeedDone && levelFrom != null && (
+        {feeding && onFeedDone && (finaleFilm || levelFrom != null) && (
           <PetLevelFilm
-            key={`level-${levelFrom}`}
-            fromAge={levelFrom}
+            key={finaleFilm ? "finale" : `level-${levelFrom}`}
+            fromAge={levelFrom ?? undefined}
             variation={variation.name}
-            end={levelFrom >= 10}
+            end={finaleFilm}
             onReady={() => setFilmReady(true)}
             onDone={onFeedDone}
           />
@@ -268,7 +270,9 @@ export default function PetsPage() {
   const [feeding, setFeeding] = useState(false);
   const [careFilm, setCareFilm] = useState<{ kind: PetCareFilmKind; age: number } | null>(null);
   const [levelFrom, setLevelFrom] = useState<number | null>(null);
+  const [finaleFilm, setFinaleFilm] = useState(false);
   const pendingLevel = useRef<number | null>(null);
+  const pendingFinale = useRef(false);
   const careFilmOpen = useRef(false);
   const [hatching, setHatching] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
@@ -358,9 +362,11 @@ export default function PetsPage() {
     );
     const filmKind: PetCareFilmKind | null = hasPetCareFilm(action, economy.raise.age) ? action : null;
     const beforeAge = economy.raise.age;
+    const beforeReady = economy.raise.ready;
     aimDebit(button);
     setBusy(true);
     pendingLevel.current = null;
+    pendingFinale.current = false;
     if (filmKind) {
       careFilmOpen.current = true;
       setFeeding(true);
@@ -380,12 +386,15 @@ export default function PetsPage() {
       setFeeding(false);
       setCareFilm(null);
       setLevelFrom(null);
+      setFinaleFilm(false);
+      pendingFinale.current = false;
       openSiteNotice(error.message.toLowerCase().includes("not enough credit") ? "Not enough credit" : "Pets", error.message);
       return;
     }
     showDebit(price);
     const next = applyState(data);
     if (next.raise && next.raise.age > beforeAge) pendingLevel.current = beforeAge;
+    if (next.raise?.ready && !beforeReady) pendingFinale.current = true;
     if (!careFilmOpen.current && pendingLevel.current != null) {
       const from = pendingLevel.current;
       pendingLevel.current = null;
@@ -394,7 +403,21 @@ export default function PetsPage() {
       setLevelFrom(from);
       armSounds();
       void playEffect(petLevelSound(from), { volume: 0.95 });
+    } else if (!careFilmOpen.current && pendingFinale.current) {
+      pendingFinale.current = false;
+      setFeeding(true);
+      setCareFilm(null);
+      setFinaleFilm(true);
+      armSounds();
+      void playEffect(petFinaleSound(), { volume: 0.95 });
     }
+  }
+
+  function startFinaleFilm() {
+    pendingFinale.current = false;
+    setFinaleFilm(true);
+    armSounds();
+    void playEffect(petFinaleSound(), { volume: 0.95 });
   }
 
   function finishCareFilm() {
@@ -408,12 +431,21 @@ export default function PetsPage() {
       void playEffect(petLevelSound(from), { volume: 0.95 });
       return;
     }
+    if (pendingFinale.current) {
+      startFinaleFilm();
+      return;
+    }
     setFeeding(false);
     setLevelFrom(null);
   }
 
   function finishLevelFilm() {
     setLevelFrom(null);
+    if (pendingFinale.current) {
+      startFinaleFilm();
+      return;
+    }
+    setFinaleFilm(false);
     setFeeding(false);
   }
 
@@ -633,8 +665,9 @@ export default function PetsPage() {
                       feeding={feeding}
                       careFilm={careFilm?.kind ?? "feed"}
                       levelFrom={levelFrom}
+                      finaleFilm={finaleFilm}
                       onFeedDone={() => {
-                        if (levelFrom != null) finishLevelFilm();
+                        if (finaleFilm || levelFrom != null) finishLevelFilm();
                         else finishCareFilm();
                       }}
                     />
@@ -705,7 +738,7 @@ export default function PetsPage() {
                       </div>
                     </div>
                   )}
-                  {raise.ready && (
+                  {raise.ready && !feeding && (
                     <div className="border-t border-gray-200 bg-gray-50 p-1.5">
                       <button
                         type="button"

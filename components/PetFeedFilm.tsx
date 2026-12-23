@@ -129,8 +129,11 @@ export function petTrainSound(age: number) {
 }
 
 export function petLevelSound(fromAge: number) {
-  if (fromAge >= 10) return "/sfx/pet-apocalyptic-level.wav";
   return LEVEL_SOUND[fromAge] ?? LEVEL_SOUND[0];
+}
+
+export function petFinaleSound() {
+  return "/sfx/pet-apocalyptic-level.wav";
 }
 
 export function petCareSound(kind: PetCareFilmKind, age: number) {
