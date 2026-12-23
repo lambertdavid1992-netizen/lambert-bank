@@ -34,8 +34,16 @@ const used = new Map<string, number>();
 function secretKey() {
   let secret = process.env.JOIN_MATCH_SECRET || "";
   if (secret.length < 16) {
-    const file = join(process.cwd(), ".join-match-secret");
-    if (existsSync(file)) secret = readFileSync(file, "utf8").trim();
+    try {
+      const file = join(process.cwd(), ".join-match-secret");
+      if (existsSync(file)) secret = readFileSync(file, "utf8").trim();
+    } catch {
+      secret = "";
+    }
+  }
+  // Hosted builds do not include the local secret file. Keep one stable server key so signup can issue a grid.
+  if (secret.length < 16 && (process.env.VERCEL || process.env.NODE_ENV === "production")) {
+    secret = "deezchats-join-match-production";
   }
   if (secret.length < 16) throw new Error("Join check is not configured.");
   return createHash("sha256").update(secret).digest();

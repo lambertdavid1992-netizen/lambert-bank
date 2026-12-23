@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import RecipientLookup from "@/components/RecipientLookup";
 import { PetTradeFace } from "@/components/PetCollectionArt";
+import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { createClient } from "@/lib/supabase/client";
 import { formatRetail } from "@/lib/money";
 import { normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
+import { paymentIdPrefix } from "@/lib/search";
 
 function stamp() {
   const now = new Date();
@@ -77,6 +79,7 @@ export function PetTradeDialog({
   const [step, setStep] = useState<"pets" | "price">("pets");
   const [busy, setBusy] = useState(false);
   const [belowRetail, setBelowRetail] = useState(false);
+  const [detail, setDetail] = useState<PetDetailView | null>(null);
   const social = Boolean(roomId);
 
   useEffect(() => {
@@ -111,7 +114,7 @@ export function PetTradeDialog({
 
   const send = async (allowBelow = false) => {
     if (busy || selectedCount < 1) return;
-    const target = (recipient || to).trim();
+    const target = paymentIdPrefix(recipient || to);
     const cents = dollarsToCents(salePrice);
     if (!social && !target) {
       openSiteNotice("Pet trade", "Choose who to trade this pet with.");
@@ -166,7 +169,19 @@ export function PetTradeDialog({
                   const take = qty[`${row.petNo}-${row.variation}`] || 0;
                   return (
                     <div key={`${row.petNo}-${row.variation}`} className={`overflow-hidden rounded-lg border bg-white shadow-xs ${take > 0 ? "border-brand" : "border-gray-200"}`}>
-                      <PetTradeFace petNo={row.petNo} variation={row.variation} copies={take > 0 ? take : row.copies} points={take > 0 && row.copies > 0 ? (row.points / row.copies) * take : row.points} />
+                      <button
+                        type="button"
+                        className="block w-full cursor-pointer text-left"
+                        onClick={() => setDetail({
+                          petNo: row.petNo,
+                          variation: row.variation,
+                          age: 11,
+                          copies: take > 0 ? take : row.copies,
+                          points: take > 0 && row.copies > 0 ? (row.points / row.copies) * take : row.points,
+                        })}
+                      >
+                        <PetTradeFace petNo={row.petNo} variation={row.variation} copies={take > 0 ? take : row.copies} points={take > 0 && row.copies > 0 ? (row.points / row.copies) * take : row.points} />
+                      </button>
                       <div className="flex items-center justify-between gap-1 bg-white px-2 py-1.5">
                         <button type="button" aria-label="Fewer pets" className="h-7 w-7 cursor-pointer rounded bg-slate-100 text-sm font-black" onClick={() => setTake(row, take - 1)}>-</button>
                         <span className="text-xs font-black">{take}</span>
@@ -183,12 +198,24 @@ export function PetTradeDialog({
               <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
                 {selected.map((row) => (
                   <div key={`${row.petNo}-${row.variation}`} className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
-                    <PetTradeFace
-                      petNo={row.petNo}
-                      variation={row.variation}
-                      copies={row.take}
-                      points={row.copies > 0 ? (row.points / row.copies) * row.take : 0}
-                    />
+                    <button
+                      type="button"
+                      className="block w-full cursor-pointer text-left"
+                      onClick={() => setDetail({
+                        petNo: row.petNo,
+                        variation: row.variation,
+                        age: 11,
+                        copies: row.take,
+                        points: row.copies > 0 ? (row.points / row.copies) * row.take : 0,
+                      })}
+                    >
+                      <PetTradeFace
+                        petNo={row.petNo}
+                        variation={row.variation}
+                        copies={row.take}
+                        points={row.copies > 0 ? (row.points / row.copies) * row.take : 0}
+                      />
+                    </button>
                   </div>
                 ))}
               </div>
@@ -254,6 +281,7 @@ export function PetTradeDialog({
           </button>
         </div>
       </div>
+      {detail && <PetDetailDialog pet={detail} onClose={() => setDetail(null)} />}
       {belowRetail && (
         <div className="fixed inset-0 z-[100002] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">

@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { startTransition, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import Handle from "@/components/AdminBadge";
 import { createClient } from "@/lib/supabase/client";
 import { gemBorderStyle } from "@/components/ProfileRanks";
@@ -34,6 +35,8 @@ export default function RecipientLookup({
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(0);
   const listId = useId();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ left: number; top: number; width: number } | null>(null);
   const [text, setText] = useState(value);
   const seen = useRef(value);
   if (value !== seen.current) {
@@ -88,8 +91,39 @@ export default function RecipientLookup({
 
   const showList = open && (searching || matches.length > 0 || searchTerm(text) !== "");
 
+  useLayoutEffect(() => {
+    if (!showList) {
+      setBox(null);
+      return;
+    }
+    const place = () => {
+      const rect = boxRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setBox({ left: rect.left, top: rect.bottom + 4, width: rect.width });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [showList, matches.length, searching, text]);
+
+  useEffect(() => {
+    if (!showList) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (boxRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(`[data-search-list="${listId}"]`)) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [showList, listId]);
+
   return (
-    <div className="relative">
+    <div ref={boxRef} className="relative">
       <span className="absolute left-3 top-2 font-semibold text-gray-500">@</span>
       <input
         ref={inputRef}
@@ -112,7 +146,13 @@ export default function RecipientLookup({
         onFocus={() => {
           if (matches.length) setOpen(true);
         }}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          window.setTimeout(() => {
+            const activeEl = document.activeElement;
+            if (activeEl instanceof Element && activeEl.closest(`[data-search-list="${listId}"]`)) return;
+            setOpen(false);
+          }, 0);
+        }}
         onKeyDown={(event) => {
           if (!showList || !matches.length) return;
           const next = moveHighlight(event.key, active, matches.length);
@@ -145,8 +185,14 @@ export default function RecipientLookup({
           ✕
         </button>
       )}
-      {showList && (
-        <ul id={listId} data-search-list={listId} role="listbox" className="absolute left-0 right-0 top-full z-10 mt-1 max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-xl">
+      {showList && box && createPortal(
+        <ul
+          id={listId}
+          data-search-list={listId}
+          role="listbox"
+          style={{ left: box.left, top: box.top, width: box.width }}
+          className="fixed z-[100010] max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-xl"
+        >
           {searching && !matches.length ? (
             <li className="px-3 py-2.5 text-xs text-gray-400">{SEARCHING_TEXT}</li>
           ) : !matches.length ? (
@@ -177,7 +223,8 @@ export default function RecipientLookup({
             ))
           )}
           {!searching && hasMore && <li className="px-3 py-2 text-center text-[10px] text-gray-400">{MORE_MATCHES_HINT}</li>}
-        </ul>
+        </ul>,
+        document.body
       )}
     </div>
   );

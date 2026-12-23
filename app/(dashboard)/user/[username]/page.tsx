@@ -1196,19 +1196,20 @@ function UserProfileContent() {
         {profile?.username && (
           <ProfileThought supabase={supabase} username={profile.username} mine={isOwnProfile} />
         )}
-        <div className={`grid items-start gap-x-2 sm:gap-x-3 ${showProfileActions ? "grid-cols-[auto_auto_minmax(0,1fr)]" : "grid-cols-[auto_minmax(0,1fr)]"}`}>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 sm:gap-x-6">
+        <div className="col-start-1 row-start-1 flex items-stretch">
         {showProfileActions && (
-          <div className="relative col-start-1 row-start-1 flex w-[calc(var(--photo-w,6rem)*4/15)] flex-col divide-y divide-brand-deep rounded-l-lg border border-r-0 border-gray-300 bg-brand shadow-inner">
+          <div className="relative flex h-[calc(var(--photo-w,6rem)*4/3)] w-[calc(var(--photo-w,6rem)*4/15)] shrink-0 flex-col divide-y divide-brand-deep rounded-l-lg border border-r-0 border-gray-300 bg-brand shadow-inner">
             <button
               type="button"
               title={`Message ${atName(profile.username)}`}
               aria-label={`Message ${atName(profile.username)}`}
-              className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-tl-[7px] text-gray-900 transition hover:bg-brand-hover"
+              className="flex min-h-0 w-full flex-1 cursor-pointer items-center justify-center rounded-tl-[7px] text-gray-900 transition hover:bg-brand-hover"
               onClick={() => setProfileMessage(true)}
             >
               <MessagesIcon className="h-[58%] w-[58%]" />
             </button>
-            <div className="relative">
+            <div className="relative flex min-h-0 flex-1">
               {giftDebits.map((float) => (
                 <span
                   key={float.id}
@@ -1223,7 +1224,7 @@ function UserProfileContent() {
                 type="button"
                 title="Send a gift"
                 aria-label="Send a gift"
-                className="flex aspect-square w-full cursor-pointer items-center justify-center text-gray-900 transition hover:bg-brand-hover"
+                className="flex h-full w-full cursor-pointer items-center justify-center text-gray-900 transition hover:bg-brand-hover"
                 onClick={() => setShowGifts((prev) => !prev)}
               >
                 <svg viewBox="0 0 24 24" className="h-[58%] w-[58%]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1264,7 +1265,7 @@ function UserProfileContent() {
               type="button"
               title="Trade a pet"
               aria-label="Trade a pet"
-              className="flex aspect-square w-full cursor-pointer items-center justify-center text-gray-900 transition hover:bg-brand-hover"
+              className="flex min-h-0 w-full flex-1 cursor-pointer items-center justify-center text-gray-900 transition hover:bg-brand-hover"
               onClick={() => {
                 setShowGifts(false);
                 setShowPets(true);
@@ -1277,7 +1278,7 @@ function UserProfileContent() {
               title={iBlockedThem ? `Unblock ${atName(profile.username)}` : `Block ${atName(profile.username)}`}
               aria-label={iBlockedThem ? `Unblock ${atName(profile.username)}` : `Block ${atName(profile.username)}`}
               aria-pressed={iBlockedThem}
-              className={`flex aspect-square w-full cursor-pointer items-center justify-center transition ${
+              className={`flex min-h-0 w-full flex-1 cursor-pointer items-center justify-center transition ${
                 iBlockedThem ? "bg-scarlet text-white hover:bg-scarlet-dark" : "text-gray-900 hover:bg-brand-hover"
               }`}
               onClick={async () => {
@@ -1305,7 +1306,7 @@ function UserProfileContent() {
               type="button"
               title={`Report ${atName(profile.username)}`}
               aria-label={`Report ${atName(profile.username)}`}
-              className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-bl-[7px] text-gray-900 transition hover:bg-brand-hover"
+              className="flex min-h-0 w-full flex-1 cursor-pointer items-center justify-center rounded-bl-[7px] text-gray-900 transition hover:bg-brand-hover"
               onClick={() => {
                 setReportReason("");
                 setReportSent(false);
@@ -1320,7 +1321,7 @@ function UserProfileContent() {
         )}
         <div className="contents">
           <div
-            className={`relative ${showProfileActions ? "col-start-2" : "col-start-1"} row-start-1 w-[var(--photo-w,6rem)] h-[calc(var(--photo-w,6rem)*4/3)] select-none ${showProfileActions ? "rounded-r-lg" : "rounded-lg"} bg-gray-100 border-[3px] overflow-hidden shadow-inner flex items-center justify-center shrink-0`}
+            className={`relative w-[var(--photo-w,6rem)] h-[calc(var(--photo-w,6rem)*4/3)] select-none ${showProfileActions ? "rounded-r-lg" : "rounded-lg"} bg-gray-100 border-[3px] overflow-hidden shadow-inner flex items-center justify-center shrink-0`}
             style={gemBorderStyle(profile?.balance_cents)}
           >
             <button
@@ -1360,7 +1361,10 @@ function UserProfileContent() {
               </>
             )}
           </div>
-          <div ref={gemLabelRef} className={`${showProfileActions ? "col-start-2" : "col-start-1"} row-start-2 w-[var(--photo-w,6rem)] pt-1.5`}>
+        </div>
+        </div>
+        <div className="contents">
+          <div ref={gemLabelRef} className={`col-start-1 row-start-2 w-[var(--photo-w,6rem)] pt-1.5 ${showProfileActions ? "ml-[calc(var(--photo-w,6rem)*4/15)]" : ""}`}>
             <GemMember
               compact
               own={isOwnProfile}
@@ -1374,7 +1378,7 @@ function UserProfileContent() {
             username={profile.username}
             totalSeconds={isOwnProfile ? Math.floor(liveSessionMs / 1000) : profile.membership_started_at ? membershipSeconds(profile.membership_started_at, Number(profile.membership_bonus_seconds) || 0) : Number(profile.accumulated_session_seconds) || 0}
           />
-          <div ref={photoInfoRef} className={`${showProfileActions ? "col-start-3" : "col-start-2"} row-span-2 row-start-1 min-w-0 space-y-1.5 self-start pr-11 text-left sm:pr-14`}>
+          <div ref={photoInfoRef} className="col-start-2 row-span-2 row-start-1 min-w-0 space-y-1.5 self-start pr-11 text-left sm:pr-14">
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
               {isOwnProfile ? (
                 <Link

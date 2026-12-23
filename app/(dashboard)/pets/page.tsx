@@ -997,6 +997,8 @@ export default function PetsPage() {
           onClose={() => setTradeAsk(null)}
           onSent={(recipient) => {
             setTradeAsk(null);
+            setPetsTab("trades");
+            setTradeSide("sent");
             setMessageTo(recipient);
             void loadPets();
           }}

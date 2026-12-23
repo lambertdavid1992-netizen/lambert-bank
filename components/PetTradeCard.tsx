@@ -7,6 +7,7 @@ import { PetAura } from "@/components/PetAura";
 import { petLook, petRaiseCostCents, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
 import { formatMoney, formatRetail } from "@/lib/money";
 import { PetOpenShow } from "@/components/PetOpenShow";
+import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { createClient } from "@/lib/supabase/client";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
 import { armSounds } from "@/lib/sfx";
@@ -53,6 +54,7 @@ export function PetTradeCard({
   const [trade, setTrade] = useState<PetTradeState | null>(null);
   const [busy, setBusy] = useState(false);
   const [showOpen, setShowOpen] = useState(false);
+  const [detail, setDetail] = useState<PetDetailView | null>(null);
   const mine = (viewer || "").toLowerCase() === (sender || "").toLowerCase();
   const buyer = trade?.recipient || recipient;
   const openSale = Boolean(trade?.room_id) && !buyer;
@@ -109,9 +111,19 @@ export function PetTradeCard({
           return (
             <div key={`${item.pet_no}-${item.variation}`} className="text-center">
               {variationName ? <PetCardTitle name={petName} variation={variationName} /> : <p className="px-1.5 pt-1 text-xs font-black leading-none text-gray-900">{petName}</p>}
-              <div className="mt-0.5 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
+              <button
+                type="button"
+                className="mt-0.5 block w-full cursor-pointer overflow-hidden rounded-lg border border-gray-200 bg-white text-left shadow-xs"
+                onClick={() => setDetail({
+                  petNo: item.pet_no,
+                  variation: item.variation,
+                  age: 11,
+                  copies: item.copies,
+                  points: item.points,
+                })}
+              >
                 <PetTradeOfferArt petNo={item.pet_no} variation={item.variation} />
-              </div>
+              </button>
               <p className="mt-1 text-[10px] font-black text-gray-900">{petCopyLabel(item.copies)}</p>
             </div>
           );
@@ -234,6 +246,7 @@ export function PetTradeCard({
       )}
       {status === "cancelled" && <p className="mt-2 text-[10px] font-bold text-gray-500">This trade was cancelled.</p>}
       {showOpen && items.length > 0 && <PetOpenShow items={items} onDone={() => setShowOpen(false)} />}
+      {detail && <PetDetailDialog pet={detail} onClose={() => setDetail(null)} />}
     </div>
   );
 }
