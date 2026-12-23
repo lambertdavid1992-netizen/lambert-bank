@@ -47,7 +47,8 @@ import { PetAura } from "@/components/PetAura";
 import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
 import { HatchFilm } from "@/components/PetHatchFilm";
-import { hasPetCareFilm, PetFeedFilm, petCareSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
+import { hasPetCareFilm, PetFeedFilm, petCareSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
+import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 
 function ShamrockIcon({ className }: { className?: string }) {
@@ -130,6 +131,7 @@ function RaiseArt({
   luck,
   feeding = false,
   careFilm = "feed",
+  levelFrom = null,
   onFeedDone,
 }: {
   pet: PetKind;
@@ -140,24 +142,34 @@ function RaiseArt({
   luck: number;
   feeding?: boolean;
   careFilm?: PetCareFilmKind;
+  levelFrom?: number | null;
   onFeedDone?: () => void;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
   const [filmReady, setFilmReady] = useState(false);
   useEffect(() => {
     if (!feeding) setFilmReady(false);
-  }, [feeding]);
+  }, [feeding, careFilm, levelFrom]);
   return (
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large />
       <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
         <PetAura variation={variation.name} age={age} hidePet={feeding && filmReady} />
-        {feeding && onFeedDone && (
+        {feeding && onFeedDone && levelFrom == null && (
           <PetFeedFilm
             key={`${careFilm}-${age}`}
             age={age}
             variation={variation.name}
             kind={careFilm}
+            onReady={() => setFilmReady(true)}
+            onDone={onFeedDone}
+          />
+        )}
+        {feeding && onFeedDone && levelFrom != null && (
+          <PetLevelFilm
+            key={`level-${levelFrom}`}
+            fromAge={levelFrom}
+            variation={variation.name}
             onReady={() => setFilmReady(true)}
             onDone={onFeedDone}
           />
@@ -243,6 +255,9 @@ export default function PetsPage() {
   const [busy, setBusy] = useState(false);
   const [feeding, setFeeding] = useState(false);
   const [careFilm, setCareFilm] = useState<{ kind: PetCareFilmKind; age: number } | null>(null);
+  const [levelFrom, setLevelFrom] = useState<number | null>(null);
+  const pendingLevel = useRef<number | null>(null);
+  const careFilmOpen = useRef(false);
   const [hatching, setHatching] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
   const [rebirthWarn, setRebirthWarn] = useState(false);
@@ -330,15 +345,18 @@ export default function PetsPage() {
       economy.raise[action],
       economy.raise.age * 20 + economy.raise.water + economy.raise.feed + economy.raise.play + economy.raise.train
     );
-    const filmKind: PetCareFilmKind | null =
-      (action === "feed" || action === "water") && hasPetCareFilm(action, economy.raise.age) ? action : null;
+    const filmKind: PetCareFilmKind | null = hasPetCareFilm(action, economy.raise.age) ? action : null;
+    const beforeAge = economy.raise.age;
     aimDebit(button);
     setBusy(true);
+    pendingLevel.current = null;
     if (filmKind) {
+      careFilmOpen.current = true;
       setFeeding(true);
-      setCareFilm({ kind: filmKind, age: economy.raise.age });
+      setLevelFrom(null);
+      setCareFilm({ kind: filmKind, age: beforeAge });
       armSounds();
-      void playEffect(petCareSound(filmKind, economy.raise.age), { volume: 0.95 });
+      void playEffect(petCareSound(filmKind, beforeAge), { volume: 0.95 });
     }
     const { data, error } = await supabase.rpc("deez_care_pet", {
       p_action: action,
@@ -346,13 +364,46 @@ export default function PetsPage() {
     });
     setBusy(false);
     if (error) {
+      careFilmOpen.current = false;
+      pendingLevel.current = null;
       setFeeding(false);
       setCareFilm(null);
+      setLevelFrom(null);
       openSiteNotice(error.message.toLowerCase().includes("not enough credit") ? "Not enough credit" : "Pets", error.message);
       return;
     }
     showDebit(price);
-    applyState(data);
+    const next = applyState(data);
+    if (next.raise && next.raise.age > beforeAge) pendingLevel.current = beforeAge;
+    if (!careFilmOpen.current && pendingLevel.current != null) {
+      const from = pendingLevel.current;
+      pendingLevel.current = null;
+      setFeeding(true);
+      setCareFilm(null);
+      setLevelFrom(from);
+      armSounds();
+      void playEffect(petLevelSound(from), { volume: 0.95 });
+    }
+  }
+
+  function finishCareFilm() {
+    careFilmOpen.current = false;
+    setCareFilm(null);
+    if (pendingLevel.current != null) {
+      const from = pendingLevel.current;
+      pendingLevel.current = null;
+      setLevelFrom(from);
+      armSounds();
+      void playEffect(petLevelSound(from), { volume: 0.95 });
+      return;
+    }
+    setFeeding(false);
+    setLevelFrom(null);
+  }
+
+  function finishLevelFilm() {
+    setLevelFrom(null);
+    setFeeding(false);
   }
 
   async function commit() {
@@ -567,15 +618,16 @@ export default function PetsPage() {
                     <RaiseArt
                       pet={raised.pet}
                       variation={raised.variation}
-                      age={careFilm?.age ?? raise.age}
+                      age={levelFrom ?? careFilm?.age ?? raise.age}
                       points={raise.points}
                       rebirths={raise.rebirth_count}
                       luck={raise.luck_bonus}
                       feeding={feeding}
                       careFilm={careFilm?.kind ?? "feed"}
+                      levelFrom={levelFrom}
                       onFeedDone={() => {
-                        setFeeding(false);
-                        setCareFilm(null);
+                        if (levelFrom != null) finishLevelFilm();
+                        else finishCareFilm();
                       }}
                     />
                   </button>

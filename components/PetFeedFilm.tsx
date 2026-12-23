@@ -49,6 +49,50 @@ const WATER_SOUND: Record<number, string> = {
   11: "/sfx/pet-apocalyptic-water.wav",
 };
 
+const PLAY_SOUND: Record<number, string> = {
+  0: "/sfx/pet-hatchling-play.wav",
+  1: "/sfx/pet-newborn-play.wav",
+  2: "/sfx/pet-infant-play.wav",
+  3: "/sfx/pet-juvenile-play.wav",
+  4: "/sfx/pet-adolescent-play.wav",
+  5: "/sfx/pet-young-play.wav",
+  6: "/sfx/pet-adult-play.wav",
+  7: "/sfx/pet-elder-play.wav",
+  8: "/sfx/pet-ancient-play.wav",
+  9: "/sfx/pet-archaic-play.wav",
+  10: "/sfx/pet-legendary-play.wav",
+  11: "/sfx/pet-apocalyptic-play.wav",
+};
+
+const TRAIN_SOUND: Record<number, string> = {
+  0: "/sfx/pet-hatchling-train.wav",
+  1: "/sfx/pet-newborn-train.wav",
+  2: "/sfx/pet-infant-train.wav",
+  3: "/sfx/pet-juvenile-train.wav",
+  4: "/sfx/pet-adolescent-train.wav",
+  5: "/sfx/pet-young-train.wav",
+  6: "/sfx/pet-adult-train.wav",
+  7: "/sfx/pet-elder-train.wav",
+  8: "/sfx/pet-ancient-train.wav",
+  9: "/sfx/pet-archaic-train.wav",
+  10: "/sfx/pet-legendary-train.wav",
+  11: "/sfx/pet-apocalyptic-train.wav",
+};
+
+const LEVEL_SOUND: Record<number, string> = {
+  0: "/sfx/pet-hatchling-level.wav",
+  1: "/sfx/pet-newborn-level.wav",
+  2: "/sfx/pet-infant-level.wav",
+  3: "/sfx/pet-juvenile-level.wav",
+  4: "/sfx/pet-adolescent-level.wav",
+  5: "/sfx/pet-young-level.wav",
+  6: "/sfx/pet-adult-level.wav",
+  7: "/sfx/pet-elder-level.wav",
+  8: "/sfx/pet-ancient-level.wav",
+  9: "/sfx/pet-archaic-level.wav",
+  10: "/sfx/pet-legendary-level.wav",
+};
+
 const CARE_FILE: Record<string, string> = {
   Nature: "nature",
   Aqua: "aqua",
@@ -59,7 +103,14 @@ const CARE_FILE: Record<string, string> = {
   Rainbow: "nature",
 };
 
-export type PetCareFilmKind = "feed" | "water";
+export type PetCareFilmKind = "feed" | "water" | "play" | "train";
+
+const CARE_ROOT: Record<PetCareFilmKind, string> = {
+  feed: "feeds",
+  water: "waters",
+  play: "plays",
+  train: "trains",
+};
 
 export function petFeedSound(age: number) {
   return FEED_SOUND[age] ?? FEED_SOUND[0];
@@ -69,8 +120,23 @@ export function petWaterSound(age: number) {
   return WATER_SOUND[age] ?? WATER_SOUND[0];
 }
 
+export function petPlaySound(age: number) {
+  return PLAY_SOUND[age] ?? PLAY_SOUND[0];
+}
+
+export function petTrainSound(age: number) {
+  return TRAIN_SOUND[age] ?? TRAIN_SOUND[0];
+}
+
+export function petLevelSound(fromAge: number) {
+  return LEVEL_SOUND[fromAge] ?? LEVEL_SOUND[0];
+}
+
 export function petCareSound(kind: PetCareFilmKind, age: number) {
-  return kind === "water" ? petWaterSound(age) : petFeedSound(age);
+  if (kind === "water") return petWaterSound(age);
+  if (kind === "play") return petPlaySound(age);
+  if (kind === "train") return petTrainSound(age);
+  return petFeedSound(age);
 }
 
 export function hasPetFeedFilm(age: number) {
@@ -82,7 +148,15 @@ export function hasPetWaterFilm(age: number) {
 }
 
 export function hasPetCareFilm(kind: PetCareFilmKind, age: number) {
-  return kind === "water" ? hasPetWaterFilm(age) : hasPetFeedFilm(age);
+  return age in CARE_FOLDER && kind in CARE_ROOT;
+}
+
+export function petCareFile(variation: string) {
+  return CARE_FILE[variation] ?? "nature";
+}
+
+export function petAgeFolder(age: number) {
+  return CARE_FOLDER[age] ?? CARE_FOLDER[0];
 }
 
 export function PetFeedFilm({
@@ -107,7 +181,7 @@ export function PetFeedFilm({
   const [visible, setVisible] = useState(false);
   const folder = CARE_FOLDER[age] ?? CARE_FOLDER[0];
   const file = CARE_FILE[variation] ?? "nature";
-  const root = kind === "water" ? "waters" : "feeds";
+  const root = CARE_ROOT[kind] ?? "feeds";
 
   const close = () => {
     if (done.current) return;

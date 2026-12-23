@@ -48,6 +48,28 @@ function petAgePlaceholder(variation: string, age = 0) {
   return `/pets/ages/${folder}/${stage}.png`;
 }
 
+const IDLE_FOLDERS: Record<number, string> = {
+  0: "hatchling",
+  1: "newborn",
+  2: "infant",
+  3: "juvenile",
+  4: "adolescent",
+  5: "young",
+  6: "adult",
+  7: "elder",
+  8: "ancient",
+  9: "archaic",
+  10: "legendary",
+  11: "apocalyptic",
+};
+
+function petIdleMedia(variation: string, age = 0) {
+  const stage = petAgeStage(age);
+  const folder = IDLE_FOLDERS[stage] ?? "hatchling";
+  const file = PLACEHOLDER_FOLDERS[variation] ?? "nature";
+  return `/pets/idles/${folder}/${file}.webm`;
+}
+
 export function petAuraTone(variation: string) {
   return { core: "#ecfccb", flame: "#22c55e", outer: "#14532d", spark: "#bbf7d0", stage: "#000000", variation };
 }
@@ -115,12 +137,20 @@ export function PetAura({
   }
   const aura = petAuraMedia(variation, age);
   const petSrc = petAgePlaceholder(variation, age);
+  const idleSrc = petIdleMedia(variation, age);
   const poster = useFadingImage(aura.poster, false);
   const pet = useFadingImage(petSrc, track.grow);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const idleRef = useRef<HTMLVideoElement>(null);
   const [playVideo, setPlayVideo] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [idleReady, setIdleReady] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    setReduceMotion(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, []);
 
   useEffect(() => {
     if (still) return;
@@ -140,11 +170,22 @@ export function PetAura({
   }, [aura.video]);
 
   useEffect(() => {
+    setIdleReady(false);
+  }, [idleSrc]);
+
+  useEffect(() => {
     const video = videoRef.current;
     if (!video || !playVideo) return;
     if (video.readyState >= 2) setVideoReady(true);
     void video.play().catch(() => {});
   }, [playVideo, aura.video]);
+
+  useEffect(() => {
+    const video = idleRef.current;
+    if (!video || !playVideo || still || hidePet || reduceMotion) return;
+    if (video.readyState >= 2) setIdleReady(true);
+    void video.play().catch(() => {});
+  }, [playVideo, idleSrc, still, hidePet, reduceMotion]);
 
   useEffect(() => {
     const stage = petAgeStage(age);
@@ -160,13 +201,20 @@ export function PetAura({
     nextVideo.muted = true;
     nextVideo.src = `/pets/auras/${nextAura}/${file}.mp4`;
     nextVideo.load();
+    const nextIdle = document.createElement("video");
+    nextIdle.preload = "auto";
+    nextIdle.muted = true;
+    nextIdle.src = petIdleMedia(variation, next);
+    nextIdle.load();
     return () => {
       nextVideo.src = "";
+      nextIdle.src = "";
     };
   }, [variation, age]);
 
   const hatchClass = `pet-master-hatchling${variation === "Rainbow" ? " is-rainbow" : ""}`;
-  const idle = !still && !pet.grow && !pet.previous;
+  const showIdleFilm = playVideo && !still && !hidePet && !reduceMotion;
+  const idle = !still && !pet.grow && !pet.previous && !showIdleFilm;
   const auraSize = stage === 0 ? " is-aura-small" : stage === 11 ? " is-aura-large" : "";
 
   return (
@@ -195,7 +243,23 @@ export function PetAura({
       )}
       {!hidePet && (
         <span key={pet.current} className={`pet-age-layer${pet.grow ? " is-age-in" : ""}`}>
-          <img className={hatchClass} src={pet.current} alt="" />
+          <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
+          {showIdleFilm && (
+            <video
+              key={idleSrc}
+              ref={idleRef}
+              className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
+              muted
+              loop
+              playsInline
+              autoPlay
+              preload="auto"
+              onLoadedData={() => setIdleReady(true)}
+              onPlaying={() => setIdleReady(true)}
+            >
+              <source src={idleSrc} type="video/webm" />
+            </video>
+          )}
         </span>
       )}
     </span>

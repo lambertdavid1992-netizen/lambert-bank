@@ -650,6 +650,19 @@ img[src*="/notoemoji/"],
   opacity: 1;
 }
 
+.pet-master-hatchling.is-idle-hidden {
+  opacity: 0;
+}
+
+.pet-master-hatchling.pet-master-idle {
+  z-index: 2;
+  opacity: 0;
+}
+
+.pet-master-hatchling.pet-master-idle.is-ready {
+  opacity: 1;
+}
+
 @keyframes pet-placeholder-rainbow {
   from { filter: hue-rotate(0deg); }
   to { filter: hue-rotate(360deg); }
