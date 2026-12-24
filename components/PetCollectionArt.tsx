@@ -106,7 +106,7 @@ function CollectionFace({
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large={large} menu={menu} />
       <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black px-2">
-        <PetAura variation={variation.name} age={11} compact={!large} />
+        <PetAura variation={variation.name} age={11} compact={!large} petNo={petNo} />
         <span className={`absolute bottom-1.5 left-1.5 z-10 rounded bg-white/85 px-1 py-0.5 font-black leading-none text-blue-600 ${large ? "text-xs" : "text-[10px]"}`}>
           x{formatCarePoints(points)}
         </span>

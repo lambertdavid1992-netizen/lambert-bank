@@ -6,7 +6,7 @@ import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
 
 const HATCH_MS = 3040;
 
-export function HatchFilm({ variation, onDone }: { variation: string; onDone: () => void }) {
+export function HatchFilm({ variation, petNo = 1, onDone }: { variation: string; petNo?: number; onDone: () => void }) {
   const done = useRef(false);
   const finish = useRef(onDone);
   finish.current = onDone;
@@ -45,7 +45,7 @@ export function HatchFilm({ variation, onDone }: { variation: string; onDone: ()
 
   return (
     <div className="relative aspect-square overflow-hidden bg-cover bg-center" style={{ backgroundImage: 'url("/pets/stages/0.jpg")' }}>
-      <PetLevelFilm variation={variation} hatch onReady={holdFromReady} onDone={close} />
+      <PetLevelFilm variation={variation} petNo={petNo} hatch onReady={holdFromReady} onDone={close} />
     </div>
   );
 }

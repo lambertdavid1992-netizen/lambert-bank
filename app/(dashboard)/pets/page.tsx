@@ -172,12 +172,13 @@ function RaiseArt({
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large />
       <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
-        <PetAura variation={variation.name} age={age} stageAge={shownStage} hidePet={feeding && filmReady} />
+        <PetAura variation={variation.name} age={age} stageAge={shownStage} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} />
         {feeding && onFeedDone && levelFrom == null && !finaleFilm && (
           <PetFeedFilm
             key={`${careFilm}-${age}`}
             age={age}
             variation={variation.name}
+            petNo={petNumber(pet.id)}
             kind={careFilm}
             onReady={() => {
               setReadyFilm(filmKey);
@@ -192,6 +193,7 @@ function RaiseArt({
             key={finaleFilm ? "finale" : `level-${levelFrom}`}
             fromAge={levelFrom ?? undefined}
             variation={variation.name}
+            petNo={petNumber(pet.id)}
             end={finaleFilm}
             onReady={() => {
               setReadyFilm(filmKey);
@@ -258,7 +260,7 @@ function RehatchArt({
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large />
       <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
-        <PetAura variation={variation.name} age={age} />
+        <PetAura variation={variation.name} age={age} petNo={petNumber(pet.id)} />
         <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
           x{formatCarePoints(points)}
         </span>
@@ -298,7 +300,7 @@ export default function PetsPage() {
   const [petsTab, setPetsTab] = useState<PetsTab>("raising");
   const [tradeSide, setTradeSide] = useState<"sent" | "received">("sent");
   const [detail, setDetail] = useState<PetDetailView | null>(null);
-  const [egg, setEgg] = useState<{ variation: string; data: unknown } | null>(null);
+  const [egg, setEgg] = useState<{ variation: string; petNo: number; data: unknown } | null>(null);
   const eggRef = useRef(egg);
   const eggOpen = useRef(false);
   eggRef.current = egg;
@@ -561,7 +563,7 @@ export default function PetsPage() {
     }
     eggOpen.current = true;
     setPetsTab("raising");
-    setEgg({ variation: look.variation.name, data });
+    setEgg({ variation: look.variation.name, petNo: state.raise!.pet_no, data });
   }
 
   useEffect(() => {
@@ -624,7 +626,7 @@ export default function PetsPage() {
           {egg ? (
             <div className="mx-auto max-w-[19.6rem] p-3">
               <div className="overflow-hidden rounded-lg border border-gray-200">
-                <HatchFilm variation={egg.variation} onDone={finishEgg} />
+                <HatchFilm variation={egg.variation} petNo={egg.petNo} onDone={finishEgg} />
               </div>
             </div>
           ) : economy && !raise && !hatching ? (

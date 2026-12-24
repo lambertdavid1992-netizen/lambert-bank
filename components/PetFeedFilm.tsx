@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PetFilm } from "@/components/PetFilm";
+import { petArtRoot } from "@/lib/pets";
 
 const CARE_MS = 3040;
 
@@ -168,12 +169,14 @@ export function PetFeedFilm({
   age,
   variation,
   kind = "feed",
+  petNo = 1,
   onReady,
   onDone,
 }: {
   age: number;
   variation: string;
   kind?: PetCareFilmKind;
+  petNo?: number;
   onReady?: () => void;
   onDone: () => void;
 }) {
@@ -214,7 +217,7 @@ export function PetFeedFilm({
 
   return (
     <PetFilm
-      src={`/pets/${root}/${folder}/${file}.webm`}
+      src={`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`}
       className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
       onReady={markReady}
       onEnded={close}

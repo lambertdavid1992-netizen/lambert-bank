@@ -88,10 +88,11 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
           <div className="mx-auto w-full max-w-[20rem] overflow-hidden rounded-lg border border-gray-200">
             <div className="relative aspect-square bg-black">
-              <PetAura variation={look.variation.name} age={pet.age} hidePet={finale && filmReady && !filmDone} />
+              <PetAura variation={look.variation.name} age={pet.age} petNo={pet.petNo} hidePet={finale && filmReady && !filmDone} />
               {finale && !filmDone && (
                 <PetLevelFilm
                   variation={look.variation.name}
+                  petNo={pet.petNo}
                   end
                   onReady={() => {
                     setFilmReady(true);

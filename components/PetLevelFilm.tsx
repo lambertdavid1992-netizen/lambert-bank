@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
+import { petArtRoot } from "@/lib/pets";
 
 const LEVEL_MS = 3040;
 const END_MS = 6040;
@@ -12,6 +13,7 @@ export function PetLevelFilm({
   variation,
   hatch = false,
   end = false,
+  petNo = 1,
   onReady,
   onDone,
 }: {
@@ -19,6 +21,7 @@ export function PetLevelFilm({
   variation: string;
   hatch?: boolean;
   end?: boolean;
+  petNo?: number;
   onReady?: () => void;
   onDone: () => void;
 }) {
@@ -59,7 +62,7 @@ export function PetLevelFilm({
 
   return (
     <PetFilm
-      src={`/pets/levels/${folder}/${file}.webm`}
+      src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
       className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
       onReady={markReady}
       onEnded={close}

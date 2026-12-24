@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petFilmNeedsStack, petStackSrc } from "@/lib/petFilm";
+import { petArtRoot } from "@/lib/pets";
 
 function subscribePhoneFilms() {
   return () => {};
@@ -53,10 +54,10 @@ const PLACEHOLDER_FOLDERS: Record<string, string> = {
   Rainbow: "nature",
 };
 
-function petAgePlaceholder(variation: string, age = 0) {
+function petAgePlaceholder(variation: string, age = 0, petNo = 1) {
   const stage = petAgeStage(age);
   const folder = PLACEHOLDER_FOLDERS[variation] ?? "nature";
-  return `/pets/ages/${folder}/${stage}.png`;
+  return `${petArtRoot(petNo)}/ages/${folder}/${stage}.png`;
 }
 
 const IDLE_FOLDERS: Record<number, string> = {
@@ -74,11 +75,11 @@ const IDLE_FOLDERS: Record<number, string> = {
   11: "apocalyptic",
 };
 
-function petIdleMedia(variation: string, age = 0) {
+function petIdleMedia(variation: string, age = 0, petNo = 1) {
   const stage = petAgeStage(age);
   const folder = IDLE_FOLDERS[stage] ?? "hatchling";
   const file = PLACEHOLDER_FOLDERS[variation] ?? "nature";
-  return `/pets/idles/${folder}/${file}.webm`;
+  return `${petArtRoot(petNo)}/idles/${folder}/${file}.webm`;
 }
 
 export function petAuraTone(variation: string) {
@@ -186,6 +187,7 @@ export function PetAura({
   compact = false,
   still = false,
   hidePet = false,
+  petNo = 1,
 }: {
   variation?: string;
   age?: number;
@@ -193,6 +195,7 @@ export function PetAura({
   compact?: boolean;
   still?: boolean;
   hidePet?: boolean;
+  petNo?: number;
 }) {
   const stage = petAgeStage(age);
   const backdrop = petAgeStage(stageAge ?? age);
@@ -201,8 +204,8 @@ export function PetAura({
     setTrack({ stage, variation });
   }
   const aura = petAuraMedia(variation, age);
-  const petSrc = petAgePlaceholder(variation, age);
-  const idleSrc = petIdleMedia(variation, age);
+  const petSrc = petAgePlaceholder(variation, age, petNo);
+  const idleSrc = petIdleMedia(variation, age, petNo);
   const poster = useFadingImage(aura.poster, false);
   const pet = useFadingImage(petSrc, false, false);
   const stagePic = useStageWash(petStageBackground(backdrop));
@@ -295,7 +298,7 @@ export function PetAura({
     const nextPoster = new Image();
     nextPoster.src = `/pets/auras/${nextAura}/${file}.jpg`;
     const nextPet = new Image();
-    nextPet.src = petAgePlaceholder(variation, next);
+    nextPet.src = petAgePlaceholder(variation, next, petNo);
     const nextVideo = document.createElement("video");
     nextVideo.preload = "auto";
     nextVideo.muted = true;
@@ -304,7 +307,7 @@ export function PetAura({
     const nextIdle = document.createElement("video");
     nextIdle.preload = "auto";
     nextIdle.muted = true;
-    nextIdle.src = petFilmNeedsStack() ? petStackSrc(petIdleMedia(variation, next)) : petIdleMedia(variation, next);
+    nextIdle.src = petFilmNeedsStack() ? petStackSrc(petIdleMedia(variation, next, petNo)) : petIdleMedia(variation, next, petNo);
     nextIdle.load();
     const nextStage = new Image();
     nextStage.src = petStageBackground(next);
@@ -312,7 +315,7 @@ export function PetAura({
       nextVideo.src = "";
       nextIdle.src = "";
     };
-  }, [variation, age, holdStill]);
+  }, [variation, age, holdStill, petNo]);
 
   const hatchClass = `pet-master-hatchling${variation === "Rainbow" ? " is-rainbow" : ""}`;
   const showIdleFilm = playVideo && !holdStill && !reduceMotion;

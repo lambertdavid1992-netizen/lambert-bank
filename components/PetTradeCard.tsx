@@ -17,7 +17,7 @@ function PetTradeOfferArt({ petNo, variation }: { petNo: number; variation: numb
   const look = petLook(petNo, variation);
   return (
     <div className="relative aspect-square overflow-hidden bg-black">
-      <PetAura variation={look?.variation.name ?? "Nature"} age={11} compact />
+      <PetAura variation={look?.variation.name ?? "Nature"} age={11} compact petNo={petNo} />
     </div>
   );
 }

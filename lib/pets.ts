@@ -151,6 +151,12 @@ export function variationNumber(variationId: string) {
   return match ? Number(match[1]) : 0;
 }
 
+export const PET_PINKA_NO = 2;
+
+export function petArtRoot(petNo = 1) {
+  return petNo === PET_PINKA_NO ? "/pets/pinka" : "/pets";
+}
+
 export function petByNumber(petNo: number) {
   if (petNo === PET_OP_NO) return OP_PET;
   return PETS[petNo - 1] ?? null;
