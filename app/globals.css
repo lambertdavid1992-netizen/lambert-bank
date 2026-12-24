@@ -584,12 +584,12 @@ img[src*="/notoemoji/"],
 }
 
 .pet-master-aura.is-aura-small .pet-master-aura-video {
-  transform: scale(0.82);
+  transform: scale(1.05);
   transform-origin: center bottom;
 }
 
 .pet-master-aura.is-aura-large .pet-master-aura-video {
-  transform: scale(1.14);
+  transform: scale(1.22);
   transform-origin: center center;
 }
 
@@ -607,12 +607,23 @@ img[src*="/notoemoji/"],
   height: 100%;
   object-fit: cover;
   mix-blend-mode: screen;
+  transform: scale(1.28);
+  transform-origin: center bottom;
+}
+
+.pet-master-aura-video.is-aura-front {
+  z-index: 4;
+  filter: brightness(0.48);
 }
 
 .pet-master-aura video.pet-master-aura-video {
   z-index: 2;
   opacity: 0;
   transition: opacity 0.7s ease;
+}
+
+.pet-master-aura video.pet-master-aura-video.is-aura-front {
+  z-index: 5;
 }
 
 .pet-master-aura video.pet-master-aura-video.is-ready {

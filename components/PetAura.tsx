@@ -209,9 +209,11 @@ export function PetAura({
   const wash = STAGE_WASH[variation] ?? STAGE_WASH.Nature;
   const wrapRef = useRef<HTMLSpanElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const frontVideoRef = useRef<HTMLVideoElement>(null);
   const idleRef = useRef<HTMLVideoElement>(null);
   const [playVideo, setPlayVideo] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [frontReady, setFrontReady] = useState(false);
   const [idleReady, setIdleReady] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const phoneFilms = useSyncExternalStore(subscribePhoneFilms, petFilmNeedsStack, () => true);
@@ -240,6 +242,7 @@ export function PetAura({
 
   useEffect(() => {
     setVideoReady(false);
+    setFrontReady(false);
   }, [aura.video]);
 
   useEffect(() => {
@@ -248,10 +251,34 @@ export function PetAura({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !playVideo) return;
-    if (video.readyState >= 2) setVideoReady(true);
-    void video.play().catch(() => {});
+    const front = frontVideoRef.current;
+    if (!playVideo) return;
+    if (video) {
+      if (video.readyState >= 2) setVideoReady(true);
+      void video.play().catch(() => {});
+    }
+    if (front) {
+      if (front.readyState >= 2) setFrontReady(true);
+      void front.play().catch(() => {});
+    }
   }, [playVideo, aura.video]);
+
+  useEffect(() => {
+    const back = videoRef.current;
+    const front = frontVideoRef.current;
+    if (!back || !front || !playVideo) return;
+    const sync = () => {
+      if (Math.abs(front.currentTime - back.currentTime) > 0.05) {
+        try {
+          front.currentTime = back.currentTime;
+        } catch {
+          /* ignore seek errors while the front clip loads */
+        }
+      }
+    };
+    back.addEventListener("timeupdate", sync);
+    return () => back.removeEventListener("timeupdate", sync);
+  }, [playVideo, aura.video, videoReady, frontReady]);
 
   useEffect(() => {
     const video = idleRef.current;
@@ -291,6 +318,7 @@ export function PetAura({
   const showIdleFilm = playVideo && !holdStill && !reduceMotion;
   const idle = !holdStill && (!showIdleFilm || hidePet);
   const auraSize = variation === "Aqua" ? "" : stage === 0 ? " is-aura-small" : stage === 11 ? " is-aura-large" : "";
+  const auraReady = videoReady && frontReady;
 
   return (
     <span ref={wrapRef} className={`pet-master-aura${compact ? " is-compact" : ""}${idle ? " is-idle" : ""}${auraSize}`} aria-hidden="true">
@@ -303,7 +331,7 @@ export function PetAura({
         <video
           key={aura.video}
           ref={videoRef}
-          className={`pet-master-aura-video${videoReady ? " is-ready" : ""}`}
+          className={`pet-master-aura-video${auraReady ? " is-ready" : ""}`}
           src={aura.video}
           poster={poster.current}
           muted
@@ -327,6 +355,24 @@ export function PetAura({
           />
         )}
       </span>
+      <img className="pet-master-aura-video is-aura-front" src={poster.current} alt="" />
+      {poster.previous && <img className="pet-master-aura-video is-aura-front is-age-out" src={poster.previous} alt="" />}
+      {playVideo && (
+        <video
+          key={`front-${aura.video}`}
+          ref={frontVideoRef}
+          className={`pet-master-aura-video is-aura-front${auraReady ? " is-ready" : ""}`}
+          src={aura.video}
+          poster={poster.current}
+          muted
+          loop
+          playsInline
+          autoPlay
+          preload="auto"
+          onLoadedData={() => setFrontReady(true)}
+          onError={() => setFrontReady(true)}
+        />
+      )}
       {stagePic.washId > 0 && (
         <span
           key={stagePic.washId}
