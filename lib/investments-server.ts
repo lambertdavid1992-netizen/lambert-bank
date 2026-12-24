@@ -260,6 +260,22 @@ async function persist(admin: SupabaseClient, quote: LiveQuote) {
   }
 }
 
+export async function loadInvestLite(): Promise<InvestBoard> {
+  const quote = await liveQuotes();
+  void loadDailyHistory().catch(() => undefined);
+  const updatedAt = new Date(memory.fetchedAt || Date.now()).toISOString();
+  return {
+    range: "1d",
+    refresh_seconds: 30,
+    updated_at: updatedAt,
+    quotes: quotesFromLive(quote, updatedAt),
+    ticks: [],
+    days: [...memory.days.gold, ...memory.days.silver],
+    candles: [],
+    live: true,
+  };
+}
+
 export async function loadInvestBoard(range: InvestRange): Promise<InvestBoard> {
   const quote = await liveQuotes();
   await loadDailyHistory().catch(() => undefined);

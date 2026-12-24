@@ -189,8 +189,41 @@ interface TimeBadge {
 
 type PayFlowStep = "INPUT" | "CONFIRM" | "RECEIPT";
 
+type InvestTxn = { title: string; detail: string };
+
+function ounceLabel(count: number) {
+  return `${count} ${count === 1 ? "ounce" : "ounces"}`;
+}
+
+function parseInvestTxn(title: string): InvestTxn | null {
+  const counted = title.match(/^(Bought|Sold) (\d+) ounces? of (Gold|Silver)$/i);
+  const named = title.match(/^(Bought|Sold) (Gold|Silver)(?: · (\d+) ounces?)?$/i);
+  const match = counted || named;
+  if (!match) return null;
+  const side = match[1][0].toUpperCase() + match[1].slice(1).toLowerCase();
+  const metal = (counted ? match[3] : match[2]).replace(/^./, (letter) => letter.toUpperCase());
+  const ounces = Number(counted ? match[2] : match[3] || 0);
+  return {
+    title: `${side} ${metal}`,
+    detail: ounces > 0 ? ounceLabel(ounces) : "",
+  };
+}
+
+function InvestLedgerIcon({ direction }: { direction: "sent" | "received" }) {
+  return (
+    <DirectionIcon direction={direction}>
+      <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 shadow-2xs" title="Investment">
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V5m0 14h16M7 15l3.5-4 3 2.5L17 8" />
+        </svg>
+      </div>
+    </DirectionIcon>
+  );
+}
+
 function getTransactionIcon(type: string, title: string = "") {
   const lower = title.toLowerCase();
+  if (parseInvestTxn(title)) return <InvestLedgerIcon direction={type === "CREDIT" ? "received" : "sent"} />;
   if (lower.includes("claim") || lower.includes("pending balance transfer")) {
     return (
       <div className="w-8 h-8 rounded-full bg-[#eaeaea] text-gray-800 flex items-center justify-center shrink-0 shadow-2xs" title="Claim / Reward">
@@ -1487,9 +1520,10 @@ export default function CommBankStyleDashboard() {
                   const donate = parseDonateTxn(tx.title);
                   const petCare = parsePetCareTxn(tx.title);
                   const petTxn = parsePetTxn(tx.title);
+                  const invest = parseInvestTxn(tx.title);
                   const scripture = tx.title.startsWith("Scripture · ");
                   const pendingNote = tx.toPendingCents ? `${formatCurrency(tx.toPendingCents)} to pending` : "";
-                  const subtitle = [donate ? donate.place : petCare ? petCare.detail : petTxn ? petTxn.detail : refund ? refund.detail : reply ? reply.detail : chat ? summarizeChat(chat) : giftEntry ? "Gift" : callEntry ? formatDuration(callEntry.seconds) : room ? "Social room" : "", pendingNote]
+                  const subtitle = [donate ? donate.place : petCare ? petCare.detail : petTxn ? petTxn.detail : invest ? invest.detail : refund ? refund.detail : reply ? reply.detail : chat ? summarizeChat(chat) : giftEntry ? "Gift" : callEntry ? formatDuration(callEntry.seconds) : room ? "Social room" : "", pendingNote]
                     .filter(Boolean)
                     .join(" · ");
                   const amountText = `${isCredit ? "+" : "-"}${formatCurrency(tx.centsAmount)}`;
@@ -1510,6 +1544,8 @@ export default function CommBankStyleDashboard() {
                     ? petCare.title
                     : petTxn
                     ? petTxn.title
+                    : invest
+                    ? invest.title
                     : isSpecial
                     ? tx.title
                     : (tx.recipientName && tx.title.startsWith("Transfer to ")
@@ -1548,6 +1584,8 @@ export default function CommBankStyleDashboard() {
                             <PetTxnLedgerIcon direction={isCredit ? "received" : "sent"} label={petTxn.title} />
                           ) : scripture ? (
                             <ScriptureLedgerIcon />
+                          ) : invest ? (
+                            <InvestLedgerIcon direction={isCredit ? "received" : "sent"} />
                           ) : (
                             <DirectionIcon direction={isCredit ? "received" : "sent"}>{getTransactionIcon(tx.type, tx.title)}</DirectionIcon>
                           )}
@@ -2121,6 +2159,11 @@ export default function CommBankStyleDashboard() {
                     <ScriptureLedgerIcon />
                   </div>
                 )}
+                {parseInvestTxn(viewingTxn.title) && (
+                  <div className="mb-2 flex justify-center">
+                    <InvestLedgerIcon direction={viewingTxn.type === "CREDIT" ? "received" : "sent"} />
+                  </div>
+                )}
                 <h4 className="text-xl font-extrabold text-gray-900">
                   {chatLedger[viewingTxn.id]
                     ? <LedgerTitle text={chatTitle(chatLedger[viewingTxn.id])} />
@@ -2142,6 +2185,8 @@ export default function CommBankStyleDashboard() {
                     ? <LedgerTitle text={parsePetCareTxn(viewingTxn.title)!.title} />
                     : parsePetTxn(viewingTxn.title)
                     ? <LedgerTitle text={parsePetTxn(viewingTxn.title)!.title} />
+                    : parseInvestTxn(viewingTxn.title)
+                    ? <LedgerTitle text={parseInvestTxn(viewingTxn.title)!.title} />
                     : <LedgerTitle text={viewingTxn.recipientName && viewingTxn.title.startsWith("Transfer to ") ? `Transfer to ${atName(viewingTxn.recipientName)}` : viewingTxn.title} />}
                 </h4>
                 {parseRefundTxn(viewingTxn.title)?.detail && (
@@ -2158,6 +2203,9 @@ export default function CommBankStyleDashboard() {
                 )}
                 {parsePetTxn(viewingTxn.title)?.detail && (
                   <p className="mt-1 text-sm font-semibold text-gray-700">{parsePetTxn(viewingTxn.title)!.detail}</p>
+                )}
+                {parseInvestTxn(viewingTxn.title)?.detail && (
+                  <p className="mt-1 text-sm font-semibold text-gray-700">{parseInvestTxn(viewingTxn.title)!.detail}</p>
                 )}
                 <p className="text-xs text-gray-500 mt-0.5 font-mono">Reference: {viewingTxn.id}</p>
               </div>

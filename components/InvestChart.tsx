@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   bollinger,
   ema,
@@ -43,27 +43,15 @@ function linePath(points: Array<number | null>, xAt: (index: number) => number, 
 const WINDOW = 80;
 
 export default function InvestChart({ candles, label, range, style, studies, selectedAt, compare, compareOn, onSelect, onHover, onZoom }: Props) {
-  const [hover, setHover] = useState<number | null>(null);
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [endOffset, setEndOffset] = useState(0);
+  const [marks, setMarks] = useState<number[]>([]);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef({ x: 0, offset: 0, moved: false });
-
-  useEffect(() => {
-    const node = svgRef.current;
-    if (!node || !onZoom) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      onZoom(event.deltaY < 0 ? "in" : "out");
-    };
-    node.addEventListener("wheel", onWheel, { passive: false });
-    return () => node.removeEventListener("wheel", onWheel);
-  }, [onZoom]);
   const full = style === "heikin" ? heikinAshi(candles) : candles;
   const windowSize = full.length > 28 ? Math.min(WINDOW, Math.max(24, Math.round(full.length * 0.55))) : full.length;
   const start = Math.max(0, full.length - windowSize - endOffset);
   const drawn = full.slice(start, Math.max(start + 1, full.length - endOffset));
-  const activeIndex = hover ?? drawn.findIndex((candle) => candle.at === selectedAt);
-  const active = activeIndex >= 0 ? drawn[activeIndex] : drawn[drawn.length - 1] || null;
 
   const drawing = useMemo(() => {
     if (drawn.length < 2) return null;
@@ -120,38 +108,71 @@ export default function InvestChart({ candles, label, range, style, studies, sel
 
   const ticks = 4;
   const timeMarks = [0, Math.floor(drawn.length / 2), drawn.length - 1];
+  const plotBottom = drawing.height - drawing.padB;
+  const hoverX = pointer?.x ?? null;
+  const hoverY = pointer?.y ?? null;
+  const priceY = hoverY == null ? null : Math.max(drawing.padT, Math.min(plotBottom, hoverY));
+  const hoverPrice =
+    priceY == null ? null : drawing.min + (1 - (priceY - drawing.padT) / drawing.plotH) * drawing.span;
+  const hoverIndex =
+    hoverX == null
+      ? drawn.findIndex((candle) => candle.at === selectedAt)
+      : Math.max(0, Math.min(drawn.length - 1, Math.floor(((hoverX - drawing.padL) / drawing.plotW) * drawn.length)));
+  const active = hoverIndex >= 0 ? drawn[hoverIndex] : drawn[drawn.length - 1] || null;
+  const priceLabel = hoverPrice == null ? "" : compareOn ? hoverPrice.toFixed(2) : formatSpot(hoverPrice);
+
+  const readPointer = (event: { currentTarget: SVGSVGElement; clientX: number; clientY: number }) => {
+    const svg = event.currentTarget;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0 };
+    const point = svg.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const local = point.matrixTransform(ctm.inverse());
+    return { x: local.x, y: local.y };
+  };
 
   return (
     <div className="select-none">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${drawing.width} ${drawing.height}`}
-        className="h-[22rem] w-full cursor-grab touch-none select-none rounded-lg bg-[#0f1419] active:cursor-grabbing"
+        className="h-[22rem] w-full cursor-crosshair touch-none select-none rounded-lg bg-[#0f1419] active:cursor-crosshair"
         style={{ userSelect: "none", WebkitUserSelect: "none" }}
         role="img"
         aria-label={`${label} ${style} chart`}
         onPointerDown={(event) => {
           event.preventDefault();
           window.getSelection()?.removeAllRanges();
+          setPointer(readPointer(event));
           dragRef.current = { x: event.clientX, offset: endOffset, moved: false };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
-        onPointerUp={() => {
-          if (!dragRef.current.moved && active) onSelect?.(active);
+        onPointerUp={(event) => {
+          if (dragRef.current.moved) return;
+          if (active) onSelect?.(active);
+          const next = readPointer(event);
+          const plotBottom = drawing.height - drawing.padB;
+          if (next.y < drawing.padT || next.y > plotBottom || next.x < drawing.padL || next.x > drawing.width - drawing.padR) return;
+          const hit = marks.findIndex((price) => Math.abs(drawing.yAt(price) - next.y) <= 8);
+          if (hit >= 0) {
+            setMarks((current) => current.filter((_, index) => index !== hit));
+            return;
+          }
+          if (marks.length >= 3) return;
+          const price = drawing.min + (1 - (next.y - drawing.padT) / drawing.plotH) * drawing.span;
+          setMarks((current) => (current.length >= 3 ? current : [...current, price]));
         }}
-        onMouseLeave={() => {
-          setHover(null);
+        onPointerLeave={() => {
+          setPointer(null);
           onHover?.(null);
         }}
-        onMouseMove={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const x = ((event.clientX - box.left) / box.width) * drawing.width;
-          const ratio = (x - drawing.padL) / drawing.plotW;
-          const index = Math.max(0, Math.min(drawn.length - 1, Math.floor(ratio * drawn.length)));
-          setHover(index);
-          onHover?.(drawn[index] || null);
-        }}
         onPointerMove={(event) => {
+          const next = readPointer(event);
+          setPointer(next);
+          const ratio = (next.x - drawing.padL) / drawing.plotW;
+          const index = Math.max(0, Math.min(drawn.length - 1, Math.floor(ratio * drawn.length)));
+          onHover?.(drawn[index] || null);
           if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
           event.preventDefault();
           window.getSelection()?.removeAllRanges();
@@ -161,7 +182,6 @@ export default function InvestChart({ candles, label, range, style, studies, sel
           const maxOffset = Math.max(0, full.length - windowSize);
           setEndOffset(Math.max(0, Math.min(maxOffset, dragRef.current.offset + shift)));
         }}
-        onDoubleClick={() => onZoom?.("in")}
       >
         {Array.from({ length: ticks + 1 }, (_, index) => {
           const price = drawing.max - (drawing.span * index) / ticks;
@@ -298,26 +318,51 @@ export default function InvestChart({ candles, label, range, style, studies, sel
           />
         )}
 
-        {activeIndex >= 0 && (
+        {marks.map((price, index) => {
+          const y = drawing.yAt(price);
+          if (y < drawing.padT || y > drawing.height - drawing.padB) return null;
+          const colors = ["#f8fafc", "#7dd3fc", "#f5c542"];
+          return (
+            <g key={`mark-${index}-${price}`}>
+              <line
+                x1={drawing.padL}
+                x2={drawing.width - drawing.padR}
+                y1={y}
+                y2={y}
+                stroke={colors[index] || "#f8fafc"}
+                strokeWidth="1.6"
+              />
+              <text x={drawing.width - drawing.padR} y={y - 4} textAnchor="end" fill={colors[index] || "#f8fafc"} fontSize="11" fontWeight="700">
+                {compareOn ? price.toFixed(2) : formatSpot(price)}
+              </text>
+            </g>
+          );
+        })}
+
+        {hoverX != null && hoverY != null && hoverPrice != null && (
           <>
             <line
-              x1={drawing.xAt(activeIndex)}
-              x2={drawing.xAt(activeIndex)}
-              y1={drawing.padT}
-              y2={drawing.height - drawing.padB}
+              x1={hoverX}
+              x2={hoverX}
+              y1={0}
+              y2={drawing.height}
               stroke="#e5e7eb"
               strokeDasharray="3 3"
               strokeWidth="1"
             />
             <line
-              x1={drawing.padL}
-              x2={drawing.width - drawing.padR}
-              y1={drawing.yAt(compareOn ? (drawn[activeIndex].close / (drawn[0]?.close || 1)) * 100 : drawn[activeIndex].close)}
-              y2={drawing.yAt(compareOn ? (drawn[activeIndex].close / (drawn[0]?.close || 1)) * 100 : drawn[activeIndex].close)}
+              x1={0}
+              x2={drawing.width}
+              y1={hoverY}
+              y2={hoverY}
               stroke="#e5e7eb"
               strokeDasharray="3 3"
               strokeWidth="1"
             />
+            <rect x={2} y={(priceY ?? hoverY) - 11} width={drawing.padL - 6} height={22} rx={4} fill="#e7b833" />
+            <text x={drawing.padL - 8} y={(priceY ?? hoverY) + 4} textAnchor="end" fill="#111827" fontSize="12" fontWeight="800">
+              {priceLabel}
+            </text>
           </>
         )}
       </svg>

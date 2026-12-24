@@ -448,7 +448,7 @@ begin
     values (
       'TXN-INV-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12),
       me,
-      'Bought ' || initcap(p_asset),
+      'Bought ' || initcap(p_asset) || ' · ' || ounces::int || case when ounces = 1 then ' ounce' else ' ounces' end,
       'Debit',
       'DEBIT',
       spend,
@@ -463,15 +463,15 @@ begin
     cost_out := case when held = 0 then 0 else round(held_cost * sold / held)::bigint end;
     next_balance := balance + spend;
     update public.profiles set balance_cents = next_balance where username = me;
-    update public.invest_holdings
-    set ounces = greatest(0, ounces - sold),
-        cost_cents = greatest(0, cost_cents - cost_out)
-    where username = me and asset_id = p_asset;
+    update public.invest_holdings as h
+    set ounces = greatest(0, h.ounces - sold),
+        cost_cents = greatest(0, h.cost_cents - cost_out)
+    where h.username = me and h.asset_id = p_asset;
     insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time)
     values (
       'TXN-INV-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12),
       me,
-      'Sold ' || initcap(p_asset),
+      'Sold ' || initcap(p_asset) || ' · ' || sold::int || case when sold = 1 then ' ounce' else ' ounces' end,
       'Credit',
       'CREDIT',
       spend,

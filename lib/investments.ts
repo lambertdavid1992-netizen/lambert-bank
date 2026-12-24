@@ -137,6 +137,12 @@ export function daysFor(board: InvestBoard, asset: InvestAssetId) {
     .sort((a, b) => a.day.localeCompare(b.day));
 }
 
+export function previousClose(board: InvestBoard, asset: InvestAssetId) {
+  const today = new Date().toISOString().slice(0, 10);
+  const days = daysFor(board, asset).filter((day) => day.day < today);
+  return days.length ? days[days.length - 1] : null;
+}
+
 export function heikinAshi(candles: InvestCandle[]): InvestCandle[] {
   const out: InvestCandle[] = [];
   for (const candle of candles) {
