@@ -150,12 +150,17 @@ function RaiseArt({
   onFeedDone?: () => void;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
-  const [filmReady, setFilmReady] = useState(false);
+  const [readyFilm, setReadyFilm] = useState("");
+  const filmKey = !feeding
+    ? ""
+    : finaleFilm
+      ? "finale"
+      : levelFrom != null
+        ? `level-${levelFrom}`
+        : `care-${careFilm}-${age}`;
+  const filmReady = Boolean(filmKey) && readyFilm === filmKey;
   const nextStage = stageAge ?? age;
   const [shownStage, setShownStage] = useState(age);
-  useEffect(() => {
-    if (!feeding) setFilmReady(false);
-  }, [feeding, careFilm, levelFrom, finaleFilm]);
   useEffect(() => {
     if (nextStage === age) {
       setShownStage(nextStage);
@@ -175,7 +180,7 @@ function RaiseArt({
             variation={variation.name}
             kind={careFilm}
             onReady={() => {
-              setFilmReady(true);
+              setReadyFilm(filmKey);
               armSounds();
               void playEffect(petCareSound(careFilm, age), { volume: 0.95 });
             }}
@@ -189,7 +194,7 @@ function RaiseArt({
             variation={variation.name}
             end={finaleFilm}
             onReady={() => {
-              setFilmReady(true);
+              setReadyFilm(filmKey);
               armSounds();
               void playEffect(finaleFilm ? petFinaleSound() : petLevelSound(levelFrom ?? 0), { volume: 0.95 });
             }}

@@ -631,6 +631,10 @@ img[src*="/notoemoji/"],
   pointer-events: none;
 }
 
+.pet-age-layer.is-care-hidden {
+  visibility: hidden;
+}
+
 .pet-age-layer.is-age-out {
   z-index: 1;
   animation: pet-age-fade 0.8s ease forwards;

@@ -254,8 +254,7 @@ export function PetAura({
 
   useEffect(() => {
     const video = idleRef.current;
-    if (!video || !playVideo || holdStill || hidePet || reduceMotion) return;
-    if (video.readyState >= 2) setIdleReady(true);
+    if (!video || !playVideo || holdStill || reduceMotion) return;
     void video.play().catch(() => {});
   }, [playVideo, idleSrc, holdStill, hidePet, reduceMotion]);
 
@@ -288,8 +287,8 @@ export function PetAura({
   }, [variation, age, holdStill]);
 
   const hatchClass = `pet-master-hatchling${variation === "Rainbow" ? " is-rainbow" : ""}`;
-  const showIdleFilm = playVideo && !holdStill && !hidePet && !reduceMotion;
-  const idle = !holdStill && !showIdleFilm;
+  const showIdleFilm = playVideo && !holdStill && !reduceMotion;
+  const idle = !holdStill && (!showIdleFilm || hidePet);
   const auraSize = stage === 0 ? " is-aura-small" : stage === 11 ? " is-aura-large" : "";
 
   return (
@@ -314,21 +313,19 @@ export function PetAura({
           onLoadedData={() => setVideoReady(true)}
         />
       )}
-      {!hidePet && (
-        <span key={pet.current} className="pet-age-layer">
-          <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
-          {showIdleFilm && (
-            <PetFilm
-              key={idleSrc}
-              src={idleSrc}
-              videoRef={idleRef}
-              loop
-              className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
-              onReady={() => setIdleReady(true)}
-            />
-          )}
-        </span>
-      )}
+      <span key={pet.current} className={`pet-age-layer${hidePet ? " is-care-hidden" : ""}`}>
+        <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
+        {showIdleFilm && (
+          <PetFilm
+            key={idleSrc}
+            src={idleSrc}
+            videoRef={idleRef}
+            loop
+            className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
+            onReady={() => setIdleReady(true)}
+          />
+        )}
+      </span>
       {stagePic.washId > 0 && (
         <span
           key={stagePic.washId}
