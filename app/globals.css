@@ -695,6 +695,17 @@ img[src*="/notoemoji/"],
   opacity: 1;
 }
 
+/* Hidden decoder for stacked phone films. Kept in the page so iOS still plays it. */
+.pet-film-decode {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0.02;
+  pointer-events: none;
+}
+
 @keyframes pet-placeholder-rainbow {
   from { filter: hue-rotate(0deg); }
   to { filter: hue-rotate(360deg); }

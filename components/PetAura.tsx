@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PetFilm } from "@/components/PetFilm";
+import { petFilmNeedsStack, petStackSrc } from "@/lib/petFilm";
 
 const AURA_FILES: Record<string, string> = {
   Nature: "nature",
@@ -264,7 +266,7 @@ export function PetAura({
     const nextIdle = document.createElement("video");
     nextIdle.preload = "auto";
     nextIdle.muted = true;
-    nextIdle.src = petIdleMedia(variation, next);
+    nextIdle.src = petFilmNeedsStack() ? petStackSrc(petIdleMedia(variation, next)) : petIdleMedia(variation, next);
     nextIdle.load();
     const nextStage = new Image();
     nextStage.src = petStageBackground(next);
@@ -305,20 +307,14 @@ export function PetAura({
         <span key={pet.current} className="pet-age-layer">
           <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
           {showIdleFilm && (
-            <video
+            <PetFilm
               key={idleSrc}
-              ref={idleRef}
-              className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
-              muted
+              src={idleSrc}
+              videoRef={idleRef}
               loop
-              playsInline
-              autoPlay
-              preload="auto"
-              onLoadedData={() => setIdleReady(true)}
-              onPlaying={() => setIdleReady(true)}
-            >
-              <source src={idleSrc} type="video/webm" />
-            </video>
+              className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
+              onReady={() => setIdleReady(true)}
+            />
           )}
         </span>
       )}

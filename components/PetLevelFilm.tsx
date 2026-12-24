@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
+import { PetFilm } from "@/components/PetFilm";
 
 const LEVEL_MS = 3040;
 const END_MS = 6040;
@@ -51,18 +52,12 @@ export function PetLevelFilm({
   }, []);
 
   return (
-    <video
+    <PetFilm
+      src={`/pets/levels/${folder}/${file}.webm`}
       className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
-      muted
-      playsInline
-      autoPlay
-      preload="auto"
-      onLoadedData={markReady}
-      onPlaying={markReady}
+      onReady={markReady}
       onEnded={close}
       onError={close}
-    >
-      <source src={`/pets/levels/${folder}/${file}.webm`} type="video/webm" />
-    </video>
+    />
   );
 }

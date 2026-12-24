@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PetFilm } from "@/components/PetFilm";
 
 const CARE_MS = 3040;
 
@@ -206,18 +207,12 @@ export function PetFeedFilm({
   }, []);
 
   return (
-    <video
+    <PetFilm
+      src={`/pets/${root}/${folder}/${file}.webm`}
       className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
-      muted
-      playsInline
-      autoPlay
-      preload="auto"
-      onLoadedData={markReady}
-      onPlaying={markReady}
+      onReady={markReady}
       onEnded={close}
       onError={close}
-    >
-      <source src={`/pets/${root}/${folder}/${file}.webm`} type="video/webm" />
-    </video>
+    />
   );
 }
