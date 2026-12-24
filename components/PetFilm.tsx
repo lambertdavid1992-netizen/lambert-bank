@@ -7,44 +7,143 @@ function subscribePetFilm() {
   return () => {};
 }
 
+function clientReady() {
+  return true;
+}
+
+function serverPending() {
+  return false;
+}
+
 function assignVideoRef(ref: Ref<HTMLVideoElement> | undefined, node: HTMLVideoElement | null) {
   if (!ref) return;
   if (typeof ref === "function") ref(node);
   else ref.current = node;
 }
 
-function drawStackedFrame(
-  video: HTMLVideoElement,
-  canvas: HTMLCanvasElement,
-  ctx: CanvasRenderingContext2D,
-  color: HTMLCanvasElement,
-  mask: HTMLCanvasElement
-) {
-  const sourceW = video.videoWidth;
-  const sourceH = Math.floor(video.videoHeight / 2);
-  if (!sourceW || !sourceH) return;
+function filmSize(canvas: HTMLCanvasElement, sourceW: number, sourceH: number) {
   const display = Math.max(canvas.clientWidth, canvas.clientHeight);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const width = Math.max(64, Math.min(sourceW, Math.round((display || sourceW) * dpr)));
   const height = Math.max(64, Math.round((width / sourceW) * sourceH));
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
-    color.width = width;
-    color.height = height;
-    mask.width = width;
-    mask.height = height;
+  return { width, height };
+}
+
+type StackPainter = {
+  draw: (video: HTMLVideoElement) => boolean;
+  dispose: () => void;
+};
+
+function compileShader(gl: WebGLRenderingContext, type: number, source: string) {
+  const shader = gl.createShader(type);
+  if (!shader) return null;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader);
+    return null;
   }
-  const colorCtx = color.getContext("2d", { willReadFrequently: true });
-  const maskCtx = mask.getContext("2d", { willReadFrequently: true });
-  if (!colorCtx || !maskCtx) return;
-  colorCtx.drawImage(video, 0, 0, sourceW, sourceH, 0, 0, width, height);
-  maskCtx.drawImage(video, 0, sourceH, sourceW, sourceH, 0, 0, width, height);
-  const pixels = colorCtx.getImageData(0, 0, width, height);
-  const alpha = maskCtx.getImageData(0, 0, width, height).data;
-  const data = pixels.data;
-  for (let i = 0; i < data.length; i += 4) data[i + 3] = alpha[i];
-  ctx.putImageData(pixels, 0, 0);
+  return shader;
+}
+
+function createWebGLPainter(canvas: HTMLCanvasElement): StackPainter | null {
+  const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: false, antialias: false });
+  if (!gl) return null;
+  const vertex = compileShader(
+    gl,
+    gl.VERTEX_SHADER,
+    "attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }"
+  );
+  const fragment = compileShader(
+    gl,
+    gl.FRAGMENT_SHADER,
+    "precision mediump float; varying vec2 vUv; uniform sampler2D uVideo; void main(){ vec4 color = texture2D(uVideo, vec2(vUv.x, 0.5 + vUv.y * 0.5)); float alpha = texture2D(uVideo, vec2(vUv.x, vUv.y * 0.5)).r; gl_FragColor = vec4(color.rgb, alpha); }"
+  );
+  const program = gl.createProgram();
+  const buffer = gl.createBuffer();
+  const texture = gl.createTexture();
+  if (!vertex || !fragment || !program || !buffer || !texture) return null;
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(program, "aPos");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.uniform1i(gl.getUniformLocation(program, "uVideo"), 0);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+  gl.clearColor(0, 0, 0, 0);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+  return {
+    draw(video) {
+      const sourceW = video.videoWidth;
+      const sourceH = Math.floor(video.videoHeight / 2);
+      if (!sourceW || !sourceH || video.readyState < 2) return false;
+      const { width, height } = filmSize(canvas, sourceW, sourceH);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      return true;
+    },
+    dispose() {
+      gl.deleteTexture(texture);
+      gl.deleteBuffer(buffer);
+      gl.deleteProgram(program);
+      gl.deleteShader(vertex);
+      gl.deleteShader(fragment);
+    },
+  };
+}
+
+function createCanvasPainter(canvas: HTMLCanvasElement): StackPainter | null {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const color = document.createElement("canvas");
+  const mask = document.createElement("canvas");
+  return {
+    draw(video) {
+      const sourceW = video.videoWidth;
+      const sourceH = Math.floor(video.videoHeight / 2);
+      if (!sourceW || !sourceH || video.readyState < 2) return false;
+      const { width, height } = filmSize(canvas, sourceW, sourceH);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+        color.width = width;
+        color.height = height;
+        mask.width = width;
+        mask.height = height;
+      }
+      const colorCtx = color.getContext("2d", { willReadFrequently: true });
+      const maskCtx = mask.getContext("2d", { willReadFrequently: true });
+      if (!colorCtx || !maskCtx) return false;
+      colorCtx.drawImage(video, 0, 0, sourceW, sourceH, 0, 0, width, height);
+      maskCtx.drawImage(video, 0, sourceH, sourceW, sourceH, 0, 0, width, height);
+      const pixels = colorCtx.getImageData(0, 0, width, height);
+      const alpha = maskCtx.getImageData(0, 0, width, height).data;
+      const data = pixels.data;
+      for (let i = 0; i < data.length; i += 4) data[i + 3] = alpha[i];
+      ctx.putImageData(pixels, 0, 0);
+      return true;
+    },
+    dispose() {},
+  };
 }
 
 function StackedPetFilm({
@@ -78,12 +177,11 @@ function StackedPetFilm({
     const video = videoEl.current;
     const canvas = canvasEl.current;
     if (!video || !canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const color = document.createElement("canvas");
-    const mask = document.createElement("canvas");
+    const painter = createWebGLPainter(canvas) ?? createCanvasPainter(canvas);
+    if (!painter) return;
     let frame = 0;
     let stopped = false;
+    let lastTime = -1;
     ready.current = false;
 
     const markReady = () => {
@@ -94,28 +192,23 @@ function StackedPetFilm({
 
     const paint = () => {
       if (stopped) return;
-      drawStackedFrame(video, canvas, ctx, color, mask);
-      if (video.readyState >= 2) markReady();
+      if (painter.draw(video)) markReady();
     };
 
-    const schedule = () => {
+    const tick = () => {
       if (stopped || video.paused || video.ended) return;
-      paint();
-      const withVideoFrame = video as HTMLVideoElement & {
-        requestVideoFrameCallback?: (callback: () => void) => number;
-      };
-      if (withVideoFrame.requestVideoFrameCallback) withVideoFrame.requestVideoFrameCallback(schedule);
-      else frame = window.requestAnimationFrame(schedule);
+      if (video.currentTime !== lastTime) {
+        lastTime = video.currentTime;
+        paint();
+      }
+      frame = window.requestAnimationFrame(tick);
     };
 
     const onPlay = () => {
-      markReady();
-      schedule();
+      window.cancelAnimationFrame(frame);
+      tick();
     };
-    const onLoaded = () => {
-      paint();
-      markReady();
-    };
+    const onLoaded = () => paint();
     const onEnded = () => {
       paint();
       endedFn.current?.();
@@ -127,7 +220,7 @@ function StackedPetFilm({
     video.addEventListener("ended", onEnded);
     video.addEventListener("error", onError);
     void video.play().catch(() => {});
-    if (!video.paused) schedule();
+    if (!video.paused) tick();
 
     const onVisibility = () => {
       if (document.hidden) video.pause();
@@ -144,6 +237,7 @@ function StackedPetFilm({
       video.removeEventListener("error", onError);
       document.removeEventListener("visibilitychange", onVisibility);
       video.pause();
+      painter.dispose();
     };
   }, [src]);
 
@@ -185,12 +279,15 @@ export function PetFilm({
   onEnded?: () => void;
   onError?: () => void;
 }) {
+  const client = useSyncExternalStore(subscribePetFilm, clientReady, serverPending);
   const stacked = useSyncExternalStore(subscribePetFilm, petFilmNeedsStack, () => false);
   const [fallback, setFallback] = useState(false);
 
   useEffect(() => {
     setFallback(false);
   }, [src]);
+
+  if (!client) return null;
 
   if (stacked && !fallback) {
     return (

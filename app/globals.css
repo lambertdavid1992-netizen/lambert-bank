@@ -700,9 +700,10 @@ img[src*="/notoemoji/"],
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 2px;
-  height: 2px;
-  opacity: 0.02;
+  z-index: 0;
+  width: 128px;
+  height: 128px;
+  opacity: 0.01;
   pointer-events: none;
 }
 
