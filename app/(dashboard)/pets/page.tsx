@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CARE_CLICKS_NEEDED,
+  OP_PET,
   PETS,
   PET_OP_NO,
   PET_OP_VARIATION,
@@ -951,7 +952,7 @@ export default function PetsPage() {
                   className="block w-full cursor-pointer text-left"
                 >
                   <CollectionArt
-                    pet={{ id: "pet-11", name: "OP", variations: [{ id: "pet-11-1", name: "Rainbow", image: "" }] }}
+                    pet={OP_PET}
                     variation={{ id: "pet-11-1", name: "Rainbow", image: "" }}
                     copies={owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0}
                     points={owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0}
