@@ -35,7 +35,7 @@ import { createClient } from "@/lib/supabase/client";
 import { readSession } from "@/lib/authSession";
 import { formatMoney } from "@/lib/money";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
-import { armSounds, playEffect } from "@/lib/sfx";
+import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
 import { ActionMenu } from "@/components/ActionMenu";
@@ -174,7 +174,11 @@ function RaiseArt({
             age={age}
             variation={variation.name}
             kind={careFilm}
-            onReady={() => setFilmReady(true)}
+            onReady={() => {
+              setFilmReady(true);
+              armSounds();
+              void playEffect(petCareSound(careFilm, age), { volume: 0.95 });
+            }}
             onDone={onFeedDone}
           />
         )}
@@ -184,7 +188,11 @@ function RaiseArt({
             fromAge={levelFrom ?? undefined}
             variation={variation.name}
             end={finaleFilm}
-            onReady={() => setFilmReady(true)}
+            onReady={() => {
+              setFilmReady(true);
+              armSounds();
+              void playEffect(finaleFilm ? petFinaleSound() : petLevelSound(levelFrom ?? 0), { volume: 0.95 });
+            }}
             onDone={onFeedDone}
           />
         )}
@@ -338,6 +346,7 @@ export default function PetsPage() {
     setBusy(true);
     setHatching(true);
     armSounds();
+    preloadEffect("/sfx/pet-hatch-film.wav");
     const started = Date.now();
     const { data, error } = await supabase.rpc("deez_hatch_pet");
     const remain = 900 - (Date.now() - started);
@@ -373,7 +382,9 @@ export default function PetsPage() {
       setLevelFrom(null);
       setCareFilm({ kind: filmKind, age: beforeAge });
       armSounds();
-      void playEffect(petCareSound(filmKind, beforeAge), { volume: 0.95 });
+      preloadEffect(petCareSound(filmKind, beforeAge));
+      preloadEffect(petLevelSound(beforeAge));
+      if (beforeAge >= 10) preloadEffect(petFinaleSound());
     }
     const { data, error } = await supabase.rpc("deez_care_pet", {
       p_action: action,
@@ -402,14 +413,14 @@ export default function PetsPage() {
       setCareFilm(null);
       setLevelFrom(from);
       armSounds();
-      void playEffect(petLevelSound(from), { volume: 0.95 });
+      preloadEffect(petLevelSound(from));
     } else if (!careFilmOpen.current && pendingFinale.current) {
       pendingFinale.current = false;
       setFeeding(true);
       setCareFilm(null);
       setFinaleFilm(true);
       armSounds();
-      void playEffect(petFinaleSound(), { volume: 0.95 });
+      preloadEffect(petFinaleSound());
     }
   }
 
@@ -417,7 +428,7 @@ export default function PetsPage() {
     pendingFinale.current = false;
     setFinaleFilm(true);
     armSounds();
-    void playEffect(petFinaleSound(), { volume: 0.95 });
+    preloadEffect(petFinaleSound());
   }
 
   function finishCareFilm() {
@@ -428,7 +439,7 @@ export default function PetsPage() {
       pendingLevel.current = null;
       setLevelFrom(from);
       armSounds();
-      void playEffect(petLevelSound(from), { volume: 0.95 });
+      preloadEffect(petLevelSound(from));
       return;
     }
     if (pendingFinale.current) {

@@ -202,9 +202,15 @@ export function PetFeedFilm({
   };
 
   useEffect(() => {
+    const fallback = window.setTimeout(close, CARE_MS + 4000);
+    return () => window.clearTimeout(fallback);
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
     const timer = window.setTimeout(close, CARE_MS + 600);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [visible]);
 
   return (
     <PetFilm

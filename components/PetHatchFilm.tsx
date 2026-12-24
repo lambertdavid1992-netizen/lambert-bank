@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
-import { armSounds, playEffect } from "@/lib/sfx";
+import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
 
 const HATCH_MS = 3040;
 
@@ -18,6 +18,7 @@ export function HatchFilm({ variation, onDone }: { variation: string; onDone: ()
   };
 
   const sounded = useRef(false);
+  const hold = useRef(0);
   const startSound = () => {
     if (sounded.current) return;
     sounded.current = true;
@@ -26,15 +27,25 @@ export function HatchFilm({ variation, onDone }: { variation: string; onDone: ()
   };
 
   useEffect(() => {
+    preloadEffect("/sfx/pet-hatch-film.wav");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) startSound();
-    const timer = window.setTimeout(close, reduced ? 700 : HATCH_MS + 800);
-    return () => window.clearTimeout(timer);
+    const fallback = window.setTimeout(close, reduced ? 700 : HATCH_MS + 4000);
+    return () => {
+      window.clearTimeout(fallback);
+      window.clearTimeout(hold.current);
+    };
   }, []);
+
+  const holdFromReady = () => {
+    startSound();
+    window.clearTimeout(hold.current);
+    hold.current = window.setTimeout(close, HATCH_MS + 800);
+  };
 
   return (
     <div className="relative aspect-square overflow-hidden bg-cover bg-center" style={{ backgroundImage: 'url("/pets/stages/0.jpg")' }}>
-      <PetLevelFilm variation={variation} hatch onReady={startSound} onDone={close} />
+      <PetLevelFilm variation={variation} hatch onReady={holdFromReady} onDone={close} />
     </div>
   );
 }

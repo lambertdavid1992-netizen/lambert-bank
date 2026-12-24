@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { PetAura } from "@/components/PetAura";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
-import { armSounds, playEffect } from "@/lib/sfx";
+import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
 import { VariationBadge } from "@/components/PetCollectionArt";
 import { PET_CARE_LABEL } from "@/components/PetCareIcon";
 import { formatRetail } from "@/lib/money";
@@ -60,12 +60,13 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const [filmDone, setFilmDone] = useState(!finale);
 
   useEffect(() => {
+    if (finale) preloadEffect("/sfx/pet-apocalyptic-level.wav");
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [finale, onClose]);
 
   if (!look) return null;
 

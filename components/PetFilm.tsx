@@ -182,6 +182,7 @@ function StackedPetFilm({
     let frame = 0;
     let stopped = false;
     let lastTime = -1;
+    let seekingStart = false;
     ready.current = false;
 
     const markReady = () => {
@@ -192,7 +193,7 @@ function StackedPetFilm({
 
     const paint = () => {
       if (stopped) return;
-      if (painter.draw(video)) markReady();
+      if (painter.draw(video) && !video.paused) markReady();
     };
 
     const tick = () => {
@@ -204,11 +205,40 @@ function StackedPetFilm({
       frame = window.requestAnimationFrame(tick);
     };
 
+    const playFromStart = () => {
+      if (stopped || ready.current) return;
+      painter.draw(video);
+      void video.play().catch(() => {});
+    };
+
+    const onSeeked = () => {
+      if (!seekingStart) return;
+      seekingStart = false;
+      playFromStart();
+    };
+
+    const begin = () => {
+      if (stopped || ready.current || seekingStart) return;
+      if (video.readyState < 2) return;
+      if (video.currentTime > 0.001) {
+        seekingStart = true;
+        video.pause();
+        try {
+          video.currentTime = 0;
+        } catch {
+          seekingStart = false;
+          playFromStart();
+        }
+        return;
+      }
+      playFromStart();
+    };
+
     const onPlay = () => {
       window.cancelAnimationFrame(frame);
       tick();
     };
-    const onLoaded = () => paint();
+    const onLoaded = () => begin();
     const onEnded = () => {
       paint();
       endedFn.current?.();
@@ -217,14 +247,17 @@ function StackedPetFilm({
 
     video.addEventListener("play", onPlay);
     video.addEventListener("loadeddata", onLoaded);
+    video.addEventListener("canplay", onLoaded);
+    video.addEventListener("seeked", onSeeked);
     video.addEventListener("ended", onEnded);
     video.addEventListener("error", onError);
-    void video.play().catch(() => {});
+    begin();
     if (!video.paused) tick();
 
     const onVisibility = () => {
       if (document.hidden) video.pause();
-      else void video.play().catch(() => {});
+      else if (ready.current) void video.play().catch(() => {});
+      else begin();
     };
     document.addEventListener("visibilitychange", onVisibility);
 
@@ -233,6 +266,8 @@ function StackedPetFilm({
       window.cancelAnimationFrame(frame);
       video.removeEventListener("play", onPlay);
       video.removeEventListener("loadeddata", onLoaded);
+      video.removeEventListener("canplay", onLoaded);
+      video.removeEventListener("seeked", onSeeked);
       video.removeEventListener("ended", onEnded);
       video.removeEventListener("error", onError);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -314,8 +349,10 @@ export function PetFilm({
       playsInline
       autoPlay
       preload="auto"
-      onLoadedData={onReady}
       onPlaying={onReady}
+      onLoadedData={(event) => {
+        if (!event.currentTarget.paused) onReady?.();
+      }}
       onEnded={onEnded}
       onError={onError}
     >

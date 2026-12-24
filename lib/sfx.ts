@@ -165,6 +165,43 @@ function playElement(url: string, volume: number, rate: number, maxMs: number | 
   }
 }
 
+export function preloadEffect(url: string) {
+  const ctx = context();
+  if (!ctx) return;
+  void loadBuffer(url, ctx);
+}
+
+function startBuffer(
+  ctx: AudioContext,
+  buffer: AudioBuffer,
+  volume: number,
+  rate: number,
+  maxMs: number | undefined,
+  onEnded: (() => void) | undefined
+): Playing {
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.value = rate;
+  const gain = ctx.createGain();
+  gain.gain.value = volume;
+  src.connect(gain).connect(ctx.destination);
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    try {
+      src.stop();
+    } catch {
+      /* already ended */
+    }
+    onEnded?.();
+  };
+  src.onended = stop;
+  src.start();
+  if (maxMs) window.setTimeout(stop, maxMs);
+  return { ok: true, stop };
+}
+
 export function playEffect(
   url: string,
   options?: { volume?: number; rate?: number; maxMs?: number; onEnded?: () => void }
@@ -176,30 +213,12 @@ export function playEffect(
   armSounds();
   const ctx = context();
   if (!ctx) return playElement(url, volume, rate, maxMs, onEnded);
+  const cached = decoded.get(url);
+  if (cached && ctx.state === "running") return Promise.resolve(startBuffer(ctx, cached, volume, rate, maxMs, onEnded));
   const ready = ctx.state === "suspended" ? ctx.resume().then(() => ctx).catch(() => ctx) : Promise.resolve(ctx);
   return ready.then(() => loadBuffer(url, ctx)).then((buffer) => {
     if (!buffer || ctx.state !== "running") return playElement(url, volume, rate, maxMs, onEnded);
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.playbackRate.value = rate;
-    const gain = ctx.createGain();
-    gain.gain.value = volume;
-    src.connect(gain).connect(ctx.destination);
-    let stopped = false;
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      try {
-        src.stop();
-      } catch {
-        /* already ended */
-      }
-      onEnded?.();
-    };
-    src.onended = stop;
-    src.start();
-    if (maxMs) window.setTimeout(stop, maxMs);
-    return { ok: true, stop };
+    return startBuffer(ctx, buffer, volume, rate, maxMs, onEnded);
   });
 }
 

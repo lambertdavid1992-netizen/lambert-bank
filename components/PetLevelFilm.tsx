@@ -47,9 +47,15 @@ export function PetLevelFilm({
   };
 
   useEffect(() => {
+    const fallback = window.setTimeout(close, holdMs + 4000);
+    return () => window.clearTimeout(fallback);
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
     const timer = window.setTimeout(close, holdMs + 600);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [visible, holdMs]);
 
   return (
     <PetFilm
