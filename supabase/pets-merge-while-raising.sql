@@ -84,7 +84,6 @@ as $$
 declare
   me text;
   v_pet integer;
-  v_variation integer;
   price bigint;
   curr_balance bigint;
   raise_row public.pet_raises%rowtype;
@@ -98,14 +97,12 @@ begin
   perform 1 from public.profiles where username = me for update;
 
   for v_pet in 1..10 loop
-    for v_variation in 1..5 loop
-      if not exists (
-        select 1 from public.pet_collection
-        where username = me and pet_no = v_pet and variation = v_variation and copies > 0
-      ) then
-        raise exception 'You need one of every normal pet and variation to merge the OP pet.';
-      end if;
-    end loop;
+    if not exists (
+      select 1 from public.pet_collection
+      where username = me and pet_no = v_pet and variation = 3 and copies > 0
+    ) then
+      raise exception 'You need one of every Shadow pet to merge the OP pet.';
+    end if;
   end loop;
 
   price := public.deez_pet_merge_cents(11, 1);
@@ -124,9 +121,7 @@ begin
   end if;
 
   for v_pet in 1..10 loop
-    for v_variation in 1..5 loop
-      perform public.deez_pet_consume_copy(me, v_pet, v_variation);
-    end loop;
+    perform public.deez_pet_consume_copy(me, v_pet, 3);
   end loop;
 
   update public.profiles
@@ -162,5 +157,8 @@ notify pgrst, 'reload schema';
 select json_build_object(
   'secret_allows_raise', pg_get_functiondef('public.deez_merge_secret_pet(integer,text)'::regprocedure) not like '%Collect the pet you are raising before merging%',
   'op_allows_raise', pg_get_functiondef('public.deez_merge_op_pet(text)'::regprocedure) not like '%Collect the pet you are raising before merging%',
-  'secret_wipes_raise', pg_get_functiondef('public.deez_merge_secret_pet(integer,text)'::regprocedure) like '%delete from public.pet_raises where username = me%'
+  'secret_wipes_raise', pg_get_functiondef('public.deez_merge_secret_pet(integer,text)'::regprocedure) like '%delete from public.pet_raises where username = me%',
+  'secret_needs_five_variations', pg_get_functiondef('public.deez_merge_secret_pet(integer,text)'::regprocedure) like '%for v_variation in 1..5 loop%',
+  'op_needs_shadow', pg_get_functiondef('public.deez_merge_op_pet(text)'::regprocedure) like '%variation = 3%',
+  'op_label', public.deez_pet_label(5)
 )::text as result;

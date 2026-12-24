@@ -59,7 +59,7 @@ as $$
     when 2 then 'Pinka'
     when 3 then 'Iron Claw'
     when 4 then 'Venomax'
-    when 5 then 'Vesper'
+    when 5 then 'Glimmer'
     when 6 then 'Scouter'
     when 7 then 'Ember'
     when 8 then 'Nimble'
@@ -720,7 +720,6 @@ as $$
 declare
   me text;
   v_pet integer;
-  v_variation integer;
   price bigint;
   curr_balance bigint;
   txn_id text;
@@ -736,14 +735,12 @@ begin
   end if;
 
   for v_pet in 1..10 loop
-    for v_variation in 1..5 loop
-      if not exists (
-        select 1 from public.pet_collection
-        where username = me and pet_no = v_pet and variation = v_variation and copies > 0
-      ) then
-        raise exception 'You need one of every normal pet and variation to merge the OP pet.';
-      end if;
-    end loop;
+    if not exists (
+      select 1 from public.pet_collection
+      where username = me and pet_no = v_pet and variation = 3 and copies > 0
+    ) then
+      raise exception 'You need one of every Shadow pet to merge the OP pet.';
+    end if;
   end loop;
 
   price := public.deez_pet_merge_cents(11, 1);
@@ -754,9 +751,7 @@ begin
   end if;
 
   for v_pet in 1..10 loop
-    for v_variation in 1..5 loop
-      perform public.deez_pet_consume_copy(me, v_pet, v_variation);
-    end loop;
+    perform public.deez_pet_consume_copy(me, v_pet, 3);
   end loop;
 
   update public.profiles

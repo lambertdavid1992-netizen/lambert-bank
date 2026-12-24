@@ -1,4 +1,5 @@
 export const PET_VARIATION_COUNT = 5;
+export const PET_SHADOW_VARIATION = 3;
 export const PET_SECRET_VARIATION = 6;
 export const PET_OP_NO = 11;
 export const PET_OP_VARIATION = 1;
@@ -39,6 +40,7 @@ export type PetVariation = {
 export type PetKind = {
   id: string;
   name: string;
+  sex: "male" | "female";
   variations: PetVariation[];
 };
 
@@ -55,12 +57,25 @@ const PET_NAMES = [
   "Pinka",
   "Iron Claw",
   "Venomax",
-  "Vesper",
+  "Glimmer",
   "Scouter",
   "Ember",
   "Nimble",
   "Bramble",
   "Moko",
+] as const;
+
+const PET_SEX = [
+  "male",
+  "female",
+  "male",
+  "female",
+  "female",
+  "male",
+  "female",
+  "male",
+  "female",
+  "male",
 ] as const;
 
 const VARIATION_NAMES = ["Nature", "Aqua", "Shadow", "Inferno", "Volt"] as const;
@@ -82,6 +97,7 @@ export const PETS: PetKind[] = PET_NAMES.map((name, index) => {
   return {
     id,
     name,
+    sex: PET_SEX[index],
     variations: variationsFor(id),
   };
 });
@@ -89,6 +105,7 @@ export const PETS: PetKind[] = PET_NAMES.map((name, index) => {
 export const OP_PET: PetKind = {
   id: "pet-11",
   name: "OP",
+  sex: "male",
   variations: [{ id: "pet-11-1", name: "Rainbow", image: "" }],
 };
 
@@ -299,7 +316,9 @@ export function ownsSecretRecipe(collection: { pet_no: number; variation: number
 }
 
 export function ownsOpRecipe(collection: { pet_no: number; variation: number; copies: number }[]) {
-  return PETS.every((_, petIndex) => ownsSecretRecipe(collection, petIndex + 1));
+  return PETS.every((_, petIndex) =>
+    collection.some((row) => row.pet_no === petIndex + 1 && row.variation === PET_SHADOW_VARIATION && row.copies > 0)
+  );
 }
 
 export function petRebirthOdds(petNo: number, variation: number, luckBonus = 0) {

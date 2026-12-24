@@ -109,6 +109,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
             <span className="text-xs font-black text-gray-900">{petAgeName(pet.age)}</span>
           </div>
           <div>
+            <StatRow label="Sex" value={look.pet.sex === "female" ? "Female" : "Male"} />
             <StatRow label="Money multiplier" value={multiplierLabel(petVariationTotal(pet.petNo, pet.variation))} />
             <StatRow label="Care points" value={`x${formatCarePoints(pet.points)}`} />
             <StatRow label="In collections" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />

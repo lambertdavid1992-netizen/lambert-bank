@@ -112,7 +112,7 @@ begin
     when 2 then 'Pinka'
     when 3 then 'Iron Claw'
     when 4 then 'Venomax'
-    when 5 then 'Vesper'
+    when 5 then 'Glimmer'
     when 6 then 'Scouter'
     when 7 then 'Ember'
     when 8 then 'Nimble'
