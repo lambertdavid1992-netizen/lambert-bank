@@ -210,6 +210,19 @@ export function Sidebar({ currentUsername }: { currentUsername: string }) {
           <span className="truncate">Pets</span>
         </button>
 
+        {/* Investments */}
+        <button
+          onClick={() => openTab("/investments")}
+          title="Investments"
+          aria-current={isActive("/investments") ? "page" : undefined}
+          className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition cursor-pointer ${isActive("/investments") ? "bg-brand text-gray-900 font-black shadow-xs" : "bg-slate-100 hover:bg-slate-200 text-gray-700"}`}
+        >
+          <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V5m0 14h16M7 15l3.5-4 3 2.5L17 8" />
+          </svg>
+          <span className="truncate">Investments</span>
+        </button>
+
         {/* Members */}
         <button
           onClick={() => openTab("/members")}
@@ -1217,6 +1230,17 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
                 <path d="M12.2 11.1c-3.4 0-6.2 2.3-6.2 5.2 0 2.2 1.8 3.8 4.2 3.8.8 0 1.4-.3 2-.3s1.2.3 2 .3c2.4 0 4.2-1.6 4.2-3.8 0-2.9-2.8-5.2-6.2-5.2Z" />
               </svg>
               <span>Pets</span>
+            </button>
+
+            <button
+              onClick={() => { openTab("/investments"); }}
+              aria-current={isActive("/investments") ? "page" : undefined}
+              className={`flex h-11 shrink-0 cursor-pointer items-center gap-3 rounded-lg border border-zinc-500 px-3 shadow-sm transition ${isActive("/investments") ? "bg-brand font-black text-gray-900" : "bg-zinc-700 font-bold text-white hover:bg-zinc-600"}`}
+            >
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V5m0 14h16M7 15l3.5-4 3 2.5L17 8" />
+              </svg>
+              <span>Investments</span>
             </button>
 
             <button
