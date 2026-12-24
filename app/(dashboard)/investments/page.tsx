@@ -15,7 +15,8 @@ import {
 import { formatMoney } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 
-type Holding = { asset_id: InvestAssetId; ounces: number; cost_cents: number };
+type Holding = { asset_id: InvestAssetId; ounces: number; cost_cents: number; stop_usd?: number | null; take_usd?: number | null };
+type TradeKind = "basic" | "advanced";
 type Account = { holdings: Holding[] };
 
 const METALS: InvestAssetId[] = ["gold", "silver"];
@@ -50,6 +51,26 @@ function mergeBoard(current: InvestBoard | null, next: InvestBoard): InvestBoard
   };
 }
 
+const RANGES = [
+  ["1y", "Year"],
+  ["1m", "Month"],
+  ["1w", "Week"],
+  ["1d", "Day"],
+  ["1h", "Hour"],
+] as const;
+
+const ZOOM_ORDER: InvestRange[] = ["1y", "1m", "1w", "1d", "1h"];
+
+function ZoomGlass({ plus }: { plus: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="M15 15.5 20 20.5" strokeLinecap="round" />
+      <path d={plus ? "M10.5 7.8v5.4M7.8 10.5h5.4" : "M7.8 10.5h5.4"} strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function MetalBars({ metal }: { metal: InvestAssetId }) {
   const fill = metal === "gold" ? "#e7b833" : "#d1d5db";
   const edge = metal === "gold" ? "#b8860b" : "#9ca3af";
@@ -69,6 +90,9 @@ export default function InvestmentsPage() {
   const [account, setAccount] = useState<Account | null>(null);
   const [balanceCents, setBalanceCents] = useState<number | null>(null);
   const [ouncesInput, setOuncesInput] = useState<Record<InvestAssetId, string>>({ gold: "", silver: "" });
+  const [tradeKind, setTradeKind] = useState<Record<InvestAssetId, TradeKind>>({ gold: "basic", silver: "basic" });
+  const [stopInput, setStopInput] = useState<Record<InvestAssetId, string>>({ gold: "", silver: "" });
+  const [takeInput, setTakeInput] = useState<Record<InvestAssetId, string>>({ gold: "", silver: "" });
   const [busy, setBusy] = useState(false);
   const [openChart, setOpenChart] = useState<InvestAssetId | null>(null);
   const [range, setRange] = useState<InvestRange>("1d");
@@ -77,7 +101,18 @@ export default function InvestmentsPage() {
 
   const loadAccount = useCallback(async () => {
     const { data, error } = await supabase.rpc("deez_invest_account");
-    if (!error && data) setAccount(data as Account);
+    if (!error && data) {
+      const next = data as Account;
+      setAccount(next);
+      setStopInput((current) => ({
+        gold: current.gold || String(next.holdings.find((item) => item.asset_id === "gold")?.stop_usd ?? ""),
+        silver: current.silver || String(next.holdings.find((item) => item.asset_id === "silver")?.stop_usd ?? ""),
+      }));
+      setTakeInput((current) => ({
+        gold: current.gold || String(next.holdings.find((item) => item.asset_id === "gold")?.take_usd ?? ""),
+        silver: current.silver || String(next.holdings.find((item) => item.asset_id === "silver")?.take_usd ?? ""),
+      }));
+    }
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) return;
     const { data: profile } = await supabase.from("profiles").select("balance_cents").eq("user_id", auth.user.id).maybeSingle();
@@ -138,6 +173,32 @@ export default function InvestmentsPage() {
     return ounces;
   };
 
+  const readLevel = (raw: string) => {
+    const text = raw.trim();
+    if (!text) return null;
+    const value = Number(text);
+    if (!Number.isFinite(value) || value <= 0) return undefined;
+    return value;
+  };
+
+  const saveProtection = async (asset: InvestAssetId) => {
+    if (tradeKind[asset] !== "advanced") return;
+    const holding = account?.holdings.find((item) => item.asset_id === asset);
+    if (!holding || Math.floor(Number(holding.ounces)) < 1) return;
+    const stop = readLevel(stopInput[asset]);
+    const take = readLevel(takeInput[asset]);
+    if (stop === undefined || take === undefined) {
+      openSiteNotice("Investments", "Enter a valid price, or leave it blank for none.");
+      return;
+    }
+    const { data, error } = await supabase.rpc("deez_invest_protect", { p_asset: asset, p_stop: stop, p_take: take });
+    if (error) {
+      openSiteNotice("Investments", error.message);
+      return;
+    }
+    setAccount(data as Account);
+  };
+
   const trade = async (asset: InvestAssetId, side: "buy" | "sell", fromPopup = false) => {
     const ounces = readOunces(asset, fromPopup);
     if (ounces == null) return;
@@ -145,6 +206,13 @@ export default function InvestmentsPage() {
     const price = quote ? Number(quote.price_usd) : 0;
     const costCents = Math.round(ounces * price * 100);
     const input = fromPopup ? popupOunceRef.current : ounceRefs.current[asset];
+    const advanced = tradeKind[asset] === "advanced" && side === "buy";
+    const stop = advanced ? readLevel(stopInput[asset]) : null;
+    const take = advanced ? readLevel(takeInput[asset]) : null;
+    if (stop === undefined || take === undefined) {
+      openSiteNotice("Investments", "Enter a valid price, or leave it blank for none.");
+      return;
+    }
     if (side === "buy") {
       if (balanceCents === null || costCents > balanceCents) {
         input?.setCustomValidity("Value exceeds available balance.");
@@ -153,7 +221,14 @@ export default function InvestmentsPage() {
       }
     }
     setBusy(true);
-    const { data, error } = await supabase.rpc("deez_invest_trade", { p_asset: asset, p_side: side, p_ounces: ounces });
+    const { data, error } = await supabase.rpc("deez_invest_trade", {
+      p_asset: asset,
+      p_side: side,
+      p_ounces: ounces,
+      p_stop: stop,
+      p_take: take,
+      p_protect: advanced,
+    });
     setBusy(false);
     if (error) {
       if (error.message.toLowerCase().includes("not enough credit")) openCreditNotice("Not enough credit in your balance.");
@@ -214,23 +289,69 @@ export default function InvestmentsPage() {
                 </div>
                 <div className="h-1 bg-brand" />
                 <div className="px-4 pt-4">
-                  <p className="flex items-center gap-2 text-3xl font-black text-gray-900">
+                  <p className="flex flex-wrap items-center gap-2 text-3xl font-black text-gray-900">
                     {price ? formatSpot(price) : "—"}
                     {previous && (
                       <span className={up ? "text-money" : "text-scarlet"} aria-label={up ? "Up" : "Down"}>
                         {up ? "▲" : "▼"}
                       </span>
                     )}
+                    <span className={`text-sm font-black ${previous ? (up ? "text-money" : "text-scarlet") : "text-gray-500"}`}>
+                      {previous ? (up ? "Up today" : "Down today") : "Price now"}
+                    </span>
                   </p>
                   <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Per ounce</p>
-                  <p className={`mt-1 text-sm font-black ${up ? "text-money" : "text-scarlet"}`}>
-                    {previous ? (up ? "Up today" : "Down today") : "Price now"}
-                  </p>
                   <p className="mt-2 text-sm font-bold text-gray-700">
                     {wholeOwned > 0 ? `You own ${wholeOwned} ${wholeOwned === 1 ? "ounce" : "ounces"}` : "You do not own any yet"}
                   </p>
+                  {wholeOwned > 0 && (holding?.stop_usd || holding?.take_usd) && (
+                    <p className="mt-1 text-xs font-semibold text-gray-600">
+                      {[holding?.stop_usd ? `Stop loss ${formatSpot(Number(holding.stop_usd))}` : "", holding?.take_usd ? `Take profit ${formatSpot(Number(holding.take_usd))}` : ""].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-3 px-4 py-4">
+                  <div className="flex gap-1">
+                    {(["basic", "advanced"] as const).map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => setTradeKind((current) => ({ ...current, [id]: kind }))}
+                        aria-pressed={tradeKind[id] === kind}
+                        className={`cursor-pointer rounded px-2 py-0.5 text-[10px] font-black ${tradeKind[id] === kind ? "bg-brand text-gray-900" : "bg-slate-100 text-gray-700"}`}
+                      >
+                        {kind === "basic" ? "Basic trading" : "Advanced trading"}
+                      </button>
+                    ))}
+                  </div>
+                  {tradeKind[id] === "advanced" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-bold uppercase text-scarlet">Stop loss (optional)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={stopInput[id]}
+                          onChange={(event) => setStopInput((current) => ({ ...current, [id]: event.target.value.replace(/[^\d.]/g, "") }))}
+                          onBlur={() => saveProtection(id)}
+                          placeholder="None"
+                          className="w-full rounded border border-scarlet px-3 py-2 font-mono text-sm text-scarlet focus:border-scarlet-dark focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-bold uppercase text-money">Take profit (optional)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={takeInput[id]}
+                          onChange={(event) => setTakeInput((current) => ({ ...current, [id]: event.target.value.replace(/[^\d.]/g, "") }))}
+                          onBlur={() => saveProtection(id)}
+                          placeholder="None"
+                          className="w-full rounded border border-money px-3 py-2 font-mono text-sm text-money focus:border-money-dark focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <label className="mb-1 block text-xs font-bold uppercase text-gray-700">Ounces</label>
                     <input
@@ -292,13 +413,27 @@ export default function InvestmentsPage() {
         const up = change >= 0;
         return (
           <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-            <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+            <div className="flex max-h-[92vh] w-full max-w-[min(96vw,80rem)] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
               <div className="shrink-0">
                 <div className="flex items-center justify-between bg-black px-4 py-3">
-                  <h2 className="flex items-center gap-2 text-base font-bold text-white">
-                    <MetalBars metal={openChart} />
-                    {openChart === "gold" ? "Gold" : "Silver"} trading view
-                  </h2>
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-2 text-xs font-bold text-white">
+                      <MetalBars metal={openChart} />
+                      {openChart === "gold" ? "Gold" : "Silver"}
+                    </p>
+                    <p className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-black text-white">
+                      {price ? formatSpot(price) : "—"}
+                      {previous && (
+                        <span className={up ? "text-money-bright" : "text-scarlet-bright"} aria-label={up ? "Up" : "Down"}>
+                          {up ? "▲" : "▼"}
+                        </span>
+                      )}
+                      <span className={`text-sm font-black ${previous ? (up ? "text-money-bright" : "text-scarlet-bright") : "text-gray-300"}`}>
+                        {previous ? (up ? "Up today" : "Down today") : "Price now"}
+                      </span>
+                    </p>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Per ounce</p>
+                  </div>
                   <button type="button" onClick={() => setOpenChart(null)} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white" aria-label="Close">
                     ✕
                   </button>
@@ -306,45 +441,15 @@ export default function InvestmentsPage() {
                 <div className="h-1 bg-brand" />
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="flex flex-wrap gap-2 px-4 py-3">
-                  {(
-                    [
-                      ["1y", "Year"],
-                      ["1m", "Month"],
-                      ["1w", "Week"],
-                      ["1d", "Day"],
-                      ["1h", "Hour"],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setRange(id)}
-                      aria-pressed={range === id}
-                      className={`rounded-lg px-3 py-2 text-sm font-black cursor-pointer ${
-                        range === id ? "bg-brand text-gray-900" : "bg-slate-100 text-gray-700"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="px-4 pt-1">
-                  <p className="flex items-center gap-2 text-3xl font-black text-gray-900">
-                    {price ? formatSpot(price) : "—"}
-                    {previous && (
-                      <span className={up ? "text-money" : "text-scarlet"} aria-label={up ? "Up" : "Down"}>
-                        {up ? "▲" : "▼"}
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Per ounce</p>
-                  <p className={`mt-1 text-sm font-black ${up ? "text-money" : "text-scarlet"}`}>
-                    {previous ? (up ? "Up today" : "Down today") : "Price now"}
-                  </p>
-                  <p className="mt-2 text-sm font-bold text-gray-700">
+                <div className="px-4 pt-3">
+                  <p className="text-sm font-bold text-gray-700">
                     {wholeOwned > 0 ? `You own ${wholeOwned} ${wholeOwned === 1 ? "ounce" : "ounces"}` : "You do not own any yet"}
                   </p>
+                  {wholeOwned > 0 && (holding?.stop_usd || holding?.take_usd) && (
+                    <p className="mt-1 text-xs font-semibold text-gray-600">
+                      {[holding?.stop_usd ? `Stop loss ${formatSpot(Number(holding.stop_usd))}` : "", holding?.take_usd ? `Take profit ${formatSpot(Number(holding.take_usd))}` : ""].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
                 </div>
                 <div className="px-4 pb-4 pt-3">
                   <InvestChart
@@ -355,10 +460,84 @@ export default function InvestmentsPage() {
                     style="candle"
                     studies={[]}
                   />
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Zoom out"
+                      disabled={range === "1y"}
+                      onClick={() => setRange(ZOOM_ORDER[Math.max(0, ZOOM_ORDER.indexOf(range) - 1)])}
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded bg-slate-100 text-gray-800 disabled:cursor-default disabled:opacity-40"
+                    >
+                      <ZoomGlass plus={false} />
+                    </button>
+                    {RANGES.map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setRange(id)}
+                        aria-pressed={range === id}
+                        className={`cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-black ${
+                          range === id ? "bg-brand text-gray-900" : "bg-slate-100 text-gray-700"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      aria-label="Zoom in"
+                      disabled={range === "1h"}
+                      onClick={() => setRange(ZOOM_ORDER[Math.min(ZOOM_ORDER.length - 1, ZOOM_ORDER.indexOf(range) + 1)])}
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded bg-slate-100 text-gray-800 disabled:cursor-default disabled:opacity-40"
+                    >
+                      <ZoomGlass plus />
+                    </button>
+                  </div>
                   <p className="mt-2 text-xs font-semibold text-gray-500">Drag the chart to look earlier or later. Click to add a price line, and click the line again to remove it.</p>
                 </div>
               </div>
               <div className="shrink-0 space-y-3 border-t border-gray-100 bg-white px-4 py-4">
+                <div className="flex gap-1">
+                  {(["basic", "advanced"] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => setTradeKind((current) => ({ ...current, [openChart]: kind }))}
+                      aria-pressed={tradeKind[openChart] === kind}
+                      className={`cursor-pointer rounded px-2 py-0.5 text-[10px] font-black ${tradeKind[openChart] === kind ? "bg-brand text-gray-900" : "bg-slate-100 text-gray-700"}`}
+                    >
+                      {kind === "basic" ? "Basic trading" : "Advanced trading"}
+                    </button>
+                  ))}
+                </div>
+                {tradeKind[openChart] === "advanced" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold uppercase text-scarlet">Stop loss (optional)</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={stopInput[openChart]}
+                        onChange={(event) => setStopInput((current) => ({ ...current, [openChart]: event.target.value.replace(/[^\d.]/g, "") }))}
+                        onBlur={() => saveProtection(openChart)}
+                        placeholder="None"
+                        className="w-full rounded border border-scarlet px-3 py-2 font-mono text-sm text-scarlet focus:border-scarlet-dark focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold uppercase text-money">Take profit (optional)</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={takeInput[openChart]}
+                        onChange={(event) => setTakeInput((current) => ({ ...current, [openChart]: event.target.value.replace(/[^\d.]/g, "") }))}
+                        onBlur={() => saveProtection(openChart)}
+                        placeholder="None"
+                        className="w-full rounded border border-money px-3 py-2 font-mono text-sm text-money focus:border-money-dark focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-gray-700">Ounces</label>
                   <input

@@ -292,6 +292,8 @@ create table if not exists public.invest_holdings (
   asset_id text not null,
   ounces numeric(24, 8) not null default 0,
   cost_cents bigint not null default 0,
+  stop_usd numeric(18, 6),
+  take_usd numeric(18, 6),
   primary key (username, asset_id),
   constraint invest_holdings_asset_chk check (asset_id in ('gold', 'silver')),
   constraint invest_holdings_amount_chk check (ounces >= 0 and cost_cents >= 0)
@@ -351,7 +353,9 @@ begin
       select json_agg(json_build_object(
         'asset_id', h.asset_id,
         'ounces', h.ounces,
-        'cost_cents', h.cost_cents
+        'cost_cents', h.cost_cents,
+        'stop_usd', h.stop_usd,
+        'take_usd', h.take_usd
       ) order by h.asset_id)
       from public.invest_holdings h
       where lower(h.username) = lower(me) and h.ounces > 0
@@ -372,8 +376,9 @@ end;
 $$;
 
 drop function if exists public.deez_invest_trade(text, text, bigint);
+drop function if exists public.deez_invest_trade(text, text, integer);
 
-create or replace function public.deez_invest_trade(p_asset text, p_side text, p_ounces integer)
+create or replace function public.deez_invest_trade(p_asset text, p_side text, p_ounces integer, p_stop numeric default null, p_take numeric default null, p_protect boolean default false)
 returns json
 language plpgsql
 security definer
@@ -432,6 +437,20 @@ begin
   if spend < 1 then
     raise exception 'The live USD price is still refreshing. Try again in a moment.';
   end if;
+  if p_protect then
+    if p_stop is not null and (p_stop <= 0 or p_stop >= spot) then
+      raise exception 'Stop loss must be below the live price.';
+    end if;
+    if p_take is not null and p_take <= spot then
+      raise exception 'Take profit must be above the live price.';
+    end if;
+    if p_stop is not null and p_take is not null and p_stop >= p_take then
+      raise exception 'Stop loss must be below take profit.';
+    end if;
+  else
+    p_stop := null;
+    p_take := null;
+  end if;
 
   if p_side = 'buy' then
     if balance < spend then
@@ -439,11 +458,13 @@ begin
     end if;
     next_balance := balance - spend;
     update public.profiles set balance_cents = next_balance where username = me;
-    insert into public.invest_holdings (username, asset_id, ounces, cost_cents)
-    values (me, p_asset, ounces, spend)
+    insert into public.invest_holdings (username, asset_id, ounces, cost_cents, stop_usd, take_usd)
+    values (me, p_asset, ounces, spend, case when p_protect then p_stop else null end, case when p_protect then p_take else null end)
     on conflict (username, asset_id) do update
       set ounces = public.invest_holdings.ounces + excluded.ounces,
-          cost_cents = public.invest_holdings.cost_cents + excluded.cost_cents;
+          cost_cents = public.invest_holdings.cost_cents + excluded.cost_cents,
+          stop_usd = case when p_protect then excluded.stop_usd else public.invest_holdings.stop_usd end,
+          take_usd = case when p_protect then excluded.take_usd else public.invest_holdings.take_usd end;
     insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time)
     values (
       'TXN-INV-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12),
@@ -465,7 +486,9 @@ begin
     update public.profiles set balance_cents = next_balance where username = me;
     update public.invest_holdings as h
     set ounces = greatest(0, h.ounces - sold),
-        cost_cents = greatest(0, h.cost_cents - cost_out)
+        cost_cents = greatest(0, h.cost_cents - cost_out),
+        stop_usd = case when h.ounces - sold <= 0 then null else h.stop_usd end,
+        take_usd = case when h.ounces - sold <= 0 then null else h.take_usd end
     where h.username = me and h.asset_id = p_asset;
     insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time)
     values (
@@ -515,8 +538,8 @@ $$;
 revoke all on function public.deez_invest_account() from public, anon;
 grant execute on function public.deez_invest_account() to authenticated, service_role;
 
-revoke all on function public.deez_invest_trade(text, text, integer) from public, anon;
-grant execute on function public.deez_invest_trade(text, text, integer) to authenticated;
+revoke all on function public.deez_invest_trade(text, text, integer, numeric, numeric, boolean) from public, anon;
+grant execute on function public.deez_invest_trade(text, text, integer, numeric, numeric, boolean) to authenticated;
 
 revoke all on function public.deez_invest_alert(text, text, numeric, bigint) from public, anon;
 grant execute on function public.deez_invest_alert(text, text, numeric, bigint) to authenticated;
@@ -575,6 +598,7 @@ begin
 
   delete from public.invest_ticks where bucket_at < now() - interval '30 days';
   delete from public.invest_days where day < current_date - 1826;
+  perform public.deez_invest_run_exits();
 end;
 $$;
 
@@ -634,6 +658,138 @@ end;
 $$;
 
 revoke all on function public.deez_invest_pull() from public, anon, authenticated;
+
+alter table public.invest_holdings add column if not exists stop_usd numeric(18, 6);
+alter table public.invest_holdings add column if not exists take_usd numeric(18, 6);
+
+create or replace function public.deez_invest_protect(p_asset text, p_stop numeric default null, p_take numeric default null)
+returns json
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me text;
+  spot numeric;
+  quoted timestamptz;
+  held numeric;
+begin
+  select username into me from public.profiles where user_id = auth.uid();
+  if me is null then
+    raise exception 'Sign in to trade.' using errcode = '42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('invest:' || me));
+  if p_asset not in ('gold', 'silver') then
+    raise exception 'Choose gold or silver, then buy or sell.';
+  end if;
+  select q.price_usd, q.updated_at into spot, quoted
+  from public.invest_quotes q
+  where q.asset_id = p_asset;
+  if spot is null or spot <= 0 or quoted < now() - interval '3 minutes' then
+    raise exception 'The live USD price is still refreshing. Try again in a moment.';
+  end if;
+  if p_stop is not null and (p_stop <= 0 or p_stop >= spot) then
+    raise exception 'Stop loss must be below the live price.';
+  end if;
+  if p_take is not null and p_take <= spot then
+    raise exception 'Take profit must be above the live price.';
+  end if;
+  if p_stop is not null and p_take is not null and p_stop >= p_take then
+    raise exception 'Stop loss must be below take profit.';
+  end if;
+  select coalesce(h.ounces, 0) into held
+  from public.invest_holdings h
+  where h.username = me and h.asset_id = p_asset
+  for update;
+  if coalesce(held, 0) < 1 then
+    raise exception 'Buy first, then set stop loss or take profit.';
+  end if;
+  update public.invest_holdings
+  set stop_usd = p_stop, take_usd = p_take
+  where username = me and asset_id = p_asset;
+  return public.deez_invest_account();
+end;
+$$;
+
+create or replace function public.deez_invest_run_exits()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  row record;
+  spot numeric;
+  quoted timestamptz;
+  held numeric;
+  held_cost bigint;
+  stop_level numeric;
+  take_level numeric;
+  balance bigint;
+  spend bigint;
+  reason text;
+  next_balance bigint;
+begin
+  for row in
+    select h.username, h.asset_id
+    from public.invest_holdings h
+    where h.ounces >= 1 and (h.stop_usd is not null or h.take_usd is not null)
+  loop
+    perform pg_advisory_xact_lock(hashtext('invest:' || row.username));
+    select q.price_usd, q.updated_at into spot, quoted
+    from public.invest_quotes q
+    where q.asset_id = row.asset_id;
+    if spot is null or spot <= 0 or quoted < now() - interval '3 minutes' then
+      continue;
+    end if;
+    select h.ounces, h.cost_cents, h.stop_usd, h.take_usd
+    into held, held_cost, stop_level, take_level
+    from public.invest_holdings h
+    where h.username = row.username and h.asset_id = row.asset_id
+    for update;
+    if held is null or held < 1 then
+      continue;
+    end if;
+    reason := null;
+    if stop_level is not null and spot <= stop_level then
+      reason := 'Stop loss';
+    elsif take_level is not null and spot >= take_level then
+      reason := 'Take profit';
+    end if;
+    if reason is null then
+      continue;
+    end if;
+    spend := round(held * spot * 100)::bigint;
+    if spend < 1 then
+      continue;
+    end if;
+    select coalesce(balance_cents, 0) into balance
+    from public.profiles
+    where username = row.username
+    for update;
+    next_balance := balance + spend;
+    update public.profiles set balance_cents = next_balance where username = row.username;
+    update public.invest_holdings
+    set ounces = 0, cost_cents = 0, stop_usd = null, take_usd = null
+    where username = row.username and asset_id = row.asset_id;
+    insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time)
+    values (
+      'TXN-INV-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12),
+      row.username,
+      'Sold ' || initcap(row.asset_id) || ' · ' || held::int || case when held::int = 1 then ' ounce' else ' ounces' end || ' · ' || reason,
+      'Credit',
+      'CREDIT',
+      spend,
+      next_balance,
+      to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"')
+    );
+  end loop;
+end;
+$$;
+
+revoke all on function public.deez_invest_protect(text, numeric, numeric) from public, anon;
+grant execute on function public.deez_invest_protect(text, numeric, numeric) to authenticated;
+revoke all on function public.deez_invest_run_exits() from public, anon, authenticated;
 
 do $$
 begin

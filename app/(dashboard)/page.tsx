@@ -197,15 +197,16 @@ function ounceLabel(count: number) {
 
 function parseInvestTxn(title: string): InvestTxn | null {
   const counted = title.match(/^(Bought|Sold) (\d+) ounces? of (Gold|Silver)$/i);
-  const named = title.match(/^(Bought|Sold) (Gold|Silver)(?: · (\d+) ounces?)?$/i);
+  const named = title.match(/^(Bought|Sold) (Gold|Silver)(?: · (\d+) ounces?)?(?: · (Stop loss|Take profit))?$/i);
   const match = counted || named;
   if (!match) return null;
   const side = match[1][0].toUpperCase() + match[1].slice(1).toLowerCase();
   const metal = (counted ? match[3] : match[2]).replace(/^./, (letter) => letter.toUpperCase());
   const ounces = Number(counted ? match[2] : match[3] || 0);
+  const exit = named ? match[4] : "";
   return {
     title: `${side} ${metal}`,
-    detail: ounces > 0 ? ounceLabel(ounces) : "",
+    detail: [ounces > 0 ? ounceLabel(ounces) : "", exit].filter(Boolean).join(" · "),
   };
 }
 

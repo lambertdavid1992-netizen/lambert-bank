@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   bollinger,
   ema,
@@ -40,23 +40,37 @@ function linePath(points: Array<number | null>, xAt: (index: number) => number, 
     .join(" ");
 }
 
-const WINDOW = 80;
-
 export default function InvestChart({ candles, label, range, style, studies, selectedAt, compare, compareOn, onSelect, onHover, onZoom }: Props) {
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [endOffset, setEndOffset] = useState(0);
   const [marks, setMarks] = useState<number[]>([]);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef({ x: 0, offset: 0, moved: false });
+  const [size, setSize] = useState({ width: 420, height: 300 });
   const full = style === "heikin" ? heikinAshi(candles) : candles;
-  const windowSize = full.length > 28 ? Math.min(WINDOW, Math.max(24, Math.round(full.length * 0.55))) : full.length;
+  const windowSize = full.length > 28 ? Math.min(full.length, Math.max(24, Math.round(size.width / 8))) : full.length;
   const start = Math.max(0, full.length - windowSize - endOffset);
   const drawn = full.slice(start, Math.max(start + 1, full.length - endOffset));
 
+  useLayoutEffect(() => {
+    const node = wrapRef.current;
+    if (!node) return;
+    const update = () => {
+      const width = Math.max(280, Math.round(node.clientWidth));
+      const height = Math.round(Math.max(260, Math.min(460, width * 0.5)));
+      setSize((current) => (current.width === width && current.height === height ? current : { width, height }));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [drawn.length]);
+
   const drawing = useMemo(() => {
     if (drawn.length < 2) return null;
-    const width = 420;
-    const height = studies.includes("volume") ? 340 : 300;
+    const width = size.width;
+    const height = studies.includes("volume") ? size.height + 40 : size.height;
     const volumeTop = 250;
     const padL = 78;
     const padR = 12;
@@ -96,18 +110,21 @@ export default function InvestChart({ candles, label, range, style, studies, sel
     const yAt = (price: number) => padT + (1 - (price - min) / span) * plotH;
     const candleW = Math.max(2, Math.min(14, (plotW / drawn.length) * 0.7));
     return { width, height, padL, padR, padT, padB, plotW, plotH, min, max, span, maxVolume, xAt, yAt, candleW, volumeTop, closes };
-  }, [drawn, studies, compareOn, compare]);
+  }, [drawn, studies, compareOn, compare, size]);
 
   if (!drawing) {
     return (
-      <div className="flex h-72 items-center justify-center rounded-lg bg-slate-50 text-xs font-semibold text-gray-500">
+      <div ref={wrapRef} className="flex h-72 items-center justify-center rounded-lg bg-slate-50 text-xs font-semibold text-gray-500">
         Chart history is still loading.
       </div>
     );
   }
 
-  const ticks = 4;
-  const timeMarks = [0, Math.floor(drawn.length / 2), drawn.length - 1];
+  const ticks = size.width < 420 ? 3 : size.width < 720 ? 4 : size.width < 1000 ? 5 : 7;
+  const timeSlots = size.width < 420 ? 3 : size.width < 720 ? 4 : size.width < 1000 ? 6 : 8;
+  const timeMarks = Array.from({ length: Math.min(timeSlots, drawn.length) }, (_, index) =>
+    Math.round((index * (drawn.length - 1)) / Math.max(1, Math.min(timeSlots, drawn.length) - 1)),
+  );
   const plotBottom = drawing.height - drawing.padB;
   const hoverX = pointer?.x ?? null;
   const hoverY = pointer?.y ?? null;
@@ -133,22 +150,31 @@ export default function InvestChart({ candles, label, range, style, studies, sel
   };
 
   return (
-    <div className="select-none">
+    <div ref={wrapRef} className="select-none">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${drawing.width} ${drawing.height}`}
-        className="h-[22rem] w-full cursor-crosshair touch-none select-none rounded-lg bg-[#0f1419] active:cursor-crosshair"
-        style={{ userSelect: "none", WebkitUserSelect: "none" }}
+        className="block w-full cursor-crosshair touch-none select-none rounded-lg bg-[#0f1419] active:cursor-crosshair"
+        style={{ userSelect: "none", WebkitUserSelect: "none", height: drawing.height }}
         role="img"
         aria-label={`${label} ${style} chart`}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onPointerDown={(event) => {
           event.preventDefault();
           window.getSelection()?.removeAllRanges();
+          if (event.button === 2) return;
           setPointer(readPointer(event));
           dragRef.current = { x: event.clientX, offset: endOffset, moved: false };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
         onPointerUp={(event) => {
+          if (event.button === 2) {
+            setMarks((current) => current.slice(0, -1));
+            return;
+          }
           if (dragRef.current.moved) return;
           if (active) onSelect?.(active);
           const next = readPointer(event);
@@ -195,7 +221,7 @@ export default function InvestChart({ candles, label, range, style, studies, sel
             </g>
           );
         })}
-        {timeMarks.map((index) => (
+        {timeMarks.map((index, mark) => (
           <g key={`t-${index}`}>
             <line
               x1={drawing.xAt(index)}
@@ -205,7 +231,14 @@ export default function InvestChart({ candles, label, range, style, studies, sel
               stroke="#243040"
               strokeWidth="1"
             />
-            <text x={drawing.xAt(index)} y={drawing.height - 12} textAnchor="middle" fill="#f3f4f6" fontSize="13" fontWeight="700">
+            <text
+              x={mark === 0 ? drawing.padL : mark === timeMarks.length - 1 ? drawing.width - drawing.padR : drawing.xAt(index)}
+              y={drawing.height - 12}
+              textAnchor={mark === 0 ? "start" : mark === timeMarks.length - 1 ? "end" : "middle"}
+              fill="#f3f4f6"
+              fontSize="13"
+              fontWeight="700"
+            >
               {formatAxisLabel(drawn[index].at, range)}
             </text>
           </g>
