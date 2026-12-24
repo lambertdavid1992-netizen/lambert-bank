@@ -9,6 +9,7 @@ import { openPayDialog } from "@/components/PaySomeone";
 import { gemBorderStyle } from "@/components/ProfileRanks";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { withPrivateInfo } from "@/lib/socialUpgrade";
+import { utcDateTime } from "@/lib/utc";
 import { TrashMenuIcon } from "@/components/ActionMenu";
 
 interface Profile {
@@ -195,14 +196,12 @@ export default function AdminDashboard() {
   };
 
   const signupDays = Array.from({ length: 14 }, (_, index) => {
-    const day = new Date();
-    day.setHours(0, 0, 0, 0);
-    day.setDate(day.getDate() - (13 - index));
-    return day;
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (13 - index)));
   });
   const signupCounts = signupDays.map((day) => {
     const next = new Date(day);
-    next.setDate(next.getDate() + 1);
+    next.setUTCDate(next.getUTCDate() + 1);
     return members.filter((member) => {
       if (!member.created_at) return false;
       const joined = new Date(member.created_at).getTime();
@@ -265,8 +264,8 @@ export default function AdminDashboard() {
               return (
                 <div key={day.toISOString()} className="flex-1 flex flex-col items-center justify-end h-full gap-1">
                   <span className="text-[10px] font-bold text-gray-700">{count}</span>
-                  <div className="w-full rounded-t bg-brand" style={{ height: `${height}%` }} title={`${count} on ${day.toLocaleDateString()}`} />
-                  <span className="text-[9px] text-gray-400">{day.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
+                  <div className="w-full rounded-t bg-brand" style={{ height: `${height}%` }} title={`${count} on ${day.toLocaleDateString("en-AU", { timeZone: "UTC" })}`} />
+                  <span className="text-[9px] text-gray-400">{day.toLocaleDateString("en-AU", { timeZone: "UTC", day: "numeric", month: "short" })}</span>
                 </div>
               );
             })}
@@ -284,7 +283,7 @@ export default function AdminDashboard() {
           <div className="divide-y divide-gray-100">
             {newestMembers.map((user) => {
               const isFemaleUser = user.gender?.toLowerCase() === "female";
-              const joined = user.created_at ? new Date(user.created_at).toLocaleString() : "Unknown";
+              const joined = user.created_at ? utcDateTime(user.created_at) : "Unknown";
               const deleting = deleteLoadingUserId === user.user_id;
               return (
                 <div key={user.id || user.user_id} className="flex items-center gap-4 px-6 py-4">
@@ -363,7 +362,7 @@ export default function AdminDashboard() {
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Gender:</span> {adminModalProfile.gender || "N/A"}</div>
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Religion:</span> {adminModalProfile.religion || "N/A"}</div>
                 <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Employment:</span> {adminModalProfile.employment_status || "N/A"}</div>
-                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Joined:</span> {adminModalProfile.created_at ? new Date(adminModalProfile.created_at).toLocaleString() : "Unknown"}</div>
+                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Joined:</span> {adminModalProfile.created_at ? utcDateTime(adminModalProfile.created_at) : "Unknown"}</div>
               </div>
 
               <div className="text-xs text-gray-700 pt-2 border-t border-gray-100">

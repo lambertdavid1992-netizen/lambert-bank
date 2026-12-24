@@ -453,7 +453,7 @@ begin
       'DEBIT',
       spend,
       next_balance,
-      to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am')
+      to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"')
     );
   else
     if held < ounces then
@@ -476,7 +476,7 @@ begin
       'CREDIT',
       spend,
       next_balance,
-      to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am')
+      to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"')
     );
   end if;
 

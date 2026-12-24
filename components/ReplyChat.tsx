@@ -22,6 +22,7 @@ import { REPLY_MARK } from "@/lib/webLinks";
 import type { ForwardKind } from "@/lib/forwardLink";
 import { DONATION_COMMENT_PREFIX, type PostDonor } from "@/lib/replyCharge";
 import { canDirectMessage, formatCredit, loadCard, MESSAGE_CHAR_LIMIT, messageChars, messageTextCents, parseCall, parseGift, pushAlert, stamp } from "@/lib/socialUpgrade";
+import { utcDateTime } from "@/lib/utc";
 import { parsePetTradeMessage } from "@/lib/pets";
 import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog, PetTradeHandIcon } from "@/components/PetTradeDialog";
@@ -201,18 +202,7 @@ function pointBox(x: number, y: number, menuWidth: number, menuHeight: number) {
 }
 
 export function postedStamp(isoString: string) {
-  const date = new Date(isoString);
-  if (isNaN(date.getTime())) return "";
-  return date
-    .toLocaleDateString("en-AU", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    })
-    .toLowerCase();
+  return utcDateTime(isoString);
 }
 
 export function TrashButton({

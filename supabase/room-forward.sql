@@ -149,7 +149,7 @@ begin
   if v_me.me_balance < 50 then raise exception 'Not enough credit in your balance.'; end if;
   v_s := public.deez_txn_id();
   v_r := public.deez_txn_id();
-  v_stamp := to_char(now() at time zone 'Australia/Adelaide', 'DD Mon YYYY, HH12:MI am');
+  v_stamp := to_char(now() at time zone 'UTC', 'DD Mon YYYY, HH12:MI am "UTC"');
   perform public.deez_charge(v_me.me_id, v_me.me_name, v_forwarder, 50, v_stamp, v_s, v_r);
   v_title_to := case when v_kind = 'photo' then 'Opened photo from @' else 'Opened thread from @' end || v_forwarder;
   v_title_from := case when v_kind = 'photo' then 'Photo opened by @' else 'Thread opened by @' end || v_me.me_name;

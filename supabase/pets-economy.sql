@@ -431,7 +431,7 @@ begin
     'DEBIT',
     price,
     curr_balance - price,
-    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'))
+    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'))
   );
 
   return public.deez_pet_state();
@@ -583,7 +583,7 @@ as $$
     select name, count(*)::bigint as v from (
       select lower(profile_username) as name,
              lower(username) as viewer,
-             coalesce(nullif(split_part(content, '|', 3), ''), to_char(timezone('Australia/Adelaide', created_at), 'YYYY-MM-DD')) as day
+             coalesce(nullif(split_part(content, '|', 3), ''), to_char(timezone('UTC', created_at), 'YYYY-MM-DD')) as day
       from public.posts
       where content like 'DEEZVIEW|%' and lower(username) <> lower(profile_username)
       group by 1, 2, 3

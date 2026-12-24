@@ -26,6 +26,7 @@ import {
 } from "@/lib/chatLedger";
 import { CALL_CENTS_PER_SECOND, LEGACY_ROOM_TXN_PREFIX, ROOM_TXN_PREFIX, formatDuration } from "@/lib/socialUpgrade";
 import { readSession } from "@/lib/authSession";
+import { utcDateDDMMYYYY, utcStamp } from "@/lib/utc";
 
 // Room fees are destroyed rather than paid to anyone; older ones were titled "Chat Fee: <room>".
 function roomTitle(title: string): string | null {
@@ -241,12 +242,9 @@ function MoneyGem({ rank }: { rank: MoneyRank }) {
 
 function formatDateDDMMYYYY(dateTimeStr: string): string {
   if (!dateTimeStr) return "";
-  const d = new Date(dateTimeStr);
-  if (!isNaN(d.getTime())) {
-    const day = String(d.getDate()).padStart(2, "0");
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const year = d.getFullYear();
-    return `${day}/${month}/${year}`;
+  if (/^\d{4}-\d{2}-\d{2}/.test(dateTimeStr) || dateTimeStr.includes("T")) {
+    const formatted = utcDateDDMMYYYY(dateTimeStr);
+    if (formatted) return formatted;
   }
   return dateTimeStr.split(",")[0] || dateTimeStr;
 }
@@ -597,40 +595,9 @@ export default function CommBankStyleDashboard() {
     };
   };
 
-  const getCurrentFormattedDateTime = (): string => {
-    const now = new Date();
-    const datePart = now.toLocaleDateString("en-AU", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-    const timePart = now
-      .toLocaleTimeString("en-AU", {
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      })
-      .toLowerCase();
+  const getCurrentFormattedDateTime = (): string => utcStamp();
 
-    return `${datePart}, ${timePart}`;
-  };
-
-  const getRequestedTimestamp = (): string => {
-    const now = new Date();
-    const datePart = now.toLocaleDateString("en-AU", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-    const timePart = now
-      .toLocaleTimeString("en-AU", {
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      })
-      .toLowerCase();
-    return `${datePart}, ${timePart}`;
-  };
+  const getRequestedTimestamp = (): string => utcStamp(new Date(), true);
 
   const filteredTransactions = useMemo(() => {
     const cleanQuery = searchQuery.trim().toLowerCase();

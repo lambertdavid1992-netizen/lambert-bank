@@ -1,7 +1,7 @@
 -- Copying a scripture pays the next cent on today's ladder: $0.01, then $0.02, up to $0.50.
--- The bar plays the whole pool. The order changes with the Broken Hill day.
+-- The bar plays the whole pool. The order changes with the UTC day.
 -- Each verse pays once that day. Skipping one does not reset the ladder.
--- The day rolls over at midnight Australia/Broken_Hill.
+-- The day rolls over at midnight UTC.
 -- Safe to run again.
 
 do $$
@@ -279,7 +279,7 @@ begin
   select * into v_me from public.deez_me();
   perform pg_advisory_xact_lock(hashtext('scripture:' || v_me.me_id::text));
 
-  v_day := (timezone('Australia/Broken_Hill', now()))::date;
+  v_day := (timezone('UTC', now()))::date;
   v_cite := v_cites[p_index + 1];
 
   if exists (
@@ -312,7 +312,7 @@ begin
 
   v_stamp := left(btrim(coalesce(p_timestamp_str, '')), 80);
   if v_stamp = '' then
-    v_stamp := to_char(timezone('Australia/Broken_Hill', now()), 'DD Mon YYYY, HH12:MI am');
+    v_stamp := to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"');
   end if;
   v_id := 'TXN-' || to_char(clock_timestamp(), 'HH24MISS') || '-' || lpad((floor(random() * 9000) + 1000)::int::text, 4, '0');
 
@@ -337,7 +337,7 @@ as $$
   select coalesce(array_agg(c.scripture_index order by c.scripture_index), '{}'::integer[])
   from public.scripture_copies c
   where c.user_id = auth.uid()
-    and c.day = (timezone('Australia/Broken_Hill', now()))::date;
+    and c.day = (timezone('UTC', now()))::date;
 $$;
 
 revoke all on function public.scripture_claims_today() from public, anon;

@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import Wordmark from "@/components/Wordmark";
 import { openPayDialog } from "@/components/PaySomeone";
 import { ageFromDob, formatCredit, roomTextCents } from "@/lib/socialUpgrade";
+import { utcStamp } from "@/lib/utc";
 import { playMoneySound } from "@/lib/moneySounds";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { Emoji } from "@/components/Emoji";
@@ -390,10 +391,7 @@ export default function ChatHubPage() {
     const rand = Math.floor(1000 + Math.random() * 9000);
     const txnId = `TXN-CHAT-${timeSlice}-${rand}`;
 
-    const now = new Date();
-    const datePart = now.toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
-    const timePart = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-    const timestampStr = `${datePart}, ${timePart}`;
+    const timestampStr = utcStamp();
 
     try {
       const { error } = await supabase.rpc("send_chat_message", {

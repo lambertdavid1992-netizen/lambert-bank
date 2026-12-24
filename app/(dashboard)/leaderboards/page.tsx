@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { readSession } from "@/lib/authSession";
 import { formatMoney } from "@/lib/money";
+import { utcTime } from "@/lib/utc";
 import { formatCarePoints } from "@/lib/pets";
 import { gemBorderStyle } from "@/components/ProfileRanks";
 
@@ -188,7 +189,7 @@ export default function LeaderboardsPage() {
             <p className="text-xs text-gray-500">Top 25 members in each category.</p>
           </div>
           <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
-            {updated ? `Updated ${updated.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })} · refreshes every 30s` : "Loading…"}
+            {updated ? `Updated ${utcTime(updated)} · refreshes every 30s` : "Loading…"}
           </p>
         </div>
 

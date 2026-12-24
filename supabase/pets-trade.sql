@@ -306,7 +306,7 @@ begin
     'DEBIT',
     price,
     curr_balance - price,
-    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'))
+    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'))
   );
 
   return public.deez_pet_state();
@@ -368,7 +368,7 @@ begin
     'CREDIT',
     prize,
     curr_balance + prize,
-    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'))
+    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'))
   );
 
   return public.deez_pet_state();
@@ -546,7 +546,7 @@ begin
   update public.profiles set balance_cents = seller_balance + trade.cents where username = trade.sender_username;
   update public.pet_trades set status = 'accepted' where id = trade.id;
 
-  stamp := coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'));
+  stamp := coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'));
   label := public.deez_pet_label(trade.pet_no) || ' - ' || public.deez_variation_label(trade.variation);
   buyer_txn := 'TXN-PETT-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12);
   seller_txn := 'TXN-PETT-' || substr(md5(random()::text || clock_timestamp()::text || 's'), 1, 12);

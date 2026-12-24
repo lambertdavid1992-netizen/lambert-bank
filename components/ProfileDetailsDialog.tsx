@@ -28,11 +28,12 @@ const MONTHS = [
 function ageFromDob(dob: string) {
   const selected = new Date(dob);
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (Number.isNaN(selected.getTime()) || selected > today) return null;
-  let age = today.getFullYear() - selected.getFullYear();
-  const month = today.getMonth() - selected.getMonth();
-  if (month < 0 || (month === 0 && today.getDate() < selected.getDate())) age -= 1;
+  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const bornUtc = Date.UTC(selected.getUTCFullYear(), selected.getUTCMonth(), selected.getUTCDate());
+  if (Number.isNaN(selected.getTime()) || bornUtc > todayUtc) return null;
+  let age = today.getUTCFullYear() - selected.getUTCFullYear();
+  const month = today.getUTCMonth() - selected.getUTCMonth();
+  if (month < 0 || (month === 0 && today.getUTCDate() < selected.getUTCDate())) age -= 1;
   return age;
 }
 
@@ -92,7 +93,7 @@ export default function ProfileDetailsDialog({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getUTCFullYear();
   const years = Array.from({ length: 100 }, (_, i) => String(currentYear - 18 - i));
   const days = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, "0"));
 

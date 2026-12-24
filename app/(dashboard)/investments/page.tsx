@@ -20,6 +20,18 @@ type Account = { holdings: Holding[] };
 
 const METALS: InvestAssetId[] = ["gold", "silver"];
 
+function MetalBars({ metal }: { metal: InvestAssetId }) {
+  const fill = metal === "gold" ? "#e7b833" : "#d1d5db";
+  const edge = metal === "gold" ? "#b8860b" : "#9ca3af";
+  return (
+    <svg viewBox="0 0 28 22" className="h-5 w-6 shrink-0" aria-hidden="true">
+      <path d="M4 14.5 7 9h14l3 5.5v4H4v-4Z" fill={fill} stroke={edge} strokeWidth="1" />
+      <path d="M7 9h14l-1.4-3.2H8.4L7 9Z" fill={fill} stroke={edge} strokeWidth="1" />
+      <path d="M8 5.8 10.2 2h7.6L20 5.8H8Z" fill={fill} stroke={edge} strokeWidth="1" />
+    </svg>
+  );
+}
+
 export default function InvestmentsPage() {
   const supabase = useMemo(() => createClient(), []);
   const [board, setBoard] = useState<InvestBoard | null>(null);
@@ -31,6 +43,7 @@ export default function InvestmentsPage() {
   const [openChart, setOpenChart] = useState<InvestAssetId | null>(null);
   const [range, setRange] = useState<InvestRange>("1d");
   const ounceRefs = useRef<Record<InvestAssetId, HTMLInputElement | null>>({ gold: null, silver: null });
+  const popupOunceRef = useRef<HTMLInputElement | null>(null);
 
   const loadAccount = useCallback(async () => {
     const { data, error } = await supabase.rpc("deez_invest_account");
@@ -69,8 +82,8 @@ export default function InvestmentsPage() {
     loadAccount();
   }, [loadAccount]);
 
-  const readOunces = (asset: InvestAssetId) => {
-    const input = ounceRefs.current[asset];
+  const readOunces = (asset: InvestAssetId, fromPopup = false) => {
+    const input = fromPopup ? popupOunceRef.current : ounceRefs.current[asset];
     const raw = (input?.value || ouncesInput[asset]).trim();
     const ounces = Number(raw);
     if (!raw || !Number.isInteger(ounces) || ounces < 1) {
@@ -82,16 +95,17 @@ export default function InvestmentsPage() {
     return ounces;
   };
 
-  const trade = async (asset: InvestAssetId, side: "buy" | "sell") => {
-    const ounces = readOunces(asset);
+  const trade = async (asset: InvestAssetId, side: "buy" | "sell", fromPopup = false) => {
+    const ounces = readOunces(asset, fromPopup);
     if (ounces == null) return;
     const quote = board?.quotes.find((item) => item.asset_id === asset);
     const price = quote ? Number(quote.price_usd) : 0;
     const costCents = Math.round(ounces * price * 100);
+    const input = fromPopup ? popupOunceRef.current : ounceRefs.current[asset];
     if (side === "buy") {
       if (balanceCents === null || costCents > balanceCents) {
-        ounceRefs.current[asset]?.setCustomValidity("Value exceeds available balance.");
-        ounceRefs.current[asset]?.reportValidity();
+        input?.setCustomValidity("Value exceeds available balance.");
+        input?.reportValidity();
         return;
       }
     }
@@ -120,7 +134,7 @@ export default function InvestmentsPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-black text-gray-900">Investments</h1>
-        <p className="text-sm text-gray-600">Buy or sell whole ounces. Tap a card to see the chart.</p>
+        <p className="text-sm text-gray-600">Buy or sell whole ounces. Open Trading view for the chart.</p>
       </div>
 
       {failed && !board ? (
@@ -140,32 +154,40 @@ export default function InvestmentsPage() {
             const up = change >= 0;
             return (
               <div key={id} className="overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-sm">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenChart(id);
-                    setRange("1d");
-                  }}
-                  className="w-full cursor-pointer text-left"
-                >
-                  <div className="flex items-center justify-between bg-black px-4 py-3">
-                    <h2 className="text-base font-bold text-white">{name}</h2>
-                    <span className={`text-lg font-black ${up ? "text-money-bright" : "text-scarlet-bright"}`} aria-label={up ? "Up" : "Down"}>
-                      {previous ? (up ? "▲" : "▼") : ""}
-                    </span>
-                  </div>
-                  <div className="h-1 bg-brand" />
-                  <div className="px-4 pt-4">
-                    <p className="text-3xl font-black text-gray-900">{price ? formatSpot(price) : "—"}</p>
-                    <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Per ounce</p>
-                    <p className={`mt-1 text-sm font-black ${up ? "text-money" : "text-scarlet"}`}>
-                      {previous ? (up ? "Up today" : "Down today") : "Price now"}
-                    </p>
-                    <p className="mt-2 text-sm font-bold text-gray-700">
-                      {wholeOwned > 0 ? `You own ${wholeOwned} ${wholeOwned === 1 ? "ounce" : "ounces"}` : "You do not own any yet"}
-                    </p>
-                  </div>
-                </button>
+                <div className="flex items-center justify-between bg-black px-4 py-3">
+                  <h2 className="flex items-center gap-2 text-base font-bold text-white">
+                    <MetalBars metal={id} />
+                    {name}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenChart(id);
+                      setRange("1d");
+                    }}
+                    className="cursor-pointer text-xs font-bold text-brand hover:text-white"
+                  >
+                    Trading view
+                  </button>
+                </div>
+                <div className="h-1 bg-brand" />
+                <div className="px-4 pt-4">
+                  <p className="flex items-center gap-2 text-3xl font-black text-gray-900">
+                    {price ? formatSpot(price) : "—"}
+                    {previous && (
+                      <span className={up ? "text-money" : "text-scarlet"} aria-label={up ? "Up" : "Down"}>
+                        {up ? "▲" : "▼"}
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Per ounce</p>
+                  <p className={`mt-1 text-sm font-black ${up ? "text-money" : "text-scarlet"}`}>
+                    {previous ? (up ? "Up today" : "Down today") : "Price now"}
+                  </p>
+                  <p className="mt-2 text-sm font-bold text-gray-700">
+                    {wholeOwned > 0 ? `You own ${wholeOwned} ${wholeOwned === 1 ? "ounce" : "ounces"}` : "You do not own any yet"}
+                  </p>
+                </div>
                 <div className="space-y-3 px-4 py-4">
                   <div>
                     <label className="mb-1 block text-xs font-bold uppercase text-gray-700">Ounces</label>
@@ -219,55 +241,132 @@ export default function InvestmentsPage() {
       )}
 
       {openChart && (
-        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
-            <h2 className="text-base font-black text-gray-900">{openChart === "gold" ? "Gold" : "Silver"} chart</h2>
-            <button
-              type="button"
-              onClick={() => setOpenChart(null)}
-              className="rounded-lg bg-slate-100 px-3 py-2 text-sm font-black text-gray-800 cursor-pointer"
-            >
-              Close
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-2 px-4 py-3">
-            {(
-              [
-                ["1y", "Year"],
-                ["1m", "Month"],
-                ["1w", "Week"],
-                ["1d", "Day"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setRange(id)}
-                aria-pressed={range === id}
-                className={`rounded-lg px-3 py-2 text-sm font-black cursor-pointer ${
-                  range === id ? "bg-brand text-gray-900" : "bg-slate-100 text-gray-700"
-                }`}
-              >
-                {label}
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+            <div className="flex items-center justify-between bg-black px-4 py-3">
+              <h2 className="flex items-center gap-2 text-base font-bold text-white">
+                <MetalBars metal={openChart} />
+                {openChart === "gold" ? "Gold" : "Silver"} trading view
+              </h2>
+              <button type="button" onClick={() => setOpenChart(null)} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
+                ✕
               </button>
-            ))}
-          </div>
-          <div className="px-4 pb-4">
-            <InvestChart
-              key={`${openChart}-${range}`}
-              candles={chartCandles}
-              label={openChart === "gold" ? "Gold" : "Silver"}
-              range={range}
-              style="candle"
-              studies={[]}
-              onZoom={(direction) => {
-                const order: InvestRange[] = ["1y", "1m", "1w", "1d"];
-                const index = order.indexOf(range);
-                const next = direction === "in" ? index + 1 : index - 1;
-                setRange(order[Math.max(0, Math.min(order.length - 1, next < 0 ? 0 : next))]);
-              }}
-            />
-            <p className="mt-2 text-xs font-semibold text-gray-500">Drag the chart to look earlier or later.</p>
+            </div>
+            <div className="h-1 bg-brand" />
+            <div className="flex flex-wrap gap-2 px-4 py-3">
+              {(
+                [
+                  ["1y", "Year"],
+                  ["1m", "Month"],
+                  ["1w", "Week"],
+                  ["1d", "Day"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setRange(id)}
+                  aria-pressed={range === id}
+                  className={`rounded-lg px-3 py-2 text-sm font-black cursor-pointer ${
+                    range === id ? "bg-brand text-gray-900" : "bg-slate-100 text-gray-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {(() => {
+              const quote = board?.quotes.find((item) => item.asset_id === openChart);
+              const days = board ? daysFor(board, openChart) : [];
+              const previous = days.length > 1 ? days[days.length - 2] : null;
+              const price = quote ? Number(quote.price_usd) : 0;
+              const change = previous ? price - Number(previous.close_usd) : 0;
+              const holding = account?.holdings.find((item) => item.asset_id === openChart);
+              const wholeOwned = Math.floor(holding ? Number(holding.ounces) : 0);
+              const up = change >= 0;
+              return (
+                <>
+                  <div className="px-4 pt-4">
+                    <p className="flex items-center gap-2 text-3xl font-black text-gray-900">
+                      {price ? formatSpot(price) : "—"}
+                      {previous && (
+                        <span className={up ? "text-money" : "text-scarlet"} aria-label={up ? "Up" : "Down"}>
+                          {up ? "▲" : "▼"}
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Per ounce</p>
+                    <p className={`mt-1 text-sm font-black ${up ? "text-money" : "text-scarlet"}`}>
+                      {previous ? (up ? "Up today" : "Down today") : "Price now"}
+                    </p>
+                    <p className="mt-2 text-sm font-bold text-gray-700">
+                      {wholeOwned > 0 ? `You own ${wholeOwned} ${wholeOwned === 1 ? "ounce" : "ounces"}` : "You do not own any yet"}
+                    </p>
+                  </div>
+                  <div className="px-4 pb-4 pt-3">
+                    <InvestChart
+                      key={`${openChart}-${range}`}
+                      candles={chartCandles}
+                      label={openChart === "gold" ? "Gold" : "Silver"}
+                      range={range}
+                      style="candle"
+                      studies={[]}
+                      onZoom={(direction) => {
+                        const order: InvestRange[] = ["1y", "1m", "1w", "1d"];
+                        const index = order.indexOf(range);
+                        const next = direction === "in" ? index + 1 : index - 1;
+                        setRange(order[Math.max(0, Math.min(order.length - 1, next < 0 ? 0 : next))]);
+                      }}
+                    />
+                    <p className="mt-2 text-xs font-semibold text-gray-500">Drag the chart to look earlier or later.</p>
+                  </div>
+                  <div className="space-y-3 border-t border-gray-100 px-4 py-4">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold uppercase text-gray-700">Ounces</label>
+                      <input
+                        ref={popupOunceRef}
+                        type="number"
+                        step="1"
+                        min="1"
+                        inputMode="numeric"
+                        value={ouncesInput[openChart]}
+                        onChange={(event) => {
+                          event.target.setCustomValidity("");
+                          const next = event.target.value.replace(/[^\d]/g, "");
+                          setOuncesInput((current) => ({ ...current, [openChart]: next }));
+                        }}
+                        placeholder="1"
+                        className="w-full rounded border border-gray-300 px-3 py-2 font-mono text-sm text-black focus:border-brand focus:outline-none"
+                      />
+                      <div className="mt-1 flex justify-between text-xs text-gray-500">
+                        <span>Whole ounces only</span>
+                        <span>
+                          Available: <strong>{balanceCents !== null ? formatMoney(balanceCents) : "$—"}</strong>
+                        </span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => trade(openChart, "buy", true)}
+                        className="cursor-pointer rounded-lg bg-money px-3 py-2.5 text-sm font-black text-white shadow-xs hover:bg-money-dark disabled:opacity-50"
+                      >
+                        Buy
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || wholeOwned < 1}
+                        onClick={() => trade(openChart, "sell", true)}
+                        className="cursor-pointer rounded-lg bg-scarlet px-3 py-2.5 text-sm font-black text-white shadow-xs hover:bg-scarlet-dark disabled:cursor-default disabled:opacity-40"
+                      >
+                        Sell
+                      </button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

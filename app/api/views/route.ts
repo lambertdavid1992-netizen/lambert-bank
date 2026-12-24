@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { utcDay } from "@/lib/utc";
 
 const SUPABASE_URL = "https://bucijzexpxsuxvsnwwyu.supabase.co";
 const SUPABASE_ANON =
@@ -15,19 +16,8 @@ function supabaseFor(request: Request) {
 
 type ViewRow = { username: string; content: string; created_at: string };
 
-function adelaideDay(iso: string) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Australia/Adelaide",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
 function viewDay(row: ViewRow) {
-  return row.content.split("|")[2] || adelaideDay(row.created_at);
+  return row.content.split("|")[2] || utcDay(row.created_at);
 }
 
 async function signedInName(supabase: ReturnType<typeof supabaseFor>) {
@@ -104,7 +94,7 @@ export async function POST(request: Request) {
 
   const loaded = await loadViews(supabase, username);
   if (loaded.error) return NextResponse.json({ error: loaded.error }, { status: 400 });
-  const today = adelaideDay(new Date().toISOString());
+  const today = utcDay();
   const already = username.toLowerCase() === me.toLowerCase() || counted(loaded.rows, username).some((row) => {
     return row.username.toLowerCase() === me.toLowerCase() && viewDay(row) === today;
   });

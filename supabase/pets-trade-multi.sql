@@ -335,7 +335,7 @@ begin
   update public.profiles set balance_cents = seller_balance + trade.cents where username = trade.sender_username;
   update public.pet_trades set status = 'accepted' where id = trade.id;
 
-  stamp := coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'));
+  stamp := coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'));
   select coalesce(sum(copies), 1) into item_count from public.pet_trade_items where trade_id = trade.id;
   label := case
     when item_count <= 1 then public.deez_pet_label(trade.pet_no) || ' - ' || public.deez_variation_label(trade.variation)

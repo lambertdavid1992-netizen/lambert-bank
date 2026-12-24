@@ -11,6 +11,7 @@ import { GemMember, gemBorderStyle, ProfileBalance, TimeRankBadge, useFitProfile
 import { useSessionTimer } from "@/components/SessionTimerProvider";
 import { openPayDialog } from "@/components/PaySomeone";
 import { isHiddenThought, pushAlert, THREAD_POST_CHAR_LIMIT } from "@/lib/socialUpgrade";
+import { utcDateTime } from "@/lib/utc";
 import { clipGraphemes } from "@/lib/composer";
 import ThreadWriteBox from "@/components/ThreadWriteBox";
 import { loadAccountProfile, retireReplacedAvatar, saveProfilePhoto } from "@/lib/profilePhoto";
@@ -876,20 +877,7 @@ function ProfileContent() {
     });
   };
 
-  const formatTimestamp = (isoString: string) => {
-    const date = new Date(isoString);
-    if (isNaN(date.getTime())) return "";
-    return date
-      .toLocaleDateString("en-AU", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      })
-      .toLowerCase();
-  };
+  const formatTimestamp = (isoString: string) => utcDateTime(isoString);
 
   const ownerThoughts = posts.filter(
     (post) => post.username.toLowerCase() === profile?.username?.toLowerCase()

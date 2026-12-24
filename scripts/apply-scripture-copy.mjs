@@ -27,7 +27,7 @@ const url = env.NEXT_PUBLIC_SUPABASE_URL || "https://bucijzexpxsuxvsnwwyu.supaba
 const dbUrl = env.DATABASE_URL || env.SUPABASE_DB_URL || env.POSTGRES_URL;
 const sql = readFileSync(resolve(process.cwd(), "supabase/scripture-copy.sql"), "utf8");
 const checkSql = `
-  select (timezone('Australia/Broken_Hill', now()))::date as day,
+  select (timezone('UTC', now()))::date as day,
          (select public.claim_scripture_copy(0, 'check')) as guest
 `;
 

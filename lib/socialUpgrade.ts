@@ -1,5 +1,6 @@
 import { parseForwardLink } from "@/lib/forwardLink";
 import { formatMoney } from "@/lib/money";
+import { utcStamp } from "@/lib/utc";
 
 export const CARD_PREFIX = "DEEZCARD|";
 export const GIFT_PREFIX = "DEEZGIFT|";
@@ -178,9 +179,9 @@ export function ageFromDob(dob?: string | null): number | null {
   const born = new Date(dob);
   if (Number.isNaN(born.getTime())) return null;
   const today = new Date();
-  let age = today.getFullYear() - born.getFullYear();
-  const month = today.getMonth() - born.getMonth();
-  if (month < 0 || (month === 0 && today.getDate() < born.getDate())) age -= 1;
+  let age = today.getUTCFullYear() - born.getUTCFullYear();
+  const month = today.getUTCMonth() - born.getUTCMonth();
+  if (month < 0 || (month === 0 && today.getUTCDate() < born.getUTCDate())) age -= 1;
   return age;
 }
 
@@ -333,16 +334,7 @@ export function isBoosted(until?: string | null): boolean {
 }
 
 export function stamp(): string {
-  const now = new Date();
-  const datePart = now.toLocaleDateString("en-AU", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-  const timePart = now
-    .toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true })
-    .toLowerCase();
-  return `${datePart}, ${timePart}`;
+  return utcStamp();
 }
 
 export function txnId(): string {

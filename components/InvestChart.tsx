@@ -67,13 +67,13 @@ export default function InvestChart({ candles, label, range, style, studies, sel
 
   const drawing = useMemo(() => {
     if (drawn.length < 2) return null;
-    const width = 860;
+    const width = 420;
     const height = studies.includes("volume") ? 340 : 300;
     const volumeTop = 250;
-    const padL = 58;
-    const padR = 16;
+    const padL = 78;
+    const padR = 12;
     const padT = 16;
-    const padB = studies.includes("volume") ? 108 : 36;
+    const padB = studies.includes("volume") ? 112 : 40;
     const closes = drawn.map((candle) => candle.close);
     const extras: number[] = [];
     if (!compareOn && studies.includes("sma20")) extras.push(...sma(closes, 20).filter((value): value is number => value != null));
@@ -118,18 +118,21 @@ export default function InvestChart({ candles, label, range, style, studies, sel
     );
   }
 
-  const ticks = 5;
-  const timeMarks = [0, Math.floor(drawn.length / 3), Math.floor((drawn.length * 2) / 3), drawn.length - 1];
+  const ticks = 4;
+  const timeMarks = [0, Math.floor(drawn.length / 2), drawn.length - 1];
 
   return (
-    <div>
+    <div className="select-none">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${drawing.width} ${drawing.height}`}
-        className="h-[22rem] w-full cursor-grab rounded-lg bg-[#0f1419] active:cursor-grabbing"
+        className="h-[22rem] w-full cursor-grab touch-none select-none rounded-lg bg-[#0f1419] active:cursor-grabbing"
+        style={{ userSelect: "none", WebkitUserSelect: "none" }}
         role="img"
         aria-label={`${label} ${style} chart`}
         onPointerDown={(event) => {
+          event.preventDefault();
+          window.getSelection()?.removeAllRanges();
           dragRef.current = { x: event.clientX, offset: endOffset, moved: false };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
@@ -150,6 +153,8 @@ export default function InvestChart({ candles, label, range, style, studies, sel
         }}
         onPointerMove={(event) => {
           if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          event.preventDefault();
+          window.getSelection()?.removeAllRanges();
           const delta = event.clientX - dragRef.current.x;
           if (Math.abs(delta) > 4) dragRef.current.moved = true;
           const shift = Math.round(delta / Math.max(drawing.candleW, 6));
@@ -164,7 +169,7 @@ export default function InvestChart({ candles, label, range, style, studies, sel
           return (
             <g key={`h-${index}`}>
               <line x1={drawing.padL} x2={drawing.width - drawing.padR} y1={y} y2={y} stroke="#243040" strokeWidth="1" />
-              <text x={drawing.padL - 6} y={y + 3} textAnchor="end" fill="#9aa7b5" fontSize="10">
+              <text x={drawing.padL - 8} y={y + 4} textAnchor="end" fill="#f3f4f6" fontSize="13" fontWeight="700">
                 {compareOn ? `${price.toFixed(1)}` : formatSpot(price)}
               </text>
             </g>
@@ -180,7 +185,7 @@ export default function InvestChart({ candles, label, range, style, studies, sel
               stroke="#243040"
               strokeWidth="1"
             />
-            <text x={drawing.xAt(index)} y={drawing.height - 10} textAnchor="middle" fill="#9aa7b5" fontSize="10">
+            <text x={drawing.xAt(index)} y={drawing.height - 12} textAnchor="middle" fill="#f3f4f6" fontSize="13" fontWeight="700">
               {formatAxisLabel(drawn[index].at, range)}
             </text>
           </g>

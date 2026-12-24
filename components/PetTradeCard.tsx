@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
 import { armSounds } from "@/lib/sfx";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
+import { utcStamp } from "@/lib/utc";
 
 function PetTradeOfferArt({ petNo, variation }: { petNo: number; variation: number }) {
   const look = petLook(petNo, variation);
@@ -23,10 +24,7 @@ function PetTradeOfferArt({ petNo, variation }: { petNo: number; variation: numb
 }
 
 function stamp() {
-  const now = new Date();
-  const datePart = now.toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
-  const timePart = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-  return `${datePart}, ${timePart}`;
+  return utcStamp();
 }
 
 export function PetTradeCard({

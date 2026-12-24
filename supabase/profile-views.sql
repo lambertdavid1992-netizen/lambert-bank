@@ -1,4 +1,4 @@
--- One counted profile view per person per Adelaide day.
+-- One counted profile view per person per UTC day.
 -- The public total is that count. The name list is only for the profile owner.
 
 create index if not exists posts_profile_views_idx
@@ -18,7 +18,7 @@ set search_path = public
 as $$
   select count(*)::bigint from (
     select lower(username) as viewer,
-           coalesce(nullif(split_part(content, '|', 3), ''), to_char(timezone('Australia/Adelaide', created_at), 'YYYY-MM-DD')) as day
+           coalesce(nullif(split_part(content, '|', 3), ''), to_char(timezone('UTC', created_at), 'YYYY-MM-DD')) as day
     from public.posts
     where content like 'DEEZVIEW|%'
       and lower(profile_username) = lower(coalesce(p_username, ''))
@@ -43,7 +43,7 @@ begin
   from (
     select distinct on (
       lower(p.username),
-      coalesce(nullif(split_part(p.content, '|', 3), ''), to_char(timezone('Australia/Adelaide', p.created_at), 'YYYY-MM-DD'))
+      coalesce(nullif(split_part(p.content, '|', 3), ''), to_char(timezone('UTC', p.created_at), 'YYYY-MM-DD'))
     )
       p.username,
       p.created_at as viewed_at
@@ -53,7 +53,7 @@ begin
       and lower(p.username) <> lower(p.profile_username)
     order by
       lower(p.username),
-      coalesce(nullif(split_part(p.content, '|', 3), ''), to_char(timezone('Australia/Adelaide', p.created_at), 'YYYY-MM-DD')),
+      coalesce(nullif(split_part(p.content, '|', 3), ''), to_char(timezone('UTC', p.created_at), 'YYYY-MM-DD')),
       p.created_at
   ) v
   order by v.viewed_at desc;
@@ -67,7 +67,7 @@ set search_path = public
 as $$
 declare
   me text := public.deez_my_username();
-  day text := to_char(timezone('Australia/Adelaide', now()), 'YYYY-MM-DD');
+  day text := to_char(timezone('UTC', now()), 'YYYY-MM-DD');
 begin
   if coalesce(me, '') = '' then
     raise exception 'Sign in to view profiles.' using errcode = '42501';
@@ -83,7 +83,7 @@ begin
       where content like 'DEEZVIEW|%'
         and lower(profile_username) = lower(p_username)
         and lower(username) = lower(me)
-        and coalesce(nullif(split_part(content, '|', 3), ''), to_char(timezone('Australia/Adelaide', created_at), 'YYYY-MM-DD')) = day
+        and coalesce(nullif(split_part(content, '|', 3), ''), to_char(timezone('UTC', created_at), 'YYYY-MM-DD')) = day
     );
   end if;
   return public.profile_view_total(p_username);

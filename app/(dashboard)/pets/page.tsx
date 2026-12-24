@@ -35,6 +35,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { readSession } from "@/lib/authSession";
 import { formatMoney } from "@/lib/money";
+import { utcStamp } from "@/lib/utc";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
 import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
@@ -97,10 +98,7 @@ type PetsTab = (typeof PETS_TABS)[number]["id"];
 const CARE_ACTIONS: PetCareAction[] = ["water", "feed", "play", "train"];
 
 function stamp() {
-  const now = new Date();
-  const datePart = now.toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
-  const timePart = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-  return `${datePart}, ${timePart}`;
+  return utcStamp();
 }
 
 function AgingName({ age }: { age: number }) {

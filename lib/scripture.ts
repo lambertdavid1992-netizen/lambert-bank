@@ -1,3 +1,5 @@
+import { utcDay } from "@/lib/utc";
+
 export type ScripturePassage = { text: string; cite: string };
 
 export const SCRIPTURES: ScripturePassage[] = [
@@ -3461,15 +3463,10 @@ export const SCRIPTURES: ScripturePassage[] = [
 
 /** Calendar day in the same zone the server uses for scripture claims. */
 export function brokenHillDay(now = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Australia/Broken_Hill",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
+  return utcDay(now);
 }
 
-/** Every verse, ordered so the sequence changes with the Broken Hill day. */
+/** Every verse, ordered so the sequence changes with the UTC day. */
 export function dailyScriptureIndexes(day = brokenHillDay()) {
   const ids = SCRIPTURES.map((_, index) => index);
   let seed = 2166136261;

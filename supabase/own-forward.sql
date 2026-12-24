@@ -114,7 +114,7 @@ begin
   end if;
   v_s := public.deez_txn_id();
   v_r := public.deez_txn_id();
-  v_stamp := to_char(now() at time zone 'Australia/Adelaide', 'DD Mon YYYY, HH12:MI am');
+  v_stamp := to_char(now() at time zone 'UTC', 'DD Mon YYYY, HH12:MI am "UTC"');
   perform public.deez_charge(v_me.me_id, v_me.me_name, v_author, 50, v_stamp, v_s, v_r);
   v_title_to := case when p_kind = 'photo' then 'Viewed photo by @' else 'Viewed thread by @' end || v_author;
   v_title_from := case when p_kind = 'photo' then 'Photo view from @' else 'Thread view from @' end || v_me.me_name;

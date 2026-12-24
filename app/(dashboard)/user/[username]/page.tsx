@@ -13,6 +13,7 @@ import { membershipSeconds, useSessionTimer } from "@/components/SessionTimerPro
 import GiftPicker from "@/components/GiftPicker";
 import { PetTradeDialog, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { formatCredit, isHiddenThought, loadCard, patchCard, pushAlert, stamp, THREAD_POST_CHAR_LIMIT } from "@/lib/socialUpgrade";
+import { utcDateTime } from "@/lib/utc";
 import { clipGraphemes } from "@/lib/composer";
 import ThreadWriteBox from "@/components/ThreadWriteBox";
 import { addThreadImageToGallery, enqueueGalleryUpload, loadProfileGallery, pinProfilePhoto, snapshotImageFile, uploadGalleryPhoto } from "@/lib/profileGallery";
@@ -1147,20 +1148,7 @@ function UserProfileContent() {
     });
   };
 
-  const formatTimestamp = (isoString: string) => {
-    const date = new Date(isoString);
-    if (isNaN(date.getTime())) return "";
-    return date
-      .toLocaleDateString("en-AU", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      })
-      .toLowerCase();
-  };
+  const formatTimestamp = (isoString: string) => utcDateTime(isoString);
 
   if (loading) {
     return <div className="py-20 text-center text-xs font-semibold text-gray-500">Loading User Profile...</div>;

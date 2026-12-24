@@ -383,7 +383,7 @@ begin
     'DEBIT',
     price,
     curr_balance - price,
-    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'))
+    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'))
   );
 
   return public.deez_pet_state();
@@ -470,7 +470,7 @@ begin
     'CREDIT',
     payout,
     curr_balance + payout,
-    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'))
+    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'))
   );
 
   return public.deez_pet_state();
@@ -636,7 +636,7 @@ begin
     'DEBIT',
     price,
     curr_balance - price,
-    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'))
+    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'))
   );
 
   return public.deez_pet_state();
@@ -705,7 +705,7 @@ begin
     'DEBIT',
     price,
     curr_balance - price,
-    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'))
+    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'))
   );
 
   return public.deez_pet_state();
@@ -771,7 +771,7 @@ begin
     'DEBIT',
     price,
     curr_balance - price,
-    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('Australia/Adelaide', now()), 'DD Mon YYYY, HH12:MI am'))
+    coalesce(nullif(btrim(p_timestamp_str), ''), to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'))
   );
 
   return public.deez_pet_state();

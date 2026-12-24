@@ -81,6 +81,7 @@ import {
   pushAlert,
   stamp,
 } from "@/lib/socialUpgrade";
+import { utcDateTime, utcTime } from "@/lib/utc";
 import type { ChatItemKind } from "@/lib/chatLedger";
 import { gemBorderStyle } from "@/components/ProfileRanks";
 import { removalNotice, removedLine } from "@/lib/removalNotice";
@@ -1639,7 +1640,7 @@ function MessagesPageContent() {
       if (!voiceKeepRef.current || !chunks.length) return;
       const type = (recorder.mimeType || mimeType || "audio/webm").split(";")[0];
       const ext = type === "audio/mp4" ? "m4a" : type === "audio/ogg" ? "ogg" : "webm";
-      const label = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }).replace(/:/g, ".");
+      const label = utcTime(new Date()).replace(" UTC", "").replace(/:/g, ".");
       queueFiles([new File([new Blob(chunks, { type })], `Voice note ${label}.${ext}`, { type })], { voice: true });
     };
     voiceRecorderRef.current = recorder;
@@ -2942,16 +2943,7 @@ function MessagesPageContent() {
                         }`}
                       >
                         <span>
-                          {new Date(msg.created_at)
-                            .toLocaleString("en-AU", {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                              hour: "numeric",
-                              minute: "2-digit",
-                              hour12: true,
-                            })
-                            .toLowerCase()}
+                          {utcDateTime(msg.created_at)}
                         </span>
                         {isMe && (
                           <span className={`font-bold ${msg.is_read ? "text-black" : "text-gray-400"}`}>

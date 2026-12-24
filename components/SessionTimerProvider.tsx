@@ -5,6 +5,7 @@ import { createBrowserClient } from "@supabase/ssr";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { PET_ECONOMY_EVENT, type PetEconomyState } from "@/lib/pets";
 import { profileNeedsDetails } from "@/lib/profileSetup";
+import { utcStamp } from "@/lib/utc";
 
 const MAX_ALLOWED_SECONDS = 200000 * 86400; // 200,000 days ceiling to prevent bigint overflow
 const MAX_ALLOWED_MS = MAX_ALLOWED_SECONDS * 1000;
@@ -197,10 +198,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       const rand = Math.floor(1000 + Math.random() * 9000);
       const txnId = `TXN-${timeSlice}-${rand}`;
       
-      const now = new Date();
-      const datePart = now.toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
-      const timePart = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-      const timestampStr = `${datePart}, ${timePart}`;
+      const timestampStr = utcStamp();
 
       const clientSeconds = Math.floor(accumulatedMs / 1000);
 

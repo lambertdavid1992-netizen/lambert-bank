@@ -6,6 +6,7 @@ import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import { parseGift, parsePhotoComment, parsePhotoReply } from "@/lib/socialUpgrade";
 import { readSession } from "@/lib/authSession";
+import { utcDay } from "@/lib/utc";
 
 interface AlertItem {
   id: string;
@@ -65,7 +66,7 @@ export default function NotificationsPage() {
       const seenViews = new Set<string>();
       views?.forEach((row: { id: string; content: string; created_at: string }) => {
         const name = row.content.split("|")[1] || "";
-        const day = row.content.split("|")[2] || new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Adelaide", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(row.created_at));
+        const day = row.content.split("|")[2] || utcDay(row.created_at);
         const key = `${name.toLowerCase()}|${day}`;
         if (!name || name.toLowerCase() === username.toLowerCase() || seenViews.has(key)) return;
         seenViews.add(key);

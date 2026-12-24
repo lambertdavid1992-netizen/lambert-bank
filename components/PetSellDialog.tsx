@@ -7,12 +7,10 @@ import { createClient } from "@/lib/supabase/client";
 import { formatRetail } from "@/lib/money";
 import { normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
 import { finishPetSalePayout, holdPetSalePayout } from "@/lib/moneySounds";
+import { utcStamp } from "@/lib/utc";
 
 function stamp() {
-  const now = new Date();
-  const datePart = now.toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
-  const timePart = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-  return `${datePart}, ${timePart}`;
+  return utcStamp();
 }
 
 type OwnedPet = { petNo: number; variation: number; copies: number; points: number };

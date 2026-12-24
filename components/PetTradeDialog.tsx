@@ -9,12 +9,10 @@ import { createClient } from "@/lib/supabase/client";
 import { formatRetail } from "@/lib/money";
 import { normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
 import { paymentIdPrefix } from "@/lib/search";
+import { utcStamp } from "@/lib/utc";
 
 function stamp() {
-  const now = new Date();
-  const datePart = now.toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
-  const timePart = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-  return `${datePart}, ${timePart}`;
+  return utcStamp();
 }
 
 function dollarsToCents(value: string) {

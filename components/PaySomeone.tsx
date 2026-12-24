@@ -5,6 +5,7 @@ import Handle, { atName } from "@/components/AdminBadge";
 import { createBrowserClient } from "@supabase/ssr";
 import Wordmark from "@/components/Wordmark";
 import { formatDollars, formatMoney } from "@/lib/money";
+import { utcStamp } from "@/lib/utc";
 import { aimDebit, debitSeen, showDebit } from "@/lib/replyCharge";
 import MoneyRise from "@/components/MoneyRise";
 import { openSiteNotice } from "@/components/SiteNotice";
@@ -29,14 +30,7 @@ function formatCurrency(cents: number) {
 }
 
 function stamp(numericDay = false) {
-  const now = new Date();
-  const datePart = now.toLocaleDateString("en-AU", {
-    day: "2-digit",
-    month: numericDay ? "2-digit" : "short",
-    year: "numeric",
-  });
-  const timePart = now.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-  return `${datePart}, ${timePart}`;
+  return utcStamp(new Date(), numericDay);
 }
 
 function txnId() {

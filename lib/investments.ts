@@ -96,6 +96,7 @@ export function formatDayLabel(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleString("en-US", {
+    timeZone: "UTC",
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -108,15 +109,15 @@ export function formatAxisLabel(iso: string, range: InvestRange) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   if (range === "1h" || range === "1d") {
-    return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    return date.toLocaleTimeString("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit" });
   }
   if (range === "1w") {
-    return date.toLocaleString("en-US", { weekday: "short", hour: "numeric" });
+    return date.toLocaleString("en-US", { timeZone: "UTC", weekday: "short", hour: "numeric" });
   }
   if (range === "1m") {
-    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return date.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
   }
-  return date.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+  return date.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", year: "2-digit" });
 }
 
 export function dayKey(iso: string) {
