@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   bollinger,
   ema,
@@ -26,6 +26,7 @@ type Props = {
   onSelect?: (candle: InvestCandle) => void;
   onHover?: (candle: InvestCandle | null) => void;
   onZoom?: (direction: "in" | "out") => void;
+  fill?: boolean;
 };
 
 function linePath(points: Array<number | null>, xAt: (index: number) => number, yAt: (price: number) => number) {
@@ -40,7 +41,7 @@ function linePath(points: Array<number | null>, xAt: (index: number) => number, 
     .join(" ");
 }
 
-export default function InvestChart({ candles, label, range, style, studies, selectedAt, compare, compareOn, onSelect, onHover, onZoom }: Props) {
+export default function InvestChart({ candles, label, range, style, studies, selectedAt, compare, compareOn, onSelect, onHover, onZoom, fill = false }: Props) {
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [endOffset, setEndOffset] = useState(0);
   const [marks, setMarks] = useState<number[]>([]);
@@ -49,23 +50,31 @@ export default function InvestChart({ candles, label, range, style, studies, sel
   const dragRef = useRef({ x: 0, offset: 0, moved: false });
   const [size, setSize] = useState({ width: 420, height: 300 });
   const full = style === "heikin" ? heikinAshi(candles) : candles;
-  const windowSize = full.length > 28 ? Math.min(full.length, Math.max(24, Math.round(size.width / 8))) : full.length;
+  const fitted = Math.max(24, Math.round(size.width / 8));
+  const windowSize = full.length > 28 ? Math.min(full.length, fitted, Math.max(24, full.length - 8)) : full.length;
   const start = Math.max(0, full.length - windowSize - endOffset);
   const drawn = full.slice(start, Math.max(start + 1, full.length - endOffset));
+
+  useEffect(() => {
+    setEndOffset(0);
+    setMarks([]);
+  }, [range, label]);
 
   useLayoutEffect(() => {
     const node = wrapRef.current;
     if (!node) return;
     const update = () => {
       const width = Math.max(280, Math.round(node.clientWidth));
-      const height = Math.round(Math.max(260, Math.min(460, width * 0.5)));
+      const height = fill
+        ? Math.max(160, Math.round(node.clientHeight))
+        : Math.round(Math.max(260, Math.min(460, width * 0.5)));
       setSize((current) => (current.width === width && current.height === height ? current : { width, height }));
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [drawn.length]);
+  }, [drawn.length, fill]);
 
   const drawing = useMemo(() => {
     if (drawn.length < 2) return null;
@@ -114,13 +123,16 @@ export default function InvestChart({ candles, label, range, style, studies, sel
 
   if (!drawing) {
     return (
-      <div ref={wrapRef} className="flex h-72 items-center justify-center rounded-lg bg-slate-50 text-xs font-semibold text-gray-500">
+      <div ref={wrapRef} className={`flex items-center justify-center rounded-lg bg-slate-50 text-xs font-semibold text-gray-500 ${fill ? "h-full min-h-0 overflow-hidden" : "h-72"}`}>
         Chart history is still loading.
       </div>
     );
   }
 
-  const ticks = size.width < 420 ? 3 : size.width < 720 ? 4 : size.width < 1000 ? 5 : 7;
+  const ticks = Math.max(
+    size.width < 420 ? 3 : size.width < 720 ? 4 : size.width < 1000 ? 5 : 7,
+    size.height < 240 ? 3 : size.height < 400 ? 5 : size.height < 620 ? 7 : 9,
+  );
   const timeSlots = size.width < 420 ? 3 : size.width < 720 ? 4 : size.width < 1000 ? 6 : 8;
   const timeMarks = Array.from({ length: Math.min(timeSlots, drawn.length) }, (_, index) =>
     Math.round((index * (drawn.length - 1)) / Math.max(1, Math.min(timeSlots, drawn.length) - 1)),
@@ -150,7 +162,7 @@ export default function InvestChart({ candles, label, range, style, studies, sel
   };
 
   return (
-    <div ref={wrapRef} className="select-none">
+    <div ref={wrapRef} className={`select-none ${fill ? "h-full min-h-0 overflow-hidden" : ""}`}>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${drawing.width} ${drawing.height}`}
