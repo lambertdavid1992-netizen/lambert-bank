@@ -176,17 +176,30 @@ begin
   if v_name is null or v_url is null or btrim(v_url) = '' then
     return null;
   end if;
+  perform pg_advisory_xact_lock(hashtext('ensure_profile_photo:' || lower(v_name)));
+
   select id into v_id
   from public.profile_gallery
   where lower(profile_username) = lower(v_name)
     and image_url = v_url
+  order by created_at asc, id asc
   limit 1;
   if v_id is not null then
     return v_id;
   end if;
-  insert into public.profile_gallery (profile_username, username, image_url)
-  values (v_name, v_name, v_url)
-  returning id into v_id;
+  begin
+    insert into public.profile_gallery (profile_username, username, image_url)
+    values (v_name, v_name, v_url)
+    returning id into v_id;
+  exception
+    when unique_violation then
+      select id into v_id
+      from public.profile_gallery
+      where lower(profile_username) = lower(v_name)
+        and image_url = v_url
+      order by created_at asc, id asc
+      limit 1;
+  end;
   return v_id;
 end;
 $$;

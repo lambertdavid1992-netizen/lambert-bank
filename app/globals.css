@@ -561,36 +561,18 @@ img[src*="/notoemoji/"],
   background-size: cover;
 }
 
-.pet-stage-wash {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 50% 56%, rgba(255, 255, 255, 0.42), rgba(var(--pet-wash), 0.94) 46%, rgb(var(--pet-wash)) 74%);
-  animation: pet-stage-wash 0.9s ease forwards;
+.pet-stage-image.is-age-in {
+  animation: pet-stage-fade-in 0.9s ease forwards;
 }
 
-@keyframes pet-stage-wash {
-  0% { opacity: 0; }
-  38% { opacity: 1; }
-  52% { opacity: 1; }
-  100% { opacity: 0; }
+@keyframes pet-stage-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .pet-master-aura.is-idle {
   transform-origin: center bottom;
   animation: pet-raise-idle 2.8s ease-in-out infinite;
-}
-
-.pet-master-aura.is-aura-small .pet-master-aura-video {
-  transform: scale(1.05);
-  transform-origin: center bottom;
-}
-
-.pet-master-aura.is-aura-large .pet-master-aura-video {
-  transform: scale(1.22);
-  transform-origin: center center;
 }
 
 .pet-master-aura-video,
@@ -607,23 +589,14 @@ img[src*="/notoemoji/"],
   height: 100%;
   object-fit: cover;
   mix-blend-mode: screen;
-  transform: scale(1.28);
-  transform-origin: center bottom;
-}
-
-.pet-master-aura-video.is-aura-front {
-  z-index: 4;
-  filter: brightness(0.48);
+  transform-origin: var(--aura-ox, 50%) var(--aura-oy, 50%);
+  transform: translate(var(--aura-dx, 0%), var(--aura-dy, 0%)) scale(var(--aura-scale, 1));
 }
 
 .pet-master-aura video.pet-master-aura-video {
   z-index: 2;
   opacity: 0;
   transition: opacity 0.7s ease;
-}
-
-.pet-master-aura video.pet-master-aura-video.is-aura-front {
-  z-index: 5;
 }
 
 .pet-master-aura video.pet-master-aura-video.is-ready {
@@ -886,16 +859,12 @@ img[src*="/notoemoji/"],
   .pet-age-layer.is-age-out,
   .pet-master-aura.is-idle,
   .pet-master-aura-video.is-age-out,
-  .pet-stage-wash,
+  .pet-stage-image.is-age-in,
   .pet-age-name {
     animation: none;
   }
 
   .pet-master-aura video.pet-master-aura-video {
     transition: none;
-  }
-
-  .pet-stage-wash {
-    display: none;
   }
 }

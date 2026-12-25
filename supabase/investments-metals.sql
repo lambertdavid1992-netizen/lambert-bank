@@ -315,6 +315,7 @@ create table if not exists public.invest_lots (
   id bigint generated always as identity primary key,
   username text not null,
   asset_id text not null,
+  ounces bigint not null default 1,
   cost_cents bigint not null,
   stop_usd numeric(18, 6),
   take_usd numeric(18, 6),
@@ -323,9 +324,20 @@ create table if not exists public.invest_lots (
   sold_at timestamptz,
   sold_cents bigint,
   constraint invest_lots_asset_chk check (asset_id in ('gold', 'silver')),
+  constraint invest_lots_ounces_chk check (ounces >= 1),
   constraint invest_lots_cost_chk check (cost_cents >= 0),
   constraint invest_lots_sold_chk check (sold_cents is null or sold_cents >= 0)
 );
+
+alter table public.invest_lots add column if not exists ounces bigint not null default 1;
+alter table public.invest_lots alter column ounces type bigint;
+
+do $$
+begin
+  alter table public.invest_lots add constraint invest_lots_ounces_chk check (ounces >= 1);
+exception when duplicate_object then
+  null;
+end $$;
 
 create index if not exists invest_holdings_username_idx on public.invest_holdings (username);
 create index if not exists invest_alerts_username_idx on public.invest_alerts (username);
@@ -363,12 +375,10 @@ set search_path = public
 as $$
 declare
   holding record;
-  held integer;
-  open_count integer;
-  need integer;
+  held bigint;
+  open_ounces bigint;
+  need bigint;
   remaining bigint;
-  lot_cost bigint;
-  i integer;
 begin
   if p_user is null or p_user = '' then
     return;
@@ -379,7 +389,7 @@ begin
     where lower(h.username) = lower(p_user)
     for update
   loop
-    held := floor(coalesce(holding.ounces, 0))::integer;
+    held := floor(coalesce(holding.ounces, 0))::bigint;
     if held < 1 then
       update public.invest_lots
       set sold_at = coalesce(sold_at, now())
@@ -388,12 +398,12 @@ begin
         and sold_at is null;
       continue;
     end if;
-    select count(*)::integer into open_count
+    select coalesce(sum(ounces), 0)::bigint into open_ounces
     from public.invest_lots
     where lower(username) = lower(holding.username)
       and asset_id = holding.asset_id
       and sold_at is null;
-    need := held - coalesce(open_count, 0);
+    need := held - coalesce(open_ounces, 0);
     if need > 0 then
       select coalesce(holding.cost_cents, 0) - coalesce(sum(cost_cents), 0) into remaining
       from public.invest_lots
@@ -403,11 +413,8 @@ begin
       if remaining < 0 then
         remaining := 0;
       end if;
-      for i in 1..need loop
-        lot_cost := case when i < need then remaining / need else remaining - (remaining / need) * (need - 1) end;
-        insert into public.invest_lots (username, asset_id, cost_cents, stop_usd, take_usd)
-        values (holding.username, holding.asset_id, lot_cost, holding.stop_usd, holding.take_usd);
-      end loop;
+      insert into public.invest_lots (username, asset_id, ounces, cost_cents, stop_usd, take_usd)
+      values (holding.username, holding.asset_id, need, remaining, holding.stop_usd, holding.take_usd);
     end if;
     update public.invest_holdings
     set stop_usd = null, take_usd = null
@@ -449,6 +456,7 @@ begin
       select json_agg(json_build_object(
         'id', l.id,
         'asset_id', l.asset_id,
+        'ounces', l.ounces,
         'cost_cents', l.cost_cents,
         'stop_usd', l.stop_usd,
         'take_usd', l.take_usd,
@@ -477,8 +485,9 @@ $$;
 
 drop function if exists public.deez_invest_trade(text, text, bigint);
 drop function if exists public.deez_invest_trade(text, text, integer);
+drop function if exists public.deez_invest_trade(text, text, integer, numeric, numeric, boolean);
 
-create or replace function public.deez_invest_trade(p_asset text, p_side text, p_ounces integer, p_stop numeric default null, p_take numeric default null, p_protect boolean default false)
+create or replace function public.deez_invest_trade(p_asset text, p_side text, p_ounces bigint, p_stop numeric default null, p_take numeric default null, p_protect boolean default false)
 returns json
 language plpgsql
 security definer
@@ -497,9 +506,11 @@ declare
   balance bigint;
   next_balance bigint;
   txn_id text;
-  lot_cost bigint;
-  lot_n integer;
-  closed integer;
+  lot_take bigint;
+  lot_cost_take bigint;
+  need_left bigint;
+  closed bigint;
+  to_pending bigint;
   lot record;
 begin
   select username into me from public.profiles where user_id = auth.uid();
@@ -573,25 +584,23 @@ begin
     values (
       txn_id,
       me,
-      'Bought ' || initcap(p_asset) || ' · ' || ounces::int || case when ounces = 1 then ' ounce' else ' ounces' end,
+      'Bought ' || initcap(p_asset) || ' · ' || ounces::bigint || case when ounces = 1 then ' ounce' else ' ounces' end,
       'Debit',
       'DEBIT',
       spend,
       next_balance,
       to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"')
     );
-    for lot_n in 1..p_ounces loop
-      lot_cost := case when lot_n < p_ounces then spend / p_ounces else spend - (spend / p_ounces) * (p_ounces - 1) end;
-      insert into public.invest_lots (username, asset_id, cost_cents, stop_usd, take_usd, buy_txn_id)
-      values (
-        me,
-        p_asset,
-        lot_cost,
-        case when p_protect then p_stop else null end,
-        case when p_protect then p_take else null end,
-        txn_id
-      );
-    end loop;
+    insert into public.invest_lots (username, asset_id, ounces, cost_cents, stop_usd, take_usd, buy_txn_id)
+    values (
+      me,
+      p_asset,
+      p_ounces,
+      spend,
+      case when p_protect then p_stop else null end,
+      case when p_protect then p_take else null end,
+      txn_id
+    );
   else
     if held < ounces then
       raise exception 'You do not hold enough to sell that amount.';
@@ -599,41 +608,60 @@ begin
     sold := ounces;
     cost_out := 0;
     closed := 0;
+    need_left := p_ounces;
     for lot in
-      select l.id, l.cost_cents
+      select l.id, l.cost_cents, l.ounces
       from public.invest_lots l
       where lower(l.username) = lower(me)
         and l.asset_id = p_asset
         and l.sold_at is null
       order by l.bought_at, l.id
-      limit p_ounces
       for update
     loop
-      update public.invest_lots
-      set sold_at = now(), sold_cents = round(spot * 100)::bigint
-      where id = lot.id;
-      cost_out := cost_out + lot.cost_cents;
-      closed := closed + 1;
+      exit when need_left <= 0;
+      lot_take := least(lot.ounces, need_left);
+      lot_cost_take := case
+        when lot_take = lot.ounces then lot.cost_cents
+        else round(lot.cost_cents::numeric * lot_take / lot.ounces)::bigint
+      end;
+      if lot_take = lot.ounces then
+        update public.invest_lots
+        set sold_at = now(), sold_cents = round(lot_take * spot * 100)::bigint
+        where id = lot.id;
+      else
+        update public.invest_lots
+        set ounces = ounces - lot_take,
+            cost_cents = cost_cents - lot_cost_take
+        where id = lot.id;
+      end if;
+      cost_out := cost_out + lot_cost_take;
+      closed := closed + lot_take;
+      need_left := need_left - lot_take;
     end loop;
     if closed <> p_ounces then
       raise exception 'You do not hold enough to sell that amount.';
     end if;
-    next_balance := balance + spend;
-    update public.profiles set balance_cents = next_balance where username = me;
+    if coalesce(public.deez_room(me), 0) < spend then
+      raise exception 'Your wallet and pending balance cannot hold this sale.';
+    end if;
+    select credited.new_balance into next_balance
+    from public.deez_credit_member(me, spend) as credited;
+    to_pending := greatest(spend - (next_balance - balance), 0);
     update public.invest_holdings as h
     set ounces = greatest(0, h.ounces - sold),
         cost_cents = greatest(0, h.cost_cents - cost_out)
     where h.username = me and h.asset_id = p_asset;
-    insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time)
+    insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time, to_pending_cents)
     values (
       'TXN-INV-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12),
       me,
-      'Sold ' || initcap(p_asset) || ' · ' || sold::int || case when sold = 1 then ' ounce' else ' ounces' end,
+      'Sold ' || initcap(p_asset) || ' · ' || sold::bigint || case when sold = 1 then ' ounce' else ' ounces' end,
       'Credit',
       'CREDIT',
       spend,
       next_balance,
-      to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"')
+      to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'),
+      to_pending
     );
   end if;
 
@@ -672,8 +700,8 @@ $$;
 revoke all on function public.deez_invest_account() from public, anon;
 grant execute on function public.deez_invest_account() to authenticated, service_role;
 
-revoke all on function public.deez_invest_trade(text, text, integer, numeric, numeric, boolean) from public, anon;
-grant execute on function public.deez_invest_trade(text, text, integer, numeric, numeric, boolean) to authenticated;
+revoke all on function public.deez_invest_trade(text, text, bigint, numeric, numeric, boolean) from public, anon;
+grant execute on function public.deez_invest_trade(text, text, bigint, numeric, numeric, boolean) to authenticated;
 
 revoke all on function public.deez_invest_alert(text, text, numeric, bigint) from public, anon;
 grant execute on function public.deez_invest_alert(text, text, numeric, bigint) to authenticated;
@@ -869,6 +897,7 @@ declare
   balance bigint;
   spend bigint;
   next_balance bigint;
+  to_pending bigint;
 begin
   select username into me from public.profiles where user_id = auth.uid();
   if me is null then
@@ -890,7 +919,7 @@ begin
   if spot is null or spot <= 0 or quoted < now() - interval '3 minutes' then
     raise exception 'The live USD price is still refreshing. Try again in a moment.';
   end if;
-  spend := round(spot * 100)::bigint;
+  spend := round(lot.ounces * spot * 100)::bigint;
   if spend < 1 then
     raise exception 'The live USD price is still refreshing. Try again in a moment.';
   end if;
@@ -898,32 +927,37 @@ begin
   from public.invest_holdings h
   where h.username = me and h.asset_id = lot.asset_id
   for update;
-  if coalesce(held, 0) < 1 then
+  if coalesce(held, 0) < lot.ounces then
     raise exception 'You do not hold enough to sell that amount.';
   end if;
   select coalesce(balance_cents, 0) into balance
   from public.profiles
   where username = me
   for update;
-  next_balance := balance + spend;
-  update public.profiles set balance_cents = next_balance where username = me;
+  if coalesce(public.deez_room(me), 0) < spend then
+    raise exception 'Your wallet and pending balance cannot hold this sale.';
+  end if;
+  select credited.new_balance into next_balance
+  from public.deez_credit_member(me, spend) as credited;
+  to_pending := greatest(spend - (next_balance - balance), 0);
   update public.invest_lots
   set sold_at = now(), sold_cents = spend
   where id = lot.id;
   update public.invest_holdings
-  set ounces = greatest(0, ounces - 1),
+  set ounces = greatest(0, ounces - lot.ounces),
       cost_cents = greatest(0, cost_cents - lot.cost_cents)
   where username = me and asset_id = lot.asset_id;
-  insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time)
+  insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time, to_pending_cents)
   values (
     'TXN-INV-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12),
     me,
-    'Sold ' || initcap(lot.asset_id) || ' · 1 ounce',
+    'Sold ' || initcap(lot.asset_id) || ' · ' || lot.ounces || case when lot.ounces = 1 then ' ounce' else ' ounces' end,
     'Credit',
     'CREDIT',
     spend,
     next_balance,
-    to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"')
+    to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'),
+    to_pending
   );
   return public.deez_invest_account();
 end;
@@ -944,9 +978,11 @@ declare
   spend bigint;
   reason text;
   next_balance bigint;
+  to_pending bigint;
   stop_level numeric;
   take_level numeric;
   lot_cost bigint;
+  lot_ounces bigint;
   lot_asset text;
   lot_user text;
   lot_id bigint;
@@ -964,8 +1000,8 @@ begin
     if spot is null or spot <= 0 or quoted < now() - interval '3 minutes' then
       continue;
     end if;
-    select l.id, l.username, l.asset_id, l.cost_cents, l.stop_usd, l.take_usd
-    into lot_id, lot_user, lot_asset, lot_cost, stop_level, take_level
+    select l.id, l.username, l.asset_id, l.ounces, l.cost_cents, l.stop_usd, l.take_usd
+    into lot_id, lot_user, lot_asset, lot_ounces, lot_cost, stop_level, take_level
     from public.invest_lots l
     where l.id = lot.id and l.sold_at is null
     for update;
@@ -981,7 +1017,7 @@ begin
     if reason is null then
       continue;
     end if;
-    spend := round(spot * 100)::bigint;
+    spend := round(lot_ounces * spot * 100)::bigint;
     if spend < 1 then
       continue;
     end if;
@@ -989,7 +1025,7 @@ begin
     from public.invest_holdings h
     where h.username = lot_user and h.asset_id = lot_asset
     for update;
-    if coalesce(held, 0) < 1 then
+    if coalesce(held, 0) < lot_ounces then
       update public.invest_lots set sold_at = now(), sold_cents = spend where id = lot_id;
       continue;
     end if;
@@ -997,25 +1033,30 @@ begin
     from public.profiles
     where username = lot_user
     for update;
-    next_balance := balance + spend;
-    update public.profiles set balance_cents = next_balance where username = lot_user;
+    if coalesce(public.deez_room(lot_user), 0) < spend then
+      continue;
+    end if;
+    select credited.new_balance into next_balance
+    from public.deez_credit_member(lot_user, spend) as credited;
+    to_pending := greatest(spend - (next_balance - balance), 0);
     update public.invest_lots
     set sold_at = now(), sold_cents = spend
     where id = lot_id;
     update public.invest_holdings
-    set ounces = greatest(0, ounces - 1),
+    set ounces = greatest(0, ounces - lot_ounces),
         cost_cents = greatest(0, cost_cents - lot_cost)
     where username = lot_user and asset_id = lot_asset;
-    insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time)
+    insert into public.transactions (id, username, title, category, type, cents_amount, balance_after_cents, date_time, to_pending_cents)
     values (
       'TXN-INV-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12),
       lot_user,
-      'Sold ' || initcap(lot_asset) || ' · 1 ounce · ' || reason,
+      'Sold ' || initcap(lot_asset) || ' · ' || lot_ounces || case when lot_ounces = 1 then ' ounce' else ' ounces' end || ' · ' || reason,
       'Credit',
       'CREDIT',
       spend,
       next_balance,
-      to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"')
+      to_char(timezone('UTC', now()), 'DD Mon YYYY, HH12:MI am "UTC"'),
+      to_pending
     );
   end loop;
 end;
@@ -1053,6 +1094,36 @@ begin
   end if;
 exception when others then
   raise notice 'Investment price schedule unavailable: %', sqlerrm;
+end $$;
+
+do $$
+declare
+  grouped record;
+begin
+  for grouped in
+    select min(id) as keep_id,
+           username,
+           asset_id,
+           buy_txn_id,
+           sum(ounces)::bigint as ounces,
+           sum(cost_cents)::bigint as cost_cents
+    from public.invest_lots
+    where sold_at is null
+      and buy_txn_id is not null
+    group by username, asset_id, buy_txn_id
+    having count(*) > 1
+  loop
+    update public.invest_lots
+    set ounces = grouped.ounces,
+        cost_cents = grouped.cost_cents
+    where id = grouped.keep_id;
+    delete from public.invest_lots
+    where sold_at is null
+      and buy_txn_id = grouped.buy_txn_id
+      and lower(username) = lower(grouped.username)
+      and asset_id = grouped.asset_id
+      and id <> grouped.keep_id;
+  end loop;
 end $$;
 
 do $$

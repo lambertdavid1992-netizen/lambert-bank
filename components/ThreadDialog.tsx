@@ -319,8 +319,8 @@ export default function ThreadDialog({
   ) : null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[400] flex items-center justify-center overscroll-none bg-black/80 p-3 font-sans antialiased sm:p-6">
-      <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+    <div className="fixed inset-0 z-[400] flex flex-col overflow-hidden overscroll-none bg-white font-sans antialiased">
+      <div className="relative flex h-full w-full flex-col overflow-hidden bg-white">
         <div className="flex shrink-0 items-start border-b-2 border-brand bg-white shadow-sm">
           <div className="min-w-0 flex-1 px-4 pb-2">
             <div className="flex h-11 items-center gap-3">
@@ -351,7 +351,7 @@ export default function ThreadDialog({
             <button
               type="button"
               onClick={close}
-              className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-tr-xl border-b border-l border-gray-200 bg-white text-xl font-black leading-none text-gray-900"
+              className="flex h-11 w-11 cursor-pointer items-center justify-center border-b border-l border-gray-200 bg-white text-xl font-black leading-none text-gray-900"
               title="Close"
             >
               ✕

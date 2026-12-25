@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { DirectionIcon } from "@/components/ChatLedgerIcon";
+import { petNameOnlyLabel } from "@/lib/pets";
 
 export type PetCareAction = "water" | "feed" | "play" | "train";
 
@@ -108,7 +109,7 @@ export function parsePetCareTxn(title: string): PetCareTxn | null {
   const action = match[1].toLowerCase() as PetCareAction;
   return {
     action,
-    detail: match[2] || "",
+    detail: petNameOnlyLabel(match[2] || ""),
     title: `Pet care · ${match[1]}`,
   };
 }
@@ -117,12 +118,12 @@ export type PetTxn = { title: string; detail: string };
 
 export function parsePetTxn(title: string): PetTxn | null {
   const sale = title.match(/^Pet sale · (.+)$/);
-  if (sale) return { title: "Pet sale", detail: sale[1] };
+  if (sale) return { title: "Pet sale", detail: petNameOnlyLabel(sale[1]) };
   const rehatch = title.match(/^Pet rehatch · (.+)$/);
-  if (rehatch) return { title: "Pet rehatch", detail: rehatch[1] };
+  if (rehatch) return { title: "Pet rehatch", detail: petNameOnlyLabel(rehatch[1]) };
   const collection = title.match(/^Pet collection · (.+)$/);
-  if (collection) return { title: "Pet collection", detail: collection[1] };
+  if (collection) return { title: "Pet collection", detail: petNameOnlyLabel(collection[1]) };
   const trade = title.match(/^Pet trade · (.+?)(?: · (@\S+))?$/);
-  if (trade) return { title: "Pet trade", detail: [trade[1], trade[2]].filter(Boolean).join(" · ") };
+  if (trade) return { title: "Pet trade", detail: [petNameOnlyLabel(trade[1]), trade[2]].filter(Boolean).join(" · ") };
   return null;
 }

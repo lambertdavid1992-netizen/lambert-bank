@@ -30,7 +30,7 @@ export function PetOpenShow({ items, onDone }: { items: PetTradeItem[]; onDone: 
   return createPortal(
     <div
       role="dialog"
-      aria-label={`${pet.name} ${look.name} opened`}
+      aria-label={`${pet.name} opened`}
       className="fixed inset-0 z-[100002] flex items-center justify-center overflow-hidden bg-black/80 p-4"
       style={{ background: "radial-gradient(circle at 50% 42%, #86efac66 0%, rgba(0,0,0,.9) 62%)" }}
     >

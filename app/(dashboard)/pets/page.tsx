@@ -44,12 +44,12 @@ import { ActionMenu } from "@/components/ActionMenu";
 import { MiniMessenger } from "@/components/ReplyChat";
 import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog } from "@/components/PetTradeDialog";
-import { PetCardTitle, PetCollectionArt, petCopyLabel } from "@/components/PetCollectionArt";
+import { PetCardTitle, PetCollectionArt, VariationBadge, petCopyLabel } from "@/components/PetCollectionArt";
 import { PetAura } from "@/components/PetAura";
 import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
 import { HatchFilm } from "@/components/PetHatchFilm";
-import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
+import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petHatchSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 
@@ -68,9 +68,9 @@ function CareFraction({ count }: { count: number }) {
 
 function CrackedEggIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" className={className} fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-      <path d="M32 6c-11.2 0-19 11.4-19 23.2 0 3.4.8 6.5 2.2 9.1L21 33.2l5.2 6.4 6.3-7.4 6.2 7.2 5.4-6.3 6.7 5.2c1.4-2.6 2.2-5.7 2.2-9.1C51 17.4 43.2 6 32 6Z" />
-      <path d="M15.4 40.2c2.4 9.4 8.8 16.8 16.6 16.8s14.2-7.4 16.6-16.8L42.2 35l-5.4 6.3-6.2-7.2-6.3 7.4L21 33.2l-5.6 7Z" />
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.1c-3.7 0-6.8 4.7-6.8 9.6 0 4.4 2.9 8.2 6.8 8.2s6.8-3.8 6.8-8.2c0-4.9-3.1-9.6-6.8-9.6Z" />
+      <path d="M12.2 6.4 10.6 9.2l2.3 1.7-2.4 2.4 2.1 2.2-1.4 2.3" />
     </svg>
   );
 }
@@ -182,7 +182,7 @@ function RaiseArt({
             onReady={() => {
               setReadyFilm(filmKey);
               armSounds();
-              void playEffect(petCareSound(careFilm, age), { volume: 0.95 });
+              void playEffect(petCareSound(careFilm, age, petNumber(pet.id)), { volume: 0.95 });
             }}
             onDone={onFeedDone}
           />
@@ -197,7 +197,7 @@ function RaiseArt({
             onReady={() => {
               setReadyFilm(filmKey);
               armSounds();
-              void playEffect(finaleFilm ? petFinaleSound() : petLevelSound(levelFrom ?? 0), { volume: 0.95 });
+              void playEffect(finaleFilm ? petFinaleSound(petNumber(pet.id)) : petLevelSound(levelFrom ?? 0, petNumber(pet.id)), { volume: 0.95 });
             }}
             onDone={onFeedDone}
           />
@@ -294,7 +294,7 @@ export default function PetsPage() {
   const [rehatchWarn, setRehatchWarn] = useState(false);
   const [mergeAsk, setMergeAsk] = useState<{ kind: "secret"; petNo: number } | { kind: "op" } | null>(null);
   const [sellAsk, setSellAsk] = useState<{ petNo: number; variation: number } | null>(null);
-  const [tradeAsk, setTradeAsk] = useState<{ petNo: number; variation: number } | null>(null);
+  const [tradeAsk, setTradeAsk] = useState<{ petNo?: number; variation?: number } | null>(null);
   const [messageTo, setMessageTo] = useState("");
   const [petsTab, setPetsTab] = useState<PetsTab>("raising");
   const [tradeSide, setTradeSide] = useState<"sent" | "received">("sent");
@@ -352,7 +352,8 @@ export default function PetsPage() {
     setBusy(true);
     setHatching(true);
     armSounds();
-    preloadEffect("/sfx/pet-hatch-film.wav");
+    preloadEffect(petHatchSound(1));
+    preloadEffect(petHatchSound(2));
     const started = Date.now();
     const { data, error } = await supabase.rpc("deez_hatch_pet");
     const remain = 900 - (Date.now() - started);
@@ -388,9 +389,9 @@ export default function PetsPage() {
       setLevelFrom(null);
       setCareFilm({ kind: filmKind, age: beforeAge });
       armSounds();
-      preloadEffect(petCareSound(filmKind, beforeAge));
-      preloadEffect(petLevelSound(beforeAge));
-      if (beforeAge >= 10) preloadEffect(petFinaleSound());
+      preloadEffect(petCareSound(filmKind, beforeAge, economy.raise.pet_no));
+      preloadEffect(petLevelSound(beforeAge, economy.raise.pet_no));
+      if (beforeAge >= 10) preloadEffect(petFinaleSound(economy.raise.pet_no));
     }
     const { data, error } = await supabase.rpc("deez_care_pet", {
       p_action: action,
@@ -419,14 +420,14 @@ export default function PetsPage() {
       setCareFilm(null);
       setLevelFrom(from);
       armSounds();
-      preloadEffect(petLevelSound(from));
+      preloadEffect(petLevelSound(from, next.raise?.pet_no ?? 1));
     } else if (!careFilmOpen.current && pendingFinale.current) {
       pendingFinale.current = false;
       setFeeding(true);
       setCareFilm(null);
       setFinaleFilm(true);
       armSounds();
-      preloadEffect(petFinaleSound());
+      preloadEffect(petFinaleSound(next.raise?.pet_no ?? 1));
     }
   }
 
@@ -434,7 +435,7 @@ export default function PetsPage() {
     pendingFinale.current = false;
     setFinaleFilm(true);
     armSounds();
-    preloadEffect(petFinaleSound());
+    preloadEffect(petFinaleSound(economy?.raise?.pet_no ?? 1));
   }
 
   function finishCareFilm() {
@@ -445,7 +446,7 @@ export default function PetsPage() {
       pendingLevel.current = null;
       setLevelFrom(from);
       armSounds();
-      preloadEffect(petLevelSound(from));
+      preloadEffect(petLevelSound(from, economy?.raise?.pet_no ?? 1));
       return;
     }
     if (pendingFinale.current) {
@@ -589,34 +590,47 @@ export default function PetsPage() {
   return (
     <div className="space-y-4">
       <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between bg-black px-5 py-3 text-white">
-          <h1 className="flex items-center gap-2 text-sm font-black">
+        <div className="flex items-center justify-between gap-3 bg-black px-5 py-3 text-white">
+          <h1 className="flex shrink-0 items-center gap-2 text-sm font-black">
             <PawIcon className="h-4 w-4" />
             Pets
           </h1>
-          <span className="max-w-[70%] text-right text-[10px] font-bold leading-tight text-gray-300 sm:text-[11px]">
-            {economy ? `TOTAL MONEY MULTIPLIER BONUS: x${economy.care_points.toFixed(2)}` : "Loading…"}
+          <span className="min-w-0 text-right text-xs font-mono font-extrabold text-blue-600">
+            {economy ? `MULTIPLIER BONUS: x${economy.care_points.toFixed(2)}` : "Loading…"}
           </span>
         </div>
         <div className="h-1 bg-brand" />
-        <div role="tablist" aria-label="Pets" className="grid grid-cols-3 gap-1 p-1.5">
-          {PETS_TABS.map((tab) => {
-            const selected = petsTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setPetsTab(tab.id)}
-                className={`cursor-pointer rounded-lg px-2 py-2 text-[11px] font-black ${
-                  selected ? "bg-brand text-gray-900 shadow-xs" : "text-gray-600 hover:bg-gray-100"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex items-stretch gap-1 p-1.5">
+          <button
+            type="button"
+            disabled={!me}
+            title="Trade pets"
+            aria-label="Trade pets"
+            onClick={() => setTradeAsk({})}
+            className="flex shrink-0 cursor-pointer items-center justify-center rounded-lg px-3 py-2 text-gray-700 hover:bg-gray-100 disabled:cursor-default disabled:opacity-60"
+          >
+            <PetTradeHandIcon className="h-4 w-4" />
+          </button>
+          <div className="w-px shrink-0 self-stretch bg-gray-200" aria-hidden="true" />
+          <div role="tablist" aria-label="Pets" className="grid min-w-0 flex-1 grid-cols-3 gap-1">
+            {PETS_TABS.map((tab) => {
+              const selected = petsTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setPetsTab(tab.id)}
+                  className={`cursor-pointer rounded-lg px-2 py-2 text-[11px] font-black ${
+                    selected ? "bg-brand text-gray-900 shadow-xs" : "text-gray-600 hover:bg-gray-100"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -629,15 +643,15 @@ export default function PetsPage() {
               </div>
             </div>
           ) : economy && !raise && !hatching ? (
-            <div className="px-5 py-4">
+            <div className="mx-auto max-w-[19.6rem] p-3">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void hatch()}
-                className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-black text-gray-900 shadow-xs cursor-pointer disabled:opacity-60"
+                className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg bg-brand text-gray-900 shadow-xs disabled:opacity-60"
               >
-                <CrackedEggIcon className="h-5 w-5" />
-                Hatch pet
+                <CrackedEggIcon className="h-28 w-28" />
+                <span className="text-xs font-black">Hatch Pet</span>
               </button>
             </div>
           ) : hatching || (raise && raised) ? (
@@ -816,7 +830,7 @@ export default function PetsPage() {
                   viewer={me}
                   sender={trade.sender}
                   recipient={trade.recipient}
-                  fallbackName={`${trade.pet_name} - ${trade.variation_name}`}
+                  fallbackName={trade.pet_name}
                   fallbackCents={trade.cents}
                   fallbackPetNo={trade.pet_no}
                   fallbackVariation={trade.variation}
@@ -1041,7 +1055,7 @@ export default function PetsPage() {
                 <RehatchArt pet={raised.pet} variation={raised.variation} age={raise.age} points={raise.points} />
               </div>
               <p className="text-xs font-medium leading-relaxed text-gray-700">
-                Rehatch wipes the raise progress on {raised.pet.name} - {raised.variation.name} and rolls a new pet. Any money multiplier bonus from this raise is lost. This rehatch costs {formatMoney(rehatchPrice)}. You can rehatch {rehatchLeft} more {rehatchLeft === 1 ? "time" : "times"} before this pet must be raised fully and collected. A rebirth does not reset rehatch uses.
+                Rehatch wipes the raise progress on {raised.pet.name} and rolls a new pet. Any money multiplier bonus from this raise is lost. This rehatch costs {formatMoney(rehatchPrice)}. You can rehatch {rehatchLeft} more {rehatchLeft === 1 ? "time" : "times"} before this pet must be raised fully and collected. A rebirth does not reset rehatch uses.
               </p>
               <button
                 type="button"
@@ -1096,7 +1110,7 @@ export default function PetsPage() {
                     ))}
                     {raise.variation === 5 && nextPetName(raise.pet_no) && (
                       <li className="flex justify-between gap-3">
-                        <span>{nextPetName(raise.pet_no)} Nature</span>
+                        <VariationBadge name={nextPetName(raise.pet_no) ?? ""} variation="Nature" />
                         <span>{petRebirthOdds(raise.pet_no, raise.variation, raise.luck_bonus)[5]}%</span>
                       </li>
                     )}
@@ -1121,7 +1135,7 @@ export default function PetsPage() {
               ) : (
                 <>
                   <p className="text-xs font-medium leading-relaxed text-gray-700">
-                    {raised.pet.name} - {raised.variation.name} is now fully grown and giving {petVariationTotal(raise.pet_no, raise.variation)}x money multiplier bonus to your pending balance. Collect locks this pet and variation.{specialRaise ? "" : " BEWARE!! Rebirth keeps the same raise and rolls a new result which could be the same, better or worse."}
+                    {raised.pet.name} is now fully grown and giving {petVariationTotal(raise.pet_no, raise.variation)}x money multiplier bonus to your pending balance. Collect locks this pet and variation.{specialRaise ? "" : " BEWARE!! Rebirth keeps the same raise and rolls a new result which could be the same, better or worse."}
                   </p>
                   <button
                     type="button"

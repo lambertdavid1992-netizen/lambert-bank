@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { PetAura } from "@/components/PetAura";
+import { petFinaleSound } from "@/components/PetFeedFilm";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
 import { VariationBadge } from "@/components/PetCollectionArt";
@@ -60,13 +61,13 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const [filmDone, setFilmDone] = useState(!finale);
 
   useEffect(() => {
-    if (finale) preloadEffect("/sfx/pet-apocalyptic-level.wav");
+    if (finale) preloadEffect(petFinaleSound(pet.petNo));
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [finale, onClose]);
+  }, [finale, onClose, pet.petNo]);
 
   if (!look) return null;
 
@@ -97,7 +98,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                   onReady={() => {
                     setFilmReady(true);
                     armSounds();
-                    void playEffect("/sfx/pet-apocalyptic-level.wav", { volume: 0.95 });
+                    void playEffect(petFinaleSound(pet.petNo), { volume: 0.95 });
                   }}
                   onDone={() => setFilmDone(true)}
                 />
@@ -105,7 +106,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
             </div>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <VariationBadge name={look.variation.name} />
+            <VariationBadge name={look.pet.name} variation={look.variation.name} large />
             <span className="text-xs font-black text-gray-900">{petAgeName(pet.age)}</span>
           </div>
           <div>

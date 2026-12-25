@@ -37,14 +37,11 @@ export function PetPawIcon({ className }: { className?: string }) {
 
 export function PetTradeHandIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M8.2 11.2 5.4 8.8a1.6 1.6 0 0 1 2.2-2.3l3.1 2.7" />
-      <path d="m10.4 9.1 1.7-1.6a1.5 1.5 0 0 1 2.1 2.1L12.6 11" />
-      <path d="m13.4 8.8 1.5-1.4a1.45 1.45 0 1 1 2 2.1L15.2 11" />
-      <path d="m16.2 9.6 1.2-1.1a1.4 1.4 0 0 1 1.9 2.1l-2.6 2.6c-1.3 1.3-2.4 2.4-4.4 2.4H9.4c-1.2 0-2.2-.5-3-1.4L4.8 12.4" />
-      <path d="m15.8 12.8 2.6 2.2a1.6 1.6 0 0 1-2.2 2.3l-2.4-2" />
-      <path d="M4.2 13.8 2.8 15.4" />
-      <path d="M19.8 10.2 21.2 8.6" />
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M17 3.5 20.5 7 17 10.5" />
+      <path d="M20.5 7H9.2A5.2 5.2 0 0 0 4 12.2" />
+      <path d="M7 20.5 3.5 17 7 13.5" />
+      <path d="M3.5 17h11.3A5.2 5.2 0 0 0 20 11.8" />
     </svg>
   );
 }
@@ -147,8 +144,8 @@ export function PetTradeDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+    <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
         <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
           <h3 className="text-base font-bold text-white">{step === "pets" ? "Trade pet" : "Selling price"}</h3>
           <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">

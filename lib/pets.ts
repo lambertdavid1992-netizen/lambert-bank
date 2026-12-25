@@ -131,6 +131,12 @@ export function isSpecialPet(petNo: number, variation: number) {
   return isSecretPet(petNo, variation) || isOpPet(petNo, variation);
 }
 
+const PET_VARIATION_LABEL = "(?:Nature|Aqua|Shadow|Inferno|Volt|Secret|Rainbow)";
+
+export function petNameOnlyLabel(value: string) {
+  return String(value || "").replace(new RegExp(`\\s-\\s${PET_VARIATION_LABEL}(?=\\s·|$)`, "g"), "");
+}
+
 export function petLook(petNo: number, variation: number): { pet: PetKind; variation: PetVariation } | null {
   const pet = petByNumber(petNo);
   if (!pet) return null;

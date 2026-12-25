@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Handle, { atName } from "@/components/AdminBadge";
 import { PetCardTitle, petCopyLabel } from "@/components/PetCollectionArt";
 import { PetAura } from "@/components/PetAura";
-import { petLook, petRaiseCostCents, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
+import { petLook, petNameOnlyLabel, petRaiseCostCents, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
 import { formatMoney, formatRetail } from "@/lib/money";
 import { PetOpenShow } from "@/components/PetOpenShow";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
@@ -62,7 +62,7 @@ export function PetTradeCard({
   const items = trade
     ? petTradeItems(trade)
     : fallbackPetNo && fallbackVariation
-      ? [{ pet_no: fallbackPetNo, variation: fallbackVariation, copies: 1, points: 0, pet_name: fallbackName, variation_name: "" }]
+      ? [{ pet_no: fallbackPetNo, variation: fallbackVariation, copies: 1, points: 0, pet_name: petNameOnlyLabel(fallbackName), variation_name: "" }]
       : [];
 
   const load = async () => {
@@ -74,8 +74,9 @@ export function PetTradeCard({
 
   useEffect(() => {
     void load();
+    // Each card needs its own channel. The same trade can show in the pets list and in chat at once.
     const channel = supabase
-      .channel(`pet-trade-${tradeId}`)
+      .channel(`pet-trade-${tradeId}-${crypto.randomUUID()}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "pet_trades", filter: `id=eq.${tradeId}` }, () => {
         void load();
       })
@@ -104,7 +105,7 @@ export function PetTradeCard({
       <div className={`mt-2 grid gap-2 ${items.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
         {items.map((item) => {
           const look = petLook(item.pet_no, item.variation);
-          const petName = item.pet_name || look?.pet.name || fallbackName;
+          const petName = petNameOnlyLabel(item.pet_name || look?.pet.name || fallbackName);
           const variationName = item.variation_name || look?.variation.name || "";
           return (
             <div key={`${item.pet_no}-${item.variation}`} className="text-center">
@@ -127,7 +128,7 @@ export function PetTradeCard({
           );
         })}
       </div>
-      {items.length === 0 && <p className="mt-1 font-bold">{fallbackName}</p>}
+      {items.length === 0 && <p className="mt-1 font-bold">{petNameOnlyLabel(fallbackName)}</p>}
       {items.length > 0 && <p className="mt-2 text-[10px] font-black text-money">Total value: {formatRetail(totalValue)}</p>}
       <p className="mt-2 text-[10px] font-bold text-scarlet">{mine ? "Selling price" : "Asking price"}: {formatMoney(cents)}</p>
       <p className="mt-0.5 text-[10px] text-gray-600">

@@ -18,9 +18,17 @@ export function petCopyLabel(copies: number) {
   return `x${copies} ${copies === 1 ? "pet" : "pets"}`;
 }
 
-export function VariationBadge({ name }: { name: string }) {
+export function VariationBadge({
+  name,
+  variation,
+  large = false,
+}: {
+  name: string;
+  variation: string;
+  large?: boolean;
+}) {
   return (
-    <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-black leading-none ${VARIATION_BADGE[name] ?? "bg-gray-700 text-white"}`}>
+    <span className={`inline-block rounded font-black leading-none ${large ? "px-2 py-0.5 text-sm" : "px-1.5 py-0.5 text-xs"} ${VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"}`}>
       {name}
     </span>
   );
@@ -39,9 +47,8 @@ export function PetCardTitle({
 }) {
   return (
     <div className={`px-1.5 pt-1 ${menu ? "pr-7" : ""}`}>
-      <p className={`font-black leading-none text-gray-900 ${large ? "text-sm" : "text-xs"}`}>{name}</p>
-      <p className="mt-px leading-none">
-        <VariationBadge name={variation} />
+      <p className="leading-none">
+        <VariationBadge name={name} variation={variation} large={large} />
       </p>
     </div>
   );

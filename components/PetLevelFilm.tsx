@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
-import { petArtRoot } from "@/lib/pets";
+import { petFilmNeedsStack } from "@/lib/petFilm";
+import { PET_PINKA_NO, petArtRoot } from "@/lib/pets";
+
+function subscribePhoneFilm() {
+  return () => {};
+}
 
 const LEVEL_MS = 3040;
 const END_MS = 6040;
@@ -32,9 +37,11 @@ export function PetLevelFilm({
   finish.current = onDone;
   show.current = onReady;
   const [visible, setVisible] = useState(false);
+  const phoneFilm = useSyncExternalStore(subscribePhoneFilm, petFilmNeedsStack, () => false);
+  const hideIdle = useRef(0);
   const file = petCareFile(variation);
   const folder = hatch ? "hatch" : end ? "11-end" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
-  const holdMs = end ? END_MS : LEVEL_MS;
+  const holdMs = end ? (petNo === PET_PINKA_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
 
   const close = () => {
     if (done.current) return;
@@ -46,12 +53,21 @@ export function PetLevelFilm({
     if (ready.current) return;
     ready.current = true;
     setVisible(true);
-    show.current?.();
+    if (!phoneFilm) {
+      show.current?.();
+      return;
+    }
+    hideIdle.current = window.requestAnimationFrame(() => {
+      hideIdle.current = window.requestAnimationFrame(() => show.current?.());
+    });
   };
 
   useEffect(() => {
     const fallback = window.setTimeout(close, holdMs + 4000);
-    return () => window.clearTimeout(fallback);
+    return () => {
+      window.clearTimeout(fallback);
+      window.cancelAnimationFrame(hideIdle.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -63,7 +79,8 @@ export function PetLevelFilm({
   return (
     <PetFilm
       src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
-      className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+      className={`pet-master-hatchling pet-hatchling-feed${visible || phoneFilm ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+      syncStart
       onReady={markReady}
       onEnded={close}
       onError={close}

@@ -23,7 +23,7 @@ import type { ForwardKind } from "@/lib/forwardLink";
 import { DONATION_COMMENT_PREFIX, type PostDonor } from "@/lib/replyCharge";
 import { canDirectMessage, formatCredit, loadCard, MESSAGE_CHAR_LIMIT, messageChars, messageTextCents, parseCall, parseGift, pushAlert, stamp } from "@/lib/socialUpgrade";
 import { utcDateTime } from "@/lib/utc";
-import { parsePetTradeMessage } from "@/lib/pets";
+import { parsePetTradeMessage, petNameOnlyLabel } from "@/lib/pets";
 import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { atName } from "@/components/AdminBadge";
@@ -1525,7 +1525,7 @@ function directText(content: string): { text: string; note?: string } {
   const gift = parseGift(content);
   if (gift) return { text: "", note: gift.name };
   const trade = parsePetTradeMessage(content);
-  if (trade) return { text: "", note: `Pet trade · ${trade.name}` };
+  if (trade) return { text: "", note: `Pet trade · ${petNameOnlyLabel(trade.name)}` };
   if (content.startsWith("DEEZ") || content.startsWith("[VIEW_ONCE")) return { text: "", note: "Message" };
   return { text: content };
 }

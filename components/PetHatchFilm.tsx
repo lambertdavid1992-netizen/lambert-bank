@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { petHatchSound } from "@/components/PetFeedFilm";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
 
@@ -23,11 +24,11 @@ export function HatchFilm({ variation, petNo = 1, onDone }: { variation: string;
     if (sounded.current) return;
     sounded.current = true;
     armSounds();
-    void playEffect("/sfx/pet-hatch-film.wav", { volume: 0.95 });
+    void playEffect(petHatchSound(petNo), { volume: 0.95 });
   };
 
   useEffect(() => {
-    preloadEffect("/sfx/pet-hatch-film.wav");
+    preloadEffect(petHatchSound(petNo));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) startSound();
     const fallback = window.setTimeout(close, reduced ? 700 : HATCH_MS + 4000);
@@ -35,7 +36,7 @@ export function HatchFilm({ variation, petNo = 1, onDone }: { variation: string;
       window.clearTimeout(fallback);
       window.clearTimeout(hold.current);
     };
-  }, []);
+  }, [petNo]);
 
   const holdFromReady = () => {
     startSound();

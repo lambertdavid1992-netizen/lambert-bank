@@ -29,6 +29,43 @@ export function pinProfilePhoto<T extends { id: string; image_url: string }>(ite
   return items;
 }
 
+/** Keep one row when the same photo was saved twice. The oldest copy stays. */
+export function uniqueGalleryPhotos<T extends { id: string; image_url: string; created_at?: string }>(items: T[]): T[] {
+  const keep = new Map<string, T>();
+  for (const item of items) {
+    const key = item.image_url || item.id;
+    const prev = keep.get(key);
+    if (!prev) {
+      keep.set(key, item);
+      continue;
+    }
+    const prevTime = prev.created_at || "";
+    const nextTime = item.created_at || "";
+    if (nextTime < prevTime || (nextTime === prevTime && item.id < prev.id)) keep.set(key, item);
+  }
+  return items.filter((item) => keep.get(item.image_url || item.id)?.id === item.id);
+}
+
+const profilePhotoEnsure = new Map<string, Promise<boolean>>();
+
+async function ensureProfilePhotoRow(
+  supabase: { rpc?: (fn: string, args: Record<string, unknown>) => PromiseLike<{ error: { message?: string } | null }> },
+  username: string
+) {
+  if (!supabase.rpc) return false;
+  const key = username.toLowerCase();
+  const pending = profilePhotoEnsure.get(key);
+  if (pending) return pending;
+  const run = Promise.resolve(supabase.rpc("ensure_profile_photo", { p_username: username }))
+    .then(({ error }) => !error)
+    .catch(() => false)
+    .finally(() => {
+      profilePhotoEnsure.delete(key);
+    });
+  profilePhotoEnsure.set(key, run);
+  return run;
+}
+
 export async function loadProfileGallery(
   supabase: {
     from: (table: string) => any;
@@ -49,8 +86,9 @@ export async function loadProfileGallery(
     return null;
   }
   if (!data) return [];
+  const rows = uniqueGalleryPhotos(data as ProfileGalleryItem[]);
 
-  const galleryIds = data.map((img: { id: string }) => img.id);
+  const galleryIds = rows.map((img: { id: string }) => img.id);
   const { data: galleryLikesData } = await supabase
     .from("gallery_likes")
     .select("gallery_id, username, reaction_type")
@@ -79,11 +117,11 @@ export async function loadProfileGallery(
 
   const active = activeUser.toLowerCase();
   const authors: Record<string, string> = {};
-  for (const item of data as { id: string; username: string }[]) authors[item.id] = item.username;
-  const galleryIdList = data.map((item: { id: string }) => item.id);
+  for (const item of rows as { id: string; username: string }[]) authors[item.id] = item.username;
+  const galleryIdList = rows.map((item: { id: string }) => item.id);
   const totals = await loadReplyTotals(supabase, galleryIdList, authors);
   const donors = await loadDonors(supabase, galleryIdList, activeUser);
-  const built = data.map((item: ProfileGalleryItem) => {
+  const built = rows.map((item: ProfileGalleryItem) => {
     const itemLikes = (galleryLikesData || []).filter(
       (like: { gallery_id: string }) => like.gallery_id === item.id
     );
@@ -140,14 +178,10 @@ export async function loadProfileGallery(
   if (built.some((item: ProfileGalleryItem) => item.image_url === photoUrl)) return pinProfilePhoto(built, photoUrl);
 
   if (ensure && supabase.rpc) {
-    try {
-      const { error } = await supabase.rpc("ensure_profile_photo", { p_username: owner?.username || profileUser });
-      if (!error) {
-        const again = await loadProfileGallery(supabase, profileUser, activeUser, false);
-        if (again?.some((item) => item.image_url === photoUrl)) return pinProfilePhoto(again, photoUrl);
-      }
-    } catch {
-      // The profile-photo row is optional until that database function exists.
+    const saved = await ensureProfilePhotoRow(supabase, owner?.username || profileUser);
+    if (saved) {
+      const again = await loadProfileGallery(supabase, profileUser, activeUser, false);
+      if (again?.some((item) => item.image_url === photoUrl)) return pinProfilePhoto(again, photoUrl);
     }
   }
   const name = owner?.username || profileUser;

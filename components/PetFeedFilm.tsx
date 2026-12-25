@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
-import { petArtRoot } from "@/lib/pets";
+import { petFilmNeedsStack } from "@/lib/petFilm";
+import { PET_PINKA_NO, petArtRoot } from "@/lib/pets";
+
+function subscribePhoneFilm() {
+  return () => {};
+}
 
 const CARE_MS = 3040;
 
@@ -114,35 +119,43 @@ const CARE_ROOT: Record<PetCareFilmKind, string> = {
   train: "trains",
 };
 
-export function petFeedSound(age: number) {
-  return FEED_SOUND[age] ?? FEED_SOUND[0];
+function petSfx(path: string, petNo = 1) {
+  return petNo === PET_PINKA_NO ? path.replace("/sfx/", "/sfx/pinka/") : path;
 }
 
-export function petWaterSound(age: number) {
-  return WATER_SOUND[age] ?? WATER_SOUND[0];
+export function petFeedSound(age: number, petNo = 1) {
+  return petSfx(FEED_SOUND[age] ?? FEED_SOUND[0], petNo);
 }
 
-export function petPlaySound(age: number) {
-  return PLAY_SOUND[age] ?? PLAY_SOUND[0];
+export function petWaterSound(age: number, petNo = 1) {
+  return petSfx(WATER_SOUND[age] ?? WATER_SOUND[0], petNo);
 }
 
-export function petTrainSound(age: number) {
-  return TRAIN_SOUND[age] ?? TRAIN_SOUND[0];
+export function petPlaySound(age: number, petNo = 1) {
+  return petSfx(PLAY_SOUND[age] ?? PLAY_SOUND[0], petNo);
 }
 
-export function petLevelSound(fromAge: number) {
-  return LEVEL_SOUND[fromAge] ?? LEVEL_SOUND[0];
+export function petTrainSound(age: number, petNo = 1) {
+  return petSfx(TRAIN_SOUND[age] ?? TRAIN_SOUND[0], petNo);
 }
 
-export function petFinaleSound() {
-  return "/sfx/pet-apocalyptic-level.wav";
+export function petLevelSound(fromAge: number, petNo = 1) {
+  return petSfx(LEVEL_SOUND[fromAge] ?? LEVEL_SOUND[0], petNo);
 }
 
-export function petCareSound(kind: PetCareFilmKind, age: number) {
-  if (kind === "water") return petWaterSound(age);
-  if (kind === "play") return petPlaySound(age);
-  if (kind === "train") return petTrainSound(age);
-  return petFeedSound(age);
+export function petFinaleSound(petNo = 1) {
+  return petSfx("/sfx/pet-apocalyptic-level.wav", petNo);
+}
+
+export function petHatchSound(petNo = 1) {
+  return petSfx("/sfx/pet-hatch-film.wav", petNo);
+}
+
+export function petCareSound(kind: PetCareFilmKind, age: number, petNo = 1) {
+  if (kind === "water") return petWaterSound(age, petNo);
+  if (kind === "play") return petPlaySound(age, petNo);
+  if (kind === "train") return petTrainSound(age, petNo);
+  return petFeedSound(age, petNo);
 }
 
 export function hasPetFeedFilm(age: number) {
@@ -187,6 +200,8 @@ export function PetFeedFilm({
   finish.current = onDone;
   show.current = onReady;
   const [visible, setVisible] = useState(false);
+  const phoneFilm = useSyncExternalStore(subscribePhoneFilm, petFilmNeedsStack, () => false);
+  const hideIdle = useRef(0);
   const folder = CARE_FOLDER[age] ?? CARE_FOLDER[0];
   const file = CARE_FILE[variation] ?? "nature";
   const root = CARE_ROOT[kind] ?? "feeds";
@@ -201,12 +216,21 @@ export function PetFeedFilm({
     if (ready.current) return;
     ready.current = true;
     setVisible(true);
-    show.current?.();
+    if (!phoneFilm) {
+      show.current?.();
+      return;
+    }
+    hideIdle.current = window.requestAnimationFrame(() => {
+      hideIdle.current = window.requestAnimationFrame(() => show.current?.());
+    });
   };
 
   useEffect(() => {
     const fallback = window.setTimeout(close, CARE_MS + 4000);
-    return () => window.clearTimeout(fallback);
+    return () => {
+      window.clearTimeout(fallback);
+      window.cancelAnimationFrame(hideIdle.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -218,7 +242,8 @@ export function PetFeedFilm({
   return (
     <PetFilm
       src={`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`}
-      className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+      className={`pet-master-hatchling pet-hatchling-feed${visible || phoneFilm ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+      syncStart
       onReady={markReady}
       onEnded={close}
       onError={close}
