@@ -83,8 +83,7 @@ export type InvestBoard = {
 };
 
 export function formatSpot(price: number) {
-  const digits = price >= 100 ? 2 : 3;
-  return `$${price.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  return `$${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatChange(change: number, pct: number) {

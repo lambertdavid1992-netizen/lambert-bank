@@ -715,7 +715,7 @@ export default function PetsPage() {
                               aimDebit(event.currentTarget);
                               setRehatchWarn(true);
                             }}
-                            className="flex min-h-[2.75rem] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md border border-scarlet-dark bg-scarlet text-white shadow-sm hover:bg-scarlet-dark disabled:cursor-default"
+                            className="flex min-h-[2.75rem] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md border border-scarlet-dark bg-scarlet text-white shadow-sm hover:bg-scarlet-dark disabled:cursor-default disabled:border-gray-300 disabled:bg-gray-300 disabled:text-gray-500 disabled:hover:bg-gray-300"
                           >
                             <CrackedEggIcon className="h-4 w-4" />
                             <span className="text-[9px] font-black leading-none">Rehatch</span>
@@ -731,13 +731,13 @@ export default function PetsPage() {
                               disabled={busy || feeding || done}
                               aria-label={`${PET_CARE_LABEL[action]} ${count}/${CARE_CLICKS_NEEDED}`}
                               onClick={(event) => void care(action, event.currentTarget)}
-                              className={`relative flex min-h-[2.75rem] items-center justify-center overflow-hidden rounded-md border text-white shadow-sm ${
-                                done
-                                  ? "cursor-default border-money/40 bg-money/50"
-                                  : "cursor-pointer border-money-dark bg-money hover:bg-money-dark"
+                              className={`relative flex min-h-[2.75rem] items-center justify-center overflow-hidden rounded-md border shadow-sm ${
+                                feeding || busy || done
+                                  ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
+                                  : "cursor-pointer border-money-dark bg-money text-white hover:bg-money-dark"
                               }`}
                             >
-                              <span className="pointer-events-none absolute left-[3px] top-[2px] text-white">
+                              <span className={`pointer-events-none absolute left-[3px] top-[2px] ${feeding || busy || done ? "text-gray-500" : "text-white"}`}>
                                 <CareFraction count={count} />
                               </span>
                               <PetCareGlyph action={action} className="h-5 w-5" />
@@ -747,12 +747,14 @@ export default function PetsPage() {
                       </div>
                       <div className={`mt-1 grid gap-1.5 ${rehatchPrice != null ? "grid-cols-5" : "grid-cols-4"}`}>
                         {rehatchPrice != null && (
-                          <span className="text-center text-[8px] font-bold text-red-600">
+                          <span className={`text-center text-[8px] font-bold ${busy || feeding ? "invisible" : "text-red-600"}`}>
                             {formatMoney(rehatchPrice)}
                           </span>
                         )}
                         {CARE_ACTIONS.map((action) => {
                           const count = raise[action];
+                          const done = count >= CARE_CLICKS_NEEDED;
+                          const clickable = !busy && !feeding && !done;
                           const clickPrice = petCarePriceCents(
                             raise.pet_no,
                             raise.variation,
@@ -761,7 +763,7 @@ export default function PetsPage() {
                             raise.age * 20 + raise.water + raise.feed + raise.play + raise.train
                           );
                           return (
-                            <span key={action} className="text-center text-[8px] font-bold text-red-600">
+                            <span key={action} className={`text-center text-[8px] font-bold ${clickable ? "text-red-600" : "invisible"}`}>
                               {formatMoney(clickPrice)}
                             </span>
                           );

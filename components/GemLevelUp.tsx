@@ -693,14 +693,14 @@ export default function GemLevelUp({ supabase, username }: { supabase: any; user
       }
     };
     const seen = (cents: number) => {
-      window.dispatchEvent(new CustomEvent("deez-balance", { detail: cents }));
+      window.dispatchEvent(new CustomEvent("deez-balance-sync", { detail: cents }));
       noteGem(cents);
     };
     // A live balance can arrive before the profile row. It must not become the level we remember.
     let liveSeq = 0;
     const seenLive = (cents: number) => {
       liveSeq += 1;
-      window.dispatchEvent(new CustomEvent("deez-balance", { detail: cents }));
+      window.dispatchEvent(new CustomEvent("deez-balance-sync", { detail: cents }));
       if (!gemSettled.current) return;
       noteGem(cents);
     };
@@ -732,7 +732,8 @@ export default function GemLevelUp({ supabase, username }: { supabase: any; user
       if (stopped || ticket !== request || !data) return;
       // A spend or live wallet update that landed while this read was in flight is newer than the row we just got.
       const staleBalance = gemSettled.current && liveSeq !== startedLive;
-      if (!staleBalance && typeof data.balance_cents === "number") seen(data.balance_cents);
+      const polled = data.balance_cents == null || data.balance_cents === "" ? null : Number(data.balance_cents);
+      if (!staleBalance && polled != null && Number.isFinite(polled)) seen(polled);
       const membership = membershipSeconds(data.membership_started_at, Number(data.membership_bonus_seconds) || 0);
       const saved = Number(data.accumulated_session_seconds) || 0;
       timeHold.current = false;

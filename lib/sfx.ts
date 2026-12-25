@@ -6,6 +6,9 @@ const clips: HTMLAudioElement[] = [];
 let clipCursor = 0;
 const decoded = new Map<string, AudioBuffer>();
 const decoding = new Map<string, Promise<AudioBuffer | null>>();
+// iPhone Safari ignores HTML audio volume, so the unlock clip must be silent and muted.
+const SILENT_CLIP = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQQAAAAAAAAA";
+let htmlArming = 0;
 
 function context() {
   if (typeof window === "undefined") return null;
@@ -45,13 +48,25 @@ export function armSounds() {
     }
   }
   if (ctx.state === "suspended") void ctx.resume();
-  if (typeof document === "undefined") return;
+  if (typeof document === "undefined" || htmlArming) return;
   ensureClips();
-  for (const audio of clips) {
-    if (audio.getAttribute("data-armed") === "1") continue;
-    if (!audio.paused && !audio.ended && audio.currentTime > 0) continue;
+  const pending = clips.filter((audio) => audio.getAttribute("data-armed") !== "1");
+  if (!pending.length) return;
+  const ticket = Date.now();
+  htmlArming = ticket;
+  let left = pending.length;
+  const finish = () => {
+    left -= 1;
+    if (left <= 0 && htmlArming === ticket) htmlArming = 0;
+  };
+  // A tap fires touchstart and pointerdown together. Unlock once, and never with the coin clip.
+  window.setTimeout(() => {
+    if (htmlArming === ticket) htmlArming = 0;
+  }, 1500);
+  for (const audio of pending) {
+    audio.muted = true;
     audio.volume = 0;
-    audio.src = "/money/sfx/coin-credit.mp3";
+    audio.src = SILENT_CLIP;
     void audio.play().then(() => {
       audio.pause();
       try {
@@ -59,9 +74,14 @@ export function armSounds() {
       } catch {
         /* not loaded yet */
       }
+      audio.muted = false;
       audio.volume = 0.95;
       audio.setAttribute("data-armed", "1");
-    }).catch(() => undefined);
+      finish();
+    }).catch(() => {
+      audio.muted = false;
+      finish();
+    });
   }
 }
 
@@ -130,6 +150,7 @@ function silentPlay(): Playing {
 }
 
 function playElement(url: string, volume: number, rate: number, maxMs: number | undefined, onEnded: (() => void) | undefined): Promise<Playing> {
+  if (!soundAllowed()) return Promise.resolve(silentPlay());
   try {
     const audio = takeClip();
     audio.pause();
@@ -202,6 +223,15 @@ function startBuffer(
   return { ok: true, stop };
 }
 
+function soundAllowed() {
+  const ctx = context();
+  if (ctx?.state === "running") return true;
+  const activation = typeof navigator !== "undefined" ? navigator.userActivation : undefined;
+  // iPhone holds a blocked play until the next tap. A later menu tap must not release that coin.
+  if (activation && !activation.isActive) return false;
+  return true;
+}
+
 export function playEffect(
   url: string,
   options?: { volume?: number; rate?: number; maxMs?: number; onEnded?: () => void }
@@ -210,6 +240,7 @@ export function playEffect(
   const rate = options?.rate ?? 1;
   const maxMs = options?.maxMs;
   const onEnded = options?.onEnded;
+  if (!soundAllowed()) return Promise.resolve(silentPlay());
   armSounds();
   const ctx = context();
   if (!ctx) return playElement(url, volume, rate, maxMs, onEnded);

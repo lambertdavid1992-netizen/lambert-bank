@@ -545,7 +545,6 @@ export function normalizePetEconomy(value: unknown): PetEconomyState {
 export function publishPetEconomy(state: PetEconomyState) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(PET_ECONOMY_EVENT, { detail: state }));
-  window.dispatchEvent(new CustomEvent("deez-balance", { detail: state.balance_cents }));
 }
 
 function clampClicks(value: unknown) {

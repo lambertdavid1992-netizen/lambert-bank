@@ -674,31 +674,35 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
       announceBalanceChange(previous, cents);
     };
     let request = 0;
+    // An admin reset sets the wallet to 0 and clears the session. That is not a spend.
+    const wiped = (row: { balance_cents?: unknown; accumulated_session_seconds?: unknown; active_session_id?: unknown } | null) =>
+      Number(row?.balance_cents) === 0 && Number(row?.accumulated_session_seconds) === 0 && !row?.active_session_id;
     const loadBalance = async () => {
       const ticket = ++request;
       const started = generation;
       let { data, error } = await supabase
         .from("profiles")
-        .select("balance_cents, theme")
+        .select("balance_cents, theme, accumulated_session_seconds, active_session_id")
         .ilike("username", currentUsername)
         .maybeSingle();
       if (error) {
         ({ data } = await supabase
           .from("profiles")
-          .select("balance_cents")
+          .select("balance_cents, accumulated_session_seconds, active_session_id")
           .ilike("username", currentUsername)
           .maybeSingle());
       }
       if (stopped || ticket !== request || generation !== started) return;
-      const row = data as { theme?: string; balance_cents?: unknown } | null;
+      const row = data as { theme?: string; balance_cents?: unknown; accumulated_session_seconds?: unknown; active_session_id?: unknown } | null;
       const serverTheme = row?.theme;
-      const cents = typeof row?.balance_cents === "number" && Number.isFinite(row.balance_cents) ? row.balance_cents : null;
-      if (cents !== null) {
-        publish(cents, live);
+      const cents = row?.balance_cents == null || row.balance_cents === "" ? null : Number(row.balance_cents);
+      const balance = cents != null && Number.isFinite(cents) ? cents : null;
+      if (balance !== null) {
+        publish(balance, live && !wiped(row));
         live = true;
       }
       const held = readHold(currentUsername);
-      const serverIsOlderGem = Boolean(held && serverTheme && themeRank(serverTheme) < themeRank(held) && (cents === null || isThemeUnlocked(held, cents)));
+      const serverIsOlderGem = Boolean(held && serverTheme && themeRank(serverTheme) < themeRank(held) && (balance === null || isThemeUnlocked(held, balance)));
       if (serverIsOlderGem && held) {
         themeChoiceRef.current = held;
         applyTheme(held, currentUsername);
@@ -720,10 +724,11 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "profiles", filter: `username=eq.${currentUsername}` },
         (payload) => {
-          const row = payload.new as { balance_cents?: number; theme?: string };
-          if (typeof row.balance_cents === "number") publish(row.balance_cents, live);
+          const row = payload.new as { balance_cents?: number | string; theme?: string; accumulated_session_seconds?: unknown; active_session_id?: unknown };
+          const liveBalance = row.balance_cents == null || row.balance_cents === "" ? null : Number(row.balance_cents);
+          if (liveBalance != null && Number.isFinite(liveBalance)) publish(liveBalance, live && !wiped(row));
           const held = readHold(currentUsername);
-          const knownBalance = typeof row.balance_cents === "number" ? row.balance_cents : acceptedBalanceRef.current;
+          const knownBalance = liveBalance != null && Number.isFinite(liveBalance) ? liveBalance : acceptedBalanceRef.current;
           const serverIsOlderGem = Boolean(held && row.theme && themeRank(row.theme) < themeRank(held) && (knownBalance === null || isThemeUnlocked(held, knownBalance)));
           if (serverIsOlderGem && held) {
             themeChoiceRef.current = held;
@@ -752,13 +757,21 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
     const onVisible = () => {
       if (document.visibilityState === "visible") void loadBalance();
     };
+    const onBalanceSync = (event: Event) => {
+      const cents = Number((event as CustomEvent<number>).detail);
+      if (!Number.isFinite(cents) || !live) return;
+      if (acceptedBalanceRef.current != null && cents < acceptedBalanceRef.current) return;
+      publish(cents, false);
+    };
     window.addEventListener("deez-paid", onPaid);
     window.addEventListener("deez-balance", onBalance);
+    window.addEventListener("deez-balance-sync", onBalanceSync);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       stopped = true;
       window.removeEventListener("deez-paid", onPaid);
       window.removeEventListener("deez-balance", onBalance);
+      window.removeEventListener("deez-balance-sync", onBalanceSync);
       document.removeEventListener("visibilitychange", onVisible);
       supabase.removeChannel(channel);
     };
