@@ -78,7 +78,7 @@ const PET_SEX = [
   "male",
 ] as const;
 
-const VARIATION_NAMES = ["Nature", "Aqua", "Shadow", "Inferno", "Volt"] as const;
+const VARIATION_NAMES = ["Nature", "Aqua", "Violet", "Inferno", "Volt"] as const;
 
 function variationsFor(petId: string): PetVariation[] {
   return VARIATION_NAMES.map((name, index) => {
@@ -104,7 +104,7 @@ export const PETS: PetKind[] = PET_NAMES.map((name, index) => {
 
 export const OP_PET: PetKind = {
   id: "pet-11",
-  name: "OP",
+  name: "OP Brimstone",
   sex: "male",
   variations: [{ id: "pet-11-1", name: "Rainbow", image: "" }],
 };
@@ -131,7 +131,7 @@ export function isSpecialPet(petNo: number, variation: number) {
   return isSecretPet(petNo, variation) || isOpPet(petNo, variation);
 }
 
-const PET_VARIATION_LABEL = "(?:Nature|Aqua|Shadow|Inferno|Volt|Secret|Rainbow)";
+const PET_VARIATION_LABEL = "(?:Nature|Aqua|Shadow|Violet|Inferno|Volt|Secret|Rainbow)";
 
 export function petNameOnlyLabel(value: string) {
   return String(value || "").replace(new RegExp(`\\s-\\s${PET_VARIATION_LABEL}(?=\\s·|$)`, "g"), "");

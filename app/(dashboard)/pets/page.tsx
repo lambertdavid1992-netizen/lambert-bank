@@ -1181,7 +1181,7 @@ export default function PetsPage() {
             <div className="space-y-3 p-5">
               <p className="text-xs font-medium leading-relaxed text-gray-700">
                 {mergeAsk.kind === "op"
-                  ? `Merge one of every Shadow pet into the rainbow OP pet. Extra Shadow copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts the OP pet as a Hatchling.`
+                  ? `Merge one of every Violet pet into OP Brimstone. Extra Violet copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts OP Brimstone as a Hatchling.`
                   : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`}
               </p>
               {raisingNow && (

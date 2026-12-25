@@ -104,6 +104,7 @@ const CARE_FILE: Record<string, string> = {
   Nature: "nature",
   Aqua: "aqua",
   Shadow: "shadow",
+  Violet: "shadow",
   Inferno: "inferno",
   Volt: "volt",
   Secret: "secret",

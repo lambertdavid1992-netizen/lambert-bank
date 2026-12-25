@@ -101,7 +101,7 @@ begin
       select 1 from public.pet_collection
       where username = me and pet_no = v_pet and variation = 3 and copies > 0
     ) then
-      raise exception 'You need one of every Shadow pet to merge the OP pet.';
+      raise exception 'You need one of every Violet pet to merge OP Brimstone.';
     end if;
   end loop;
 

@@ -7,15 +7,37 @@ import { PetAura } from "@/components/PetAura";
 const VARIATION_BADGE: Record<string, string> = {
   Nature: "bg-emerald-600 text-white",
   Aqua: "bg-sky-600 text-white",
-  Shadow: "bg-slate-700 text-white",
-  Inferno: "bg-orange-600 text-white",
-  Volt: "bg-yellow-500 text-yellow-950",
-  Secret: "bg-red-600 text-white",
+  Shadow: "bg-violet-600 text-white",
+  Violet: "bg-violet-600 text-white",
+  Inferno: "bg-red-600 text-white",
+  Volt: "bg-slate-300 text-slate-900",
+  Secret: "bg-amber-400 text-amber-950",
   Rainbow: "bg-gradient-to-r from-red-500 via-yellow-400 to-blue-500 text-white",
+};
+
+const VARIATION_ICON: Record<string, string> = {
+  Nature: "M12 20.4V12.2M12 13.4C8.4 13.4 5.4 10.8 5.4 7.6 9 7.6 12 10.2 12 13.4ZM12 11.6c3.6 0 6.6-2.6 6.6-5.8-3.6 0-6.6 2.6-6.6 5.8Z",
+  Aqua: "M12 3.2S6.5 9.4 6.5 13.4a5.5 5.5 0 0 0 11 0C17.5 9.4 12 3.2 12 3.2Z",
+  Shadow: "M15.5 4.4A7.8 7.8 0 1 0 19.6 15 6.2 6.2 0 0 1 15.5 4.4Z",
+  Violet: "M15.5 4.4A7.8 7.8 0 1 0 19.6 15 6.2 6.2 0 0 1 15.5 4.4Z",
+  Inferno: "M12 21c4.2 0 7-2.8 7-6.4 0-3.4-2.2-5.6-3.6-7.4-.4 2.2-1.5 3.4-3 4.2.2-3.2-1.4-6.2-4.2-8.4.4 3.4-.4 5.6-2.2 7.4C4.8 11.6 5 14.2 5 14.6 5 18.2 7.8 21 12 21Z",
+  Volt: "M13 2 4.8 13.2H12L11 22l8.2-11.2H12L13 2Z",
+  Secret: "M8.2 10.6V8.4a3.8 3.8 0 0 1 7.6 0v2.2h-2.1V8.4a1.7 1.7 0 0 0-3.4 0v2.2H8.2ZM5.4 10.4h13.2c1 0 1.8.8 1.8 1.8v6.2c0 1-.8 1.8-1.8 1.8H5.4c-1 0-1.8-.8-1.8-1.8v-6.2c0-1 .8-1.8 1.8-1.8Z",
+  Rainbow: "M12 3.2 13.4 8l4.8 1.4L13.4 11 12 15.8 10.6 11 5.8 9.4 10.6 8 12 3.2ZM18.2 14.2 19 17l2.6.8L19 18.6l-.8 2.6-.8-2.6-2.6-.8 2.6-.8.8-2.8Z",
 };
 
 export function petCopyLabel(copies: number) {
   return `x${copies} ${copies === 1 ? "pet" : "pets"}`;
+}
+
+function VariationGlyph({ variation, large }: { variation: string; large: boolean }) {
+  const d = VARIATION_ICON[variation];
+  if (!d) return null;
+  return (
+    <svg viewBox="0 0 24 24" className={large ? "h-3.5 w-3.5 shrink-0" : "h-3 w-3 shrink-0"} fill="currentColor" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
 }
 
 export function VariationBadge({
@@ -28,8 +50,9 @@ export function VariationBadge({
   large?: boolean;
 }) {
   return (
-    <span className={`inline-block rounded font-black leading-none ${large ? "px-2 py-0.5 text-sm" : "px-1.5 py-0.5 text-xs"} ${VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"}`}>
+    <span className={`inline-flex items-center gap-0.5 rounded font-black leading-none ${large ? "px-2 py-0.5 text-sm" : "px-1.5 py-0.5 text-xs"} ${VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"}`}>
       {name}
+      <VariationGlyph variation={variation} large={large} />
     </span>
   );
 }
