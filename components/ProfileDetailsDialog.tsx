@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { COUNTRIES } from "@/lib/countries";
 import { compressImageFile } from "@/lib/imageUtils";
+import { snapshotImageFile } from "@/lib/profileGallery";
 import { saveProfilePhoto } from "@/lib/profilePhoto";
 import { EMPLOYMENT_STATUSES, RELIGIONS } from "@/lib/profileSetup";
 import { lockPageScroll } from "@/lib/scrollLock";
@@ -90,6 +91,7 @@ export default function ProfileDetailsDialog({
   const [employment, setEmployment] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -112,6 +114,7 @@ export default function ProfileDetailsDialog({
     setEmployment(String(savedEmployment || "").trim());
     setPhotoFile(null);
     setPhotoPreview(photoUrl || null);
+    setPhotoBusy(false);
     setError("");
     setSaving(false);
   }, [open, photoUrl, savedFirstName, savedLastName, savedDob, savedReligion, savedCity, savedCountry, savedEmployment]);
@@ -166,6 +169,7 @@ export default function ProfileDetailsDialog({
   };
 
   const goNext = () => {
+    if (photoBusy) return;
     const message = checkStep(step);
     if (message) {
       setError(message);
@@ -232,7 +236,10 @@ export default function ProfileDetailsDialog({
         .eq("profile_id", profileId);
       onSaved({ first_name: first, last_name: last, dob, religion, city: cityName, country, employment_status: employment, photo_url: savedPhoto });
     } catch (err: any) {
-      setError(err?.message || "Could not save your details.");
+      const message = String(err?.message || "");
+      setError(/could not be read|NotReadableError/i.test(message) || err?.name === "NotReadableError"
+        ? "That photo could not be read. Please choose it again."
+        : message || "Could not save your details.");
     }
     setSaving(false);
   };
@@ -270,11 +277,27 @@ export default function ProfileDetailsDialog({
                   accept="image/*"
                   className="absolute inset-0 cursor-pointer opacity-0"
                   onChange={(event) => {
-                    const file = event.target.files?.[0];
+                    const input = event.target;
+                    const file = input.files?.[0];
                     if (!file) return;
-                    setPhotoFile(file);
-                    setPhotoPreview(URL.createObjectURL(file));
+                    setPhotoBusy(true);
                     setError("");
+                    void snapshotImageFile(file)
+                      .then((snapshot) => {
+                        setPhotoFile(snapshot);
+                        setPhotoPreview((current) => {
+                          if (current?.startsWith("blob:")) URL.revokeObjectURL(current);
+                          return URL.createObjectURL(snapshot);
+                        });
+                      })
+                      .catch(() => {
+                        setPhotoFile(null);
+                        setError("That photo could not be read. Please choose it again.");
+                      })
+                      .finally(() => {
+                        input.value = "";
+                        setPhotoBusy(false);
+                      });
                   }}
                 />
               </label>
@@ -371,10 +394,10 @@ export default function ProfileDetailsDialog({
             )}
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || photoBusy}
               className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow transition hover:bg-brand-hover disabled:opacity-50"
             >
-              {saving ? "Saving..." : step < STEPS.length - 1 ? "Next" : "Save details"}
+              {saving ? "Saving..." : photoBusy ? "Reading photo..." : step < STEPS.length - 1 ? "Next" : "Save details"}
             </button>
           </div>
         </form>
