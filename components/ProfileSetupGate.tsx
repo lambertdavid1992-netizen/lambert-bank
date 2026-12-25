@@ -66,7 +66,7 @@ export default function ProfileSetupGate({
       employment={profile.employment_status}
       supabase={supabase}
       onSaved={() => {
-        void supabase.rpc("deez_begin_membership").finally(() => {
+        void Promise.resolve(supabase.rpc("deez_begin_membership")).finally(() => {
           window.location.reload();
         });
       }}

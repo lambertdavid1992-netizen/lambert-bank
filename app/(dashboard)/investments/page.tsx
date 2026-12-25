@@ -166,6 +166,15 @@ function formatLevel(price: number) {
   return `$${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function holdingProtectOverflows(root: HTMLElement) {
+  const closeWidth = 28;
+  const field = Math.max(0, (root.clientWidth - closeWidth - 40) / 5);
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-protect-measure]")).some((node) => {
+    const width = Array.from(node.children).reduce((sum, child) => sum + (child as HTMLElement).getBoundingClientRect().width, 0) + 4;
+    return width > field + 1;
+  });
+}
+
 function cleanPriceInput(raw: string) {
   const text = raw.replace(/[^\d.]/g, "");
   const dot = text.indexOf(".");
@@ -311,7 +320,9 @@ export default function InvestmentsPage() {
   const [daySearch, setDaySearch] = useState("");
   const ounceRefs = useRef<Record<InvestAssetId, HTMLInputElement | null>>({ gold: null, silver: null });
   const popupOunceRef = useRef<HTMLInputElement | null>(null);
+  const historyTableRef = useRef<HTMLDivElement | null>(null);
   const [viewReady, setViewReady] = useState(false);
+  const [protectOverflow, setProtectOverflow] = useState(false);
 
   useLayoutEffect(() => {
     const saved = readSavedView();
@@ -328,6 +339,26 @@ export default function InvestmentsPage() {
     if (!viewReady) return;
     writeSavedView(openChart ? { chart: openChart, tab: viewTab, history: historyTab, range } : null);
   }, [viewReady, openChart, viewTab, historyTab, range]);
+
+  useLayoutEffect(() => {
+    if (historyTab !== "holding" || viewTab !== "trades" || !openChart) {
+      setProtectOverflow(false);
+      return;
+    }
+    const root = historyTableRef.current;
+    if (!root) {
+      setProtectOverflow(false);
+      return;
+    }
+    const update = () => {
+      const next = holdingProtectOverflows(root);
+      setProtectOverflow((current) => (current === next ? current : next));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [historyTab, viewTab, openChart, account, tradeRows, editingProtect, lotStop, lotTake, board]);
 
   const loadAccount = useCallback(async () => {
     const { data, error } = await supabase.rpc("deez_invest_account");
@@ -774,32 +805,6 @@ export default function InvestmentsPage() {
                       </button>
                     ))}
                   </div>
-                  {tradeKind[id] === "advanced" && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-scarlet">Stop loss (optional)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={stopInput[id]}
-                          onChange={(event) => setStopInput((current) => ({ ...current, [id]: cleanPriceInput(event.target.value) }))}
-                          placeholder="$0.00"
-                          className="w-full rounded border border-scarlet px-3 py-2 font-mono text-sm text-scarlet placeholder:text-gray-400 focus:border-scarlet-dark focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-money">Take profit (optional)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={takeInput[id]}
-                          onChange={(event) => setTakeInput((current) => ({ ...current, [id]: event.target.value.replace(/[^\d.]/g, "") }))}
-                          placeholder="$0.00"
-                          className="w-full rounded border border-money px-3 py-2 font-mono text-sm text-money placeholder:text-gray-400 focus:border-money-dark focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                  )}
                   <div>
                     <label className="mb-1 block text-xs font-bold uppercase text-gray-700">Ounces</label>
                     <input
@@ -826,6 +831,32 @@ export default function InvestmentsPage() {
                       </span>
                     </div>
                   </div>
+                  {tradeKind[id] === "advanced" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-bold uppercase text-scarlet">Stop loss (optional)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={stopInput[id]}
+                          onChange={(event) => setStopInput((current) => ({ ...current, [id]: cleanPriceInput(event.target.value) }))}
+                          placeholder="$0.00"
+                          className="w-full rounded border border-scarlet px-3 py-2 font-mono text-sm text-scarlet placeholder:text-gray-400 focus:border-scarlet-dark focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-bold uppercase text-money">Take profit (optional)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={takeInput[id]}
+                          onChange={(event) => setTakeInput((current) => ({ ...current, [id]: event.target.value.replace(/[^\d.]/g, "") }))}
+                          placeholder="$0.00"
+                          className="w-full rounded border border-money px-3 py-2 font-mono text-sm text-money placeholder:text-gray-400 focus:border-money-dark focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1051,27 +1082,55 @@ export default function InvestmentsPage() {
                         return [{ key: row.id, row, lot: null as ShareLot | null, lots: [] as ShareLot[], ounces: row.ounces, invested, livePnl }];
                       });
                       const protectCols = historyTab === "holding";
-                      const wideHoldings = historyTab === "holding" && historyTrades.some((trade) => trade.ounces > 1_000_000);
-                      const historyGrid = protectCols
-                        ? "grid-cols-[max-content_max-content_max-content_max-content_max-content]"
-                        : "grid-cols-[max-content_max-content_max-content_max-content]";
-                      const historyRow = "col-span-full grid grid-cols-subgrid items-center gap-x-2 px-2 sm:gap-x-3";
+                      const wideHoldings = protectCols && historyTrades.some((trade) => trade.ounces > 1_000_000);
+                      const wrapHoldings = protectCols && (wideHoldings || protectOverflow);
+                      const historyField = wrapHoldings ? "min-w-max" : "min-w-0 flex-1";
+                      const historyRow = `flex items-center gap-x-2 px-2 sm:gap-x-3 ${wrapHoldings ? "flex-wrap" : ""}`;
+                      const closeTradeButton = (trade: (typeof historyTrades)[number], lots: ShareLot[], lot: ShareLot | null, open: boolean) => (
+                        open ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => (lots.length ? sellLots(openChart, lots.map((item) => item.id)) : lot ? sellLot(openChart, lot.id) : sellOunces(openChart, trade.row.held))}
+                            aria-label="Close the position"
+                            className="inline-flex h-[23px] w-[19px] shrink-0 cursor-pointer items-center justify-center rounded bg-scarlet text-white disabled:opacity-50"
+                          >
+                            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                              <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+                            </svg>
+                          </button>
+                        ) : (
+                          <span className="h-[23px] w-[19px] shrink-0" />
+                        )
+                      );
                       return historyTrades.length ? (
-                      <div className="flex overflow-hidden rounded-lg border border-gray-200">
-                        <div className={`min-w-0 flex-1 ${wideHoldings ? "overflow-x-auto" : "overflow-x-hidden"}`}>
-                        <div className={`grid w-max min-w-full ${historyGrid} gap-x-2 sm:gap-x-3`}>
-                        <div className={`${historyRow} min-h-8 justify-items-start bg-slate-50 py-1.5 text-left text-[11px] font-black uppercase leading-tight text-gray-500`}>
-                          <span className="whitespace-nowrap text-left">{historyTab === "holding" ? "Amount" : "Buy/Sell"}</span>
-                          <span className="whitespace-nowrap text-left">BUY PRICE</span>
-                          <span className="whitespace-nowrap text-left">Profit/Loss</span>
+                      <div ref={protectCols ? historyTableRef : undefined} className="overflow-hidden rounded-lg border border-gray-200">
+                        {wrapHoldings ? (
+                          <div className="bg-slate-50 py-1.5 text-left text-[11px] font-black uppercase leading-tight text-gray-500">
+                            <div className={`${historyRow} min-h-8 pr-7`}>
+                              <span className={`${historyField} whitespace-nowrap text-left`}>Amount</span>
+                              <span className={`${historyField} whitespace-nowrap text-left`}>BUY PRICE</span>
+                              <span className={`${historyField} whitespace-nowrap text-left`}>Profit/Loss</span>
+                            </div>
+                            <div className={`${historyRow} pt-1`}>
+                              <span className={`${historyField} whitespace-nowrap text-left`}>Stop loss</span>
+                              <span className={`${historyField} whitespace-nowrap text-left`}>Take profit</span>
+                            </div>
+                          </div>
+                        ) : (
+                        <div className={`${historyRow} min-h-8 bg-slate-50 py-1.5 text-left text-[11px] font-black uppercase leading-tight text-gray-500`}>
+                          <span className={`${historyField} whitespace-nowrap text-left`}>{historyTab === "holding" ? "Amount" : "Buy/Sell"}</span>
+                          <span className={`${historyField} whitespace-nowrap text-left`}>BUY PRICE</span>
+                          <span className={`${historyField} whitespace-nowrap text-left`}>Profit/Loss</span>
                           {protectCols && (
                             <>
-                              <span className="whitespace-nowrap text-left">Stop loss</span>
-                              <span className="whitespace-nowrap text-left">Take profit</span>
+                              <span className={`${historyField} whitespace-nowrap text-left`}>Stop loss</span>
+                              <span className={`${historyField} whitespace-nowrap text-left`}>Take profit</span>
                             </>
                           )}
-                          {!protectCols && <span></span>}
+                          {protectCols && <span className="h-[23px] w-[19px] shrink-0" />}
                         </div>
+                        )}
                         {historyTrades.map((trade) => {
                             const row = trade.row;
                             const livePnl = trade.livePnl;
@@ -1086,20 +1145,29 @@ export default function InvestmentsPage() {
                             const sameTake = lots.length ? lots.every((item) => (item.take_usd == null) === (lots[0].take_usd == null) && Number(item.take_usd) === Number(lots[0].take_usd)) : true;
                             const stopShown = !sameStop || lot?.stop_usd == null ? "" : formatLevel(Number(lot.stop_usd));
                             const takeShown = !sameTake || lot?.take_usd == null ? "" : formatLevel(Number(lot.take_usd));
-                            return (
-                              <div key={trade.key} className={`${historyRow} min-h-9 border-t border-gray-100 py-1.5 text-[12px] font-semibold leading-tight text-gray-800`}>
-                                <div className="contents">
-                                  <span className={`whitespace-nowrap font-black ${row.side === "sell" ? "text-scarlet" : "text-money"}`}>
+                            const amountCell = (
+                                  <span className={`${historyField} whitespace-nowrap font-black ${row.side === "sell" ? "text-scarlet" : "text-money"}`}>
                                     {historyTab === "holding" ? formatOunces(trade.ounces) : `${row.side === "sell" ? "Sell" : "Buy"} (${formatOunces(trade.ounces)})`}
                                   </span>
-                                  <span className="whitespace-nowrap">{formatMoney(trade.invested)}</span>
-                                  <span className={`whitespace-nowrap font-black ${tradePnl == null ? "text-gray-400" : pnlClass(tradePnl)}`}>
+                            );
+                            const priceCell = (
+                                  <span className={`${historyField} whitespace-nowrap`}>{formatMoney(trade.invested)}</span>
+                            );
+                            const pnlCell = (
+                                  <span className={`${historyField} whitespace-nowrap font-black ${tradePnl == null ? "text-gray-400" : pnlClass(tradePnl)}`}>
                                     {tradePnl == null ? "—" : formatPnl(tradePnl)}
                                   </span>
-                                  {protectCols && (
+                            );
+                            return (
+                              <div key={trade.key} className={`relative border-t border-gray-100 text-[12px] font-semibold leading-tight text-gray-800 ${wrapHoldings ? "py-1.5" : ""}`}>
+                                <div className={`${historyRow} min-h-9 ${wrapHoldings ? "pr-7" : "py-1.5"}`}>
+                                  {amountCell}
+                                  {priceCell}
+                                  {pnlCell}
+                                  {protectCols && !wrapHoldings && (
                                   <>
                                   {editingStop && lot ? (
-                                    <div className="flex min-w-0 items-center gap-1">
+                                    <div data-protect-measure="" className={`${historyField} flex items-center gap-1`}>
                                       <input
                                         type="text"
                                         inputMode="decimal"
@@ -1124,7 +1192,7 @@ export default function InvestmentsPage() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+                                    <span data-protect-measure="" className={`${historyField} flex items-center gap-1 whitespace-nowrap`}>
                                       <span className="font-mono text-scarlet">{stopShown}</span>
                                       {manage && lot ? (
                                         <button
@@ -1142,7 +1210,7 @@ export default function InvestmentsPage() {
                                     </span>
                                   )}
                                   {editingTake && lot ? (
-                                    <div className="flex min-w-0 items-center gap-1">
+                                    <div data-protect-measure="" className={`${historyField} flex items-center gap-1`}>
                                       <input
                                         type="text"
                                         inputMode="decimal"
@@ -1167,7 +1235,7 @@ export default function InvestmentsPage() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+                                    <span data-protect-measure="" className={`${historyField} flex items-center gap-1 whitespace-nowrap`}>
                                       <span className="font-mono text-money">{takeShown}</span>
                                       {manage && lot ? (
                                         <button
@@ -1186,40 +1254,106 @@ export default function InvestmentsPage() {
                                   )}
                                   </>
                                   )}
-                                  {!protectCols && <span />}
+                                  {protectCols && !wrapHoldings ? closeTradeButton(trade, lots, lot, open) : null}
                                 </div>
+                                {protectCols && wrapHoldings && (
+                                  <div className={`${historyRow} relative pt-1`}>
+                                  {editingStop && lot ? (
+                                    <div data-protect-measure="" className={`${historyField} flex items-center gap-1`}>
+                                      <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={lotStop[lot.id] ?? (lot.stop_usd == null ? "$0.00" : formatLevel(Number(lot.stop_usd)))}
+                                        onChange={(event) => setLotStop((current) => ({ ...current, [lot.id]: cleanPriceInput(event.target.value) }))}
+                                        onKeyDown={(event) => {
+                                          if (event.key !== "Enter") return;
+                                          event.preventDefault();
+                                          void saveLotProtection(lots.length ? lots : lot ? [lot] : [], "stop");
+                                        }}
+                                        onFocus={(event) => event.target.select()}
+                                        placeholder="$0.00"
+                                        className="w-16 rounded border border-scarlet px-1 py-0.5 font-mono text-[12px] text-scarlet placeholder:text-gray-400 focus:border-scarlet-dark focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => saveLotProtection(lots.length ? lots : lot ? [lot] : [], "stop")}
+                                          className="shrink-0 cursor-pointer text-[11px] font-black text-gray-900 underline disabled:opacity-50"
+                                        >
+                                          Save
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span data-protect-measure="" className={`${historyField} flex items-center gap-1 whitespace-nowrap`}>
+                                      <span className="font-mono text-scarlet">{stopShown}</span>
+                                      {manage && lot ? (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => {
+                                            setLotStop((current) => ({ ...current, [lot.id]: lot.stop_usd == null ? "$0.00" : formatLevel(Number(lot.stop_usd)) }));
+                                            setEditingProtect(`${lot.id}:stop`);
+                                          }}
+                                          className="shrink-0 cursor-pointer text-[11px] font-black text-gray-700 underline disabled:opacity-50"
+                                        >
+                                          Edit
+                                        </button>
+                                      ) : null}
+                                    </span>
+                                  )}
+                                  {editingTake && lot ? (
+                                    <div data-protect-measure="" className={`${historyField} flex items-center gap-1`}>
+                                      <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={lotTake[lot.id] ?? (lot.take_usd == null ? "$0.00" : formatLevel(Number(lot.take_usd)))}
+                                        onChange={(event) => setLotTake((current) => ({ ...current, [lot.id]: cleanPriceInput(event.target.value) }))}
+                                        onKeyDown={(event) => {
+                                          if (event.key !== "Enter") return;
+                                          event.preventDefault();
+                                          void saveLotProtection(lots.length ? lots : lot ? [lot] : [], "take");
+                                        }}
+                                        onFocus={(event) => event.target.select()}
+                                        placeholder="$0.00"
+                                        className="w-16 rounded border border-money px-1 py-0.5 font-mono text-[12px] text-money placeholder:text-gray-400 focus:border-money-dark focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => saveLotProtection(lots.length ? lots : lot ? [lot] : [], "take")}
+                                          className="shrink-0 cursor-pointer text-[11px] font-black text-gray-900 underline disabled:opacity-50"
+                                        >
+                                          Save
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span data-protect-measure="" className={`${historyField} flex items-center gap-1 whitespace-nowrap`}>
+                                      <span className="font-mono text-money">{takeShown}</span>
+                                      {manage && lot ? (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => {
+                                            setLotTake((current) => ({ ...current, [lot.id]: lot.take_usd == null ? "$0.00" : formatLevel(Number(lot.take_usd)) }));
+                                            setEditingProtect(`${lot.id}:take`);
+                                          }}
+                                          className="shrink-0 cursor-pointer text-[11px] font-black text-gray-700 underline disabled:opacity-50"
+                                        >
+                                          Edit
+                                        </button>
+                                      ) : null}
+                                    </span>
+                                  )}
+                                  </div>
+                                )}
+                                {protectCols && wrapHoldings ? (
+                                  <div className="absolute right-2 top-1.5">
+                                    {closeTradeButton(trade, lots, lot, open)}
+                                  </div>
+                                ) : null}
                               </div>
                             );
                         })}
-                        </div>
-                        </div>
-                        {protectCols && (
-                          <div className="flex w-14 shrink-0 flex-col border-l border-gray-200 bg-white">
-                            <div className="min-h-8 bg-slate-50 py-1.5" />
-                            {historyTrades.map((trade) => {
-                              const lots = trade.lots;
-                              const lot = trade.lot;
-                              const open = lots.length ? lots.every((item) => !item.sold_at) : lot ? !lot.sold_at : trade.row.side === "buy" && trade.row.held > 0;
-                              return (
-                                <div key={trade.key} className="flex min-h-9 items-center justify-center border-t border-gray-100 px-1.5 py-1.5">
-                                  {open ? (
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => (lots.length ? sellLots(openChart, lots.map((item) => item.id)) : lot ? sellLot(openChart, lot.id) : sellOunces(openChart, trade.row.held))}
-                                      aria-label="Close the position"
-                                      className="inline-flex h-[23px] min-w-[38px] cursor-pointer items-center justify-center rounded bg-scarlet px-2 py-1 text-white disabled:opacity-50"
-                                    >
-                                      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                                        <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
-                                      </svg>
-                                    </button>
-                                  ) : null}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
                       </div>
                     ) : (
                       <p className="text-sm font-semibold text-gray-500">
@@ -1289,32 +1423,6 @@ export default function InvestmentsPage() {
                   ))}
                 </div>
                 <div className="min-w-0 flex-1 space-y-2">
-                  {tradeKind[openChart] === "advanced" && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <label>
-                        <span className="mb-0.5 block text-[10px] font-bold uppercase text-scarlet">Stop loss (optional)</span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={stopInput[openChart]}
-                          onChange={(event) => setStopInput((current) => ({ ...current, [openChart]: cleanPriceInput(event.target.value) }))}
-                          placeholder="$0.00"
-                          className="w-full rounded border border-scarlet px-2 py-1 font-mono text-sm text-scarlet placeholder:text-gray-400 focus:border-scarlet-dark focus:outline-none"
-                        />
-                      </label>
-                      <label>
-                        <span className="mb-0.5 block text-[10px] font-bold uppercase text-money">Take profit (optional)</span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={takeInput[openChart]}
-                          onChange={(event) => setTakeInput((current) => ({ ...current, [openChart]: event.target.value.replace(/[^\d.]/g, "") }))}
-                          placeholder="$0.00"
-                          className="w-full rounded border border-money px-2 py-1 font-mono text-sm text-money placeholder:text-gray-400 focus:border-money-dark focus:outline-none"
-                        />
-                      </label>
-                    </div>
-                  )}
                   <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
                     <label className="w-28">
                       <span className="mb-0.5 block text-[10px] font-bold uppercase text-gray-700">Ounces</span>
@@ -1341,6 +1449,32 @@ export default function InvestmentsPage() {
                       </p>
                     </div>
                   </div>
+                  {tradeKind[openChart] === "advanced" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label>
+                        <span className="mb-0.5 block text-[10px] font-bold uppercase text-scarlet">Stop loss (optional)</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={stopInput[openChart]}
+                          onChange={(event) => setStopInput((current) => ({ ...current, [openChart]: cleanPriceInput(event.target.value) }))}
+                          placeholder="$0.00"
+                          className="w-full rounded border border-scarlet px-2 py-1 font-mono text-sm text-scarlet placeholder:text-gray-400 focus:border-scarlet-dark focus:outline-none"
+                        />
+                      </label>
+                      <label>
+                        <span className="mb-0.5 block text-[10px] font-bold uppercase text-money">Take profit (optional)</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={takeInput[openChart]}
+                          onChange={(event) => setTakeInput((current) => ({ ...current, [openChart]: event.target.value.replace(/[^\d.]/g, "") }))}
+                          placeholder="$0.00"
+                          className="w-full rounded border border-money px-2 py-1 font-mono text-sm text-money placeholder:text-gray-400 focus:border-money-dark focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
