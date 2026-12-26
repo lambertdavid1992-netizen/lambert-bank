@@ -25,16 +25,12 @@ function petAgeStage(age = 0) {
   return Math.max(0, Math.min(11, Math.floor(age)));
 }
 
-function petAuraStage(age = 0, variation = "Nature") {
-  const stage = petAgeStage(age);
-  if (variation === "Aqua") return stage;
-  if (stage <= 1) return 0;
-  if (stage >= 10) return 9;
-  return stage - 1;
+function petAuraStage(age = 0) {
+  return petAgeStage(age);
 }
 
 function petAuraMedia(variation: string, age = 0) {
-  const stage = petAuraStage(age, variation);
+  const stage = petAuraStage(age);
   const file = AURA_FILES[variation] ?? "nature";
   return {
     video: `/pets/auras/${stage}/${file}.mp4`,
@@ -218,7 +214,7 @@ export function PetAura({
     const stage = petAgeStage(age);
     const next = Math.min(11, stage + 1);
     const file = AURA_FILES[variation] ?? "nature";
-    const nextAura = petAuraStage(next, variation);
+    const nextAura = petAuraStage(next);
     const nextPoster = new Image();
     nextPoster.src = `/pets/auras/${nextAura}/${file}.jpg`;
     const nextPet = new Image();
@@ -245,7 +241,7 @@ export function PetAura({
   const showIdleFilm = playVideo && !holdStill && !reduceMotion;
   const idle = !holdStill && (!showIdleFilm || hidePet);
   const auraFile = AURA_FILES[variation] ?? "nature";
-  const auraFit = petAuraFit(age, petAuraStage(age, variation), auraFile);
+  const auraFit = petAuraFit(age, petAuraStage(age), auraFile);
 
   return (
     <span
