@@ -205,7 +205,11 @@ export function PetAura({
 
   useEffect(() => {
     const video = idleRef.current;
-    if (!video || !playVideo || holdStill || reduceMotion) return;
+    if (!video) return;
+    if (hidePet || !playVideo || holdStill || reduceMotion) {
+      video.pause();
+      return;
+    }
     void video.play().catch(() => {});
   }, [playVideo, idleSrc, holdStill, hidePet, reduceMotion]);
 

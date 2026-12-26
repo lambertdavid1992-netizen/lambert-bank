@@ -143,10 +143,10 @@ function loadBuffer(url: string, ctx: AudioContext) {
   return job;
 }
 
-export type Playing = { ok: boolean; stop: () => void };
+export type Playing = { ok: boolean; stop: () => void; pause: () => void; resume: () => void };
 
 function silentPlay(): Playing {
-  return { ok: false, stop: () => undefined };
+  return { ok: false, stop: () => undefined, pause: () => undefined, resume: () => undefined };
 }
 
 function playElement(url: string, volume: number, rate: number, maxMs: number | undefined, onEnded: (() => void) | undefined): Promise<Playing> {
@@ -168,9 +168,11 @@ function playElement(url: string, volume: number, rate: number, maxMs: number | 
       /* src may not be loaded yet */
     }
     let stopped = false;
+    let paused = false;
     const stop = () => {
       if (stopped) return;
       stopped = true;
+      paused = false;
       try {
         audio.pause();
       } catch {
@@ -178,9 +180,23 @@ function playElement(url: string, volume: number, rate: number, maxMs: number | 
       }
       onEnded?.();
     };
+    const pause = () => {
+      if (stopped || paused) return;
+      paused = true;
+      try {
+        audio.pause();
+      } catch {
+        /* ignore */
+      }
+    };
+    const resume = () => {
+      if (stopped || !paused) return;
+      paused = false;
+      void audio.play().catch(() => {});
+    };
     audio.onended = stop;
     if (maxMs) window.setTimeout(stop, maxMs);
-    return audio.play().then(() => ({ ok: true, stop })).catch(() => silentPlay());
+    return audio.play().then(() => ({ ok: true, stop, pause, resume })).catch(() => silentPlay());
   } catch {
     return Promise.resolve(silentPlay());
   }
@@ -200,27 +216,102 @@ function startBuffer(
   maxMs: number | undefined,
   onEnded: (() => void) | undefined
 ): Playing {
-  const src = ctx.createBufferSource();
-  src.buffer = buffer;
-  src.playbackRate.value = rate;
   const gain = ctx.createGain();
   gain.gain.value = volume;
-  src.connect(gain).connect(ctx.destination);
+  gain.connect(ctx.destination);
+  let node = ctx.createBufferSource();
+  node.buffer = buffer;
+  node.playbackRate.value = rate;
+  node.connect(gain);
   let stopped = false;
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
+  let paused = false;
+  let startedAt = ctx.currentTime;
+  let offset = 0;
+  const halt = () => {
+    node.onended = null;
     try {
-      src.stop();
+      node.stop();
     } catch {
       /* already ended */
     }
+  };
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    paused = false;
+    halt();
     onEnded?.();
   };
-  src.onended = stop;
-  src.start();
+  const pause = () => {
+    if (stopped || paused) return;
+    paused = true;
+    offset += Math.max(0, ctx.currentTime - startedAt) * rate;
+    halt();
+  };
+  const resume = () => {
+    if (stopped || !paused) return;
+    paused = false;
+    const next = ctx.createBufferSource();
+    next.buffer = buffer;
+    next.playbackRate.value = rate;
+    next.connect(gain);
+    node = next;
+    startedAt = ctx.currentTime;
+    next.onended = stop;
+    const startAt = Math.min(offset, Math.max(0, buffer.duration - 0.01));
+    next.start(0, startAt);
+  };
+  node.onended = stop;
+  node.start();
   if (maxMs) window.setTimeout(stop, maxMs);
-  return { ok: true, stop };
+  return { ok: true, stop, pause, resume };
+}
+
+export function followEffect(
+  video: HTMLVideoElement | null,
+  url: string,
+  options?: { volume?: number; rate?: number; maxMs?: number; onEnded?: () => void }
+) {
+  if (!video) {
+    void playEffect(url, options);
+    return () => undefined;
+  }
+  let handle: Playing | null = null;
+  let stopped = false;
+  let started = false;
+
+  const start = () => {
+    if (stopped || started) return;
+    started = true;
+    void playEffect(url, options).then((played) => {
+      if (stopped) {
+        played.stop();
+        return;
+      }
+      handle = played;
+      if (video.paused || video.ended) played.pause();
+    });
+  };
+
+  const onPlaying = () => {
+    if (!started) start();
+    else handle?.resume();
+  };
+  const onWaiting = () => handle?.pause();
+  const onEnded = () => handle?.stop();
+
+  video.addEventListener("playing", onPlaying);
+  video.addEventListener("waiting", onWaiting);
+  video.addEventListener("ended", onEnded);
+  if (!video.paused && !video.ended) onPlaying();
+
+  return () => {
+    stopped = true;
+    handle?.stop();
+    video.removeEventListener("playing", onPlaying);
+    video.removeEventListener("waiting", onWaiting);
+    video.removeEventListener("ended", onEnded);
+  };
 }
 
 function soundAllowed() {

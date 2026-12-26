@@ -27,11 +27,12 @@ export function PetLevelFilm({
   hatch?: boolean;
   end?: boolean;
   petNo?: number;
-  onReady?: () => void;
+  onReady?: (video: HTMLVideoElement | null) => void;
   onDone: () => void;
 }) {
   const done = useRef(false);
   const ready = useRef(false);
+  const filmVideo = useRef<HTMLVideoElement>(null);
   const finish = useRef(onDone);
   const show = useRef(onReady);
   finish.current = onDone;
@@ -54,11 +55,11 @@ export function PetLevelFilm({
     ready.current = true;
     setVisible(true);
     if (!phoneFilm) {
-      show.current?.();
+      show.current?.(filmVideo.current);
       return;
     }
     hideIdle.current = window.requestAnimationFrame(() => {
-      hideIdle.current = window.requestAnimationFrame(() => show.current?.());
+      hideIdle.current = window.requestAnimationFrame(() => show.current?.(filmVideo.current));
     });
   };
 
@@ -79,6 +80,7 @@ export function PetLevelFilm({
   return (
     <PetFilm
       src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
+      videoRef={filmVideo}
       className={`pet-master-hatchling pet-hatchling-feed${visible || phoneFilm ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
       syncStart
       onReady={markReady}

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PetAura } from "@/components/PetAura";
 import { petFinaleSound } from "@/components/PetFeedFilm";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
-import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
+import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { VariationBadge } from "@/components/PetCollectionArt";
 import { PET_CARE_LABEL } from "@/components/PetCareIcon";
 import { formatRetail } from "@/lib/money";
@@ -59,6 +59,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const finale = pet.age >= 11;
   const [filmReady, setFilmReady] = useState(false);
   const [filmDone, setFilmDone] = useState(!finale);
+  const stopFilmSound = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (finale) preloadEffect(petFinaleSound(pet.petNo));
@@ -66,7 +67,10 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      stopFilmSound.current?.();
+    };
   }, [finale, onClose, pet.petNo]);
 
   if (!look) return null;
@@ -95,12 +99,17 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                   variation={look.variation.name}
                   petNo={pet.petNo}
                   end
-                  onReady={() => {
+                  onReady={(video) => {
                     setFilmReady(true);
                     armSounds();
-                    void playEffect(petFinaleSound(pet.petNo), { volume: 0.95 });
+                    stopFilmSound.current?.();
+                    stopFilmSound.current = followEffect(video, petFinaleSound(pet.petNo), { volume: 0.95 });
                   }}
-                  onDone={() => setFilmDone(true)}
+                  onDone={() => {
+                    stopFilmSound.current?.();
+                    stopFilmSound.current = null;
+                    setFilmDone(true);
+                  }}
                 />
               )}
             </div>

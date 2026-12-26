@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { petHatchSound } from "@/components/PetFeedFilm";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
-import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
+import { armSounds, followEffect, playEffect, preloadEffect } from "@/lib/sfx";
 
 const HATCH_MS = 3040;
 
@@ -20,11 +20,13 @@ export function HatchFilm({ variation, petNo = 1, onDone }: { variation: string;
 
   const sounded = useRef(false);
   const hold = useRef(0);
-  const startSound = () => {
+  const stopSound = useRef<(() => void) | null>(null);
+  const startSound = (video?: HTMLVideoElement | null) => {
     if (sounded.current) return;
     sounded.current = true;
     armSounds();
-    void playEffect(petHatchSound(petNo), { volume: 0.95 });
+    if (video) stopSound.current = followEffect(video, petHatchSound(petNo), { volume: 0.95 });
+    else void playEffect(petHatchSound(petNo), { volume: 0.95 });
   };
 
   useEffect(() => {
@@ -35,11 +37,12 @@ export function HatchFilm({ variation, petNo = 1, onDone }: { variation: string;
     return () => {
       window.clearTimeout(fallback);
       window.clearTimeout(hold.current);
+      stopSound.current?.();
     };
   }, [petNo]);
 
-  const holdFromReady = () => {
-    startSound();
+  const holdFromReady = (video: HTMLVideoElement | null) => {
+    startSound(video);
     window.clearTimeout(hold.current);
     hold.current = window.setTimeout(close, HATCH_MS + 800);
   };

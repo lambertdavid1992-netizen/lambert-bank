@@ -107,6 +107,11 @@ function createWebGLPainter(canvas: HTMLCanvasElement): StackPainter | null {
       gl.deleteProgram(program);
       gl.deleteShader(vertex);
       gl.deleteShader(fragment);
+      try {
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* context already gone */
+      }
     },
   };
 }
@@ -182,10 +187,12 @@ function StackedPetFilm({
     const painter = createWebGLPainter(canvas) ?? createCanvasPainter(canvas);
     if (!painter) return;
     let frame = 0;
+    let videoFrame = 0;
     let stopped = false;
     let lastTime = -1;
     let seekingStart = false;
     ready.current = false;
+    const hasVideoFrame = typeof video.requestVideoFrameCallback === "function";
 
     const markReady = () => {
       if (ready.current || stopped) return;
@@ -207,15 +214,26 @@ function StackedPetFilm({
       frame = window.requestAnimationFrame(tick);
     };
 
-    const playFromStart = () => {
-      if (stopped || ready.current) return;
-      if (syncStart) {
-        if (!painter.draw(video)) return;
-        void video.play().catch(() => {});
-        markReady();
+    const onVideoFrame = () => {
+      if (stopped) return;
+      paint();
+      if (!video.paused && !video.ended) videoFrame = video.requestVideoFrameCallback(onVideoFrame);
+    };
+
+    const startFrames = () => {
+      if (hasVideoFrame) {
+        if (videoFrame) video.cancelVideoFrameCallback(videoFrame);
+        videoFrame = video.requestVideoFrameCallback(onVideoFrame);
         return;
       }
-      painter.draw(video);
+      window.cancelAnimationFrame(frame);
+      tick();
+    };
+
+    const playFromStart = () => {
+      if (stopped || ready.current) return;
+      if (syncStart && !painter.draw(video)) return;
+      if (!syncStart) painter.draw(video);
       void video.play().catch(() => {});
     };
 
@@ -244,7 +262,8 @@ function StackedPetFilm({
 
     const onPlay = () => {
       window.cancelAnimationFrame(frame);
-      tick();
+      if (videoFrame) video.cancelVideoFrameCallback(videoFrame);
+      startFrames();
     };
     const onLoaded = () => begin();
     const onEnded = () => {
@@ -260,7 +279,7 @@ function StackedPetFilm({
     video.addEventListener("ended", onEnded);
     video.addEventListener("error", onError);
     begin();
-    if (!video.paused) tick();
+    if (!video.paused) startFrames();
 
     const onVisibility = () => {
       if (document.hidden) video.pause();
@@ -272,6 +291,7 @@ function StackedPetFilm({
     return () => {
       stopped = true;
       window.cancelAnimationFrame(frame);
+      if (videoFrame) video.cancelVideoFrameCallback(videoFrame);
       video.removeEventListener("play", onPlay);
       video.removeEventListener("loadeddata", onLoaded);
       video.removeEventListener("canplay", onLoaded);
@@ -357,7 +377,6 @@ export function PetFilm({
     started.current = true;
     const begin = () => {
       void video.play().catch(() => {});
-      onReady?.();
     };
     if (video.currentTime > 0.001) {
       const onSeeked = () => {
@@ -386,7 +405,7 @@ export function PetFilm({
       autoPlay={!syncStart}
       preload="auto"
       onPlaying={() => {
-        if (!syncStart) onReady?.();
+        onReady?.();
       }}
       onLoadedData={(event) => {
         if (syncStart) startSynced(event.currentTarget);

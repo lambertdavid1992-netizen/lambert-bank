@@ -37,7 +37,7 @@ import { readSession } from "@/lib/authSession";
 import { formatMoney } from "@/lib/money";
 import { utcStamp } from "@/lib/utc";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
-import { armSounds, playEffect, preloadEffect } from "@/lib/sfx";
+import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
 import { ActionMenu } from "@/components/ActionMenu";
@@ -149,6 +149,7 @@ function RaiseArt({
   onFeedDone?: () => void;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
+  const stopFilmSound = useRef<(() => void) | null>(null);
   const [readyFilm, setReadyFilm] = useState("");
   const filmKey = !feeding
     ? ""
@@ -167,6 +168,7 @@ function RaiseArt({
     }
     setShownStage(age);
   }, [age, nextStage]);
+  useEffect(() => () => stopFilmSound.current?.(), []);
   return (
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large />
@@ -179,12 +181,17 @@ function RaiseArt({
             variation={variation.name}
             petNo={petNumber(pet.id)}
             kind={careFilm}
-            onReady={() => {
+            onReady={(video) => {
               setReadyFilm(filmKey);
               armSounds();
-              void playEffect(petCareSound(careFilm, age, petNumber(pet.id)), { volume: 0.95 });
+              stopFilmSound.current?.();
+              stopFilmSound.current = followEffect(video, petCareSound(careFilm, age, petNumber(pet.id)), { volume: 0.95 });
             }}
-            onDone={onFeedDone}
+            onDone={() => {
+              stopFilmSound.current?.();
+              stopFilmSound.current = null;
+              onFeedDone?.();
+            }}
           />
         )}
         {feeding && onFeedDone && (finaleFilm || levelFrom != null) && (
@@ -194,12 +201,17 @@ function RaiseArt({
             variation={variation.name}
             petNo={petNumber(pet.id)}
             end={finaleFilm}
-            onReady={() => {
+            onReady={(video) => {
               setReadyFilm(filmKey);
               armSounds();
-              void playEffect(finaleFilm ? petFinaleSound(petNumber(pet.id)) : petLevelSound(levelFrom ?? 0, petNumber(pet.id)), { volume: 0.95 });
+              stopFilmSound.current?.();
+              stopFilmSound.current = followEffect(video, finaleFilm ? petFinaleSound(petNumber(pet.id)) : petLevelSound(levelFrom ?? 0, petNumber(pet.id)), { volume: 0.95 });
             }}
-            onDone={onFeedDone}
+            onDone={() => {
+              stopFilmSound.current?.();
+              stopFilmSound.current = null;
+              onFeedDone?.();
+            }}
           />
         )}
         <AgingName age={age} />
