@@ -1,7 +1,8 @@
 export const PET_VARIATION_COUNT = 5;
 export const PET_SHADOW_VARIATION = 3;
 export const PET_SECRET_VARIATION = 6;
-export const PET_OP_NO = 11;
+export const PET_LUNA_NO = 11;
+export const PET_OP_NO = 12;
 export const PET_OP_VARIATION = 1;
 export const CARE_CLICKS_NEEDED = 5;
 export const PET_RAISE_CLICKS = 240;
@@ -63,6 +64,7 @@ const PET_NAMES = [
   "Nimble",
   "Bramble",
   "Moko",
+  "Luna",
 ] as const;
 
 const PET_SEX = [
@@ -76,6 +78,7 @@ const PET_SEX = [
   "male",
   "female",
   "male",
+  "female",
 ] as const;
 
 const VARIATION_NAMES = ["Nature", "Aqua", "Violet", "Inferno", "Volt"] as const;
@@ -103,10 +106,10 @@ export const PETS: PetKind[] = PET_NAMES.map((name, index) => {
 });
 
 export const OP_PET: PetKind = {
-  id: "pet-11",
+  id: "pet-12",
   name: "OP Brimstone",
   sex: "male",
-  variations: [{ id: "pet-11-1", name: "Rainbow", image: "" }],
+  variations: [{ id: "pet-12-1", name: "Rainbow", image: "" }],
 };
 
 export const PET_TOTAL = PETS.reduce((count, pet) => count + pet.variations.length, 0);
@@ -279,7 +282,7 @@ export function petCarePriceCents(petNo: number, variation: number, age: number,
   return careLadder(slot)[step - 1] ?? careLadder(slot)[CARE_STEPS - 1];
 }
 
-export const PET_HATCH_ODDS = [16, 14, 13, 12, 11, 10, 8, 7, 5, 4] as const;
+export const PET_HATCH_ODDS = [15.99, 14, 13, 12, 11, 10, 8, 7, 5, 4, 0.01] as const;
 export const VARIATION_HATCH_ODDS = [34, 26, 18, 14, 8] as const;
 
 const REBIRTH_ODDS = [
@@ -290,7 +293,12 @@ const REBIRTH_ODDS = [
   [6, 10, 16, 28, 30, 10],
 ] as const;
 
+const LUNA_VARIATION_TOTAL = [200, 220, 240, 260, 300] as const;
+
 function normalVariationTotal(petNo: number, variation: number) {
+  if (petNo === PET_LUNA_NO) {
+    return LUNA_VARIATION_TOTAL[Math.max(0, Math.min(PET_VARIATION_COUNT - 1, variation - 1))] ?? LUNA_VARIATION_TOTAL[0];
+  }
   const index = (Math.max(1, petNo) - 1) * PET_VARIATION_COUNT + (Math.max(1, variation) - 1);
   return index <= 0 ? 1 : index * 3;
 }
@@ -458,6 +466,7 @@ export function petRehatchPriceCents(used: number) {
 }
 
 export function petCollectionBonusCents(petNo: number) {
+  if (petNo === PET_LUNA_NO) return 20000000;
   return Math.max(1, petNo) * 1000000;
 }
 
@@ -516,7 +525,7 @@ export function normalizePetEconomy(value: unknown): PetEconomyState {
     checkpoint_seconds: Number(row.checkpoint_seconds) || 0,
     balance_cents: Number(row.balance_cents) || 0,
     rehatch_count: Math.max(0, Math.floor(Number(row.rehatch_count) || 0)),
-    claimed: claimed.map((item) => Number(item) || 0).filter((item) => item >= 1 && item <= 10),
+    claimed: claimed.map((item) => Number(item) || 0).filter((item) => item >= 1 && item <= PETS.length),
     trades: trades.map((item) => normalizePetTrade(item)).filter((item): item is PetTradeState => Boolean(item)),
     raise: raise
       ? {

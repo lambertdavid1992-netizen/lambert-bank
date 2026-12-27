@@ -979,7 +979,7 @@ export default function PetsPage() {
                 >
                   <CollectionArt
                     pet={OP_PET}
-                    variation={{ id: "pet-11-1", name: "Rainbow", image: "" }}
+                    variation={{ id: "pet-12-1", name: "Rainbow", image: "" }}
                     copies={owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0}
                     points={owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0}
                   />
