@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petAuraFit } from "@/lib/petAuraFit";
 import { petFilmNeedsStack, petStackSrc } from "@/lib/petFilm";
+import { petStageFitStyle, petStageSrc } from "@/lib/petStageFit";
 import { petArtRoot } from "@/lib/pets";
 
 function subscribePhoneFilms() {
@@ -38,8 +39,8 @@ function petAuraMedia(variation: string, age = 0) {
   };
 }
 
-function petStageBackground(age = 0) {
-  return `/pets/stages/${petAgeStage(age)}.jpg`;
+function petStageBackground(age: number | "egg" = 0) {
+  return petStageSrc(age);
 }
 
 const PLACEHOLDER_FOLDERS: Record<string, string> = {
@@ -132,6 +133,7 @@ export function PetAura({
   still = false,
   hidePet = false,
   petNo = 1,
+  eggScene = false,
 }: {
   variation?: string;
   age?: number;
@@ -140,9 +142,10 @@ export function PetAura({
   still?: boolean;
   hidePet?: boolean;
   petNo?: number;
+  eggScene?: boolean;
 }) {
   const stage = petAgeStage(age);
-  const backdrop = petAgeStage(stageAge ?? age);
+  const backdrop = eggScene ? "egg" : petAgeStage(stageAge ?? age);
   const [track, setTrack] = useState({ stage, variation });
   if (track.stage !== stage || track.variation !== variation) {
     setTrack({ stage, variation });
@@ -242,6 +245,7 @@ export function PetAura({
   const idle = !holdStill && (!showIdleFilm || hidePet);
   const auraFile = AURA_FILES[variation] ?? "nature";
   const auraFit = petAuraFit(age, petAuraStage(age), auraFile);
+  const stageFit = petStageFitStyle(age, backdrop);
 
   return (
     <span
@@ -254,41 +258,46 @@ export function PetAura({
         ["--aura-dx" as string]: auraFit.dx,
         ["--aura-dy" as string]: auraFit.dy,
         ["--aura-scale" as string]: auraFit.scale,
+        ...stageFit,
       }}
     >
       <span className="pet-stage">
         {stagePic.previous && <span className="pet-stage-image" style={{ backgroundImage: `url("${stagePic.previous}")` }} />}
         <span className={`pet-stage-image${stagePic.previous ? " is-age-in" : ""}`} style={{ backgroundImage: `url("${stagePic.current}")` }} />
       </span>
-      <img className="pet-master-aura-video" src={poster.current} alt="" />
-      {poster.previous && <img className="pet-master-aura-video is-age-out" src={poster.previous} alt="" />}
-      {playVideo && (
-        <video
-          key={aura.video}
-          ref={videoRef}
-          className={`pet-master-aura-video${videoReady ? " is-ready" : ""}`}
-          src={aura.video}
-          poster={poster.current}
-          muted
-          loop
-          playsInline
-          autoPlay
-          preload="auto"
-          onLoadedData={() => setVideoReady(true)}
-        />
-      )}
-      <span key={pet.current} className={`pet-age-layer${hidePet ? " is-care-hidden" : ""}`}>
-        <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
-        {showIdleFilm && (
-          <PetFilm
-            key={idleSrc}
-            src={idleSrc}
-            videoRef={idleRef}
+      <span className="pet-aura-layer">
+        <img className="pet-master-aura-video" src={poster.current} alt="" />
+        {poster.previous && <img className="pet-master-aura-video is-age-out" src={poster.previous} alt="" />}
+        {playVideo && (
+          <video
+            key={aura.video}
+            ref={videoRef}
+            className={`pet-master-aura-video${videoReady ? " is-ready" : ""}`}
+            src={aura.video}
+            poster={poster.current}
+            muted
             loop
-            className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
-            onReady={() => setIdleReady(true)}
+            playsInline
+            autoPlay
+            preload="auto"
+            onLoadedData={() => setVideoReady(true)}
           />
         )}
+      </span>
+      <span className="pet-stage-fit">
+        <span key={pet.current} className={`pet-age-layer${hidePet ? " is-care-hidden" : ""}`}>
+          <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
+          {showIdleFilm && (
+            <PetFilm
+              key={idleSrc}
+              src={idleSrc}
+              videoRef={idleRef}
+              loop
+              className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
+              onReady={() => setIdleReady(true)}
+            />
+          )}
+        </span>
       </span>
     </span>
   );

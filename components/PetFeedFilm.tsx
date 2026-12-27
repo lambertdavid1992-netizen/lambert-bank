@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petFilmNeedsStack } from "@/lib/petFilm";
+import { petStageFitStyle } from "@/lib/petStageFit";
 import { PET_PINKA_NO, petArtRoot } from "@/lib/pets";
 
 function subscribePhoneFilm() {
@@ -242,14 +243,16 @@ export function PetFeedFilm({
   }, [visible]);
 
   return (
-    <PetFilm
-      src={`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`}
-      videoRef={filmVideo}
-      className={`pet-master-hatchling pet-hatchling-feed${visible || phoneFilm ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
-      syncStart
-      onReady={markReady}
-      onEnded={close}
-      onError={close}
-    />
+    <span className="pet-stage-fit is-care-film" style={petStageFitStyle(age)}>
+      <PetFilm
+        src={`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`}
+        videoRef={filmVideo}
+        className={`pet-master-hatchling pet-hatchling-feed${visible || phoneFilm ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        syncStart
+        onReady={markReady}
+        onEnded={close}
+        onError={close}
+      />
+    </span>
   );
 }

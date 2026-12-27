@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { petHatchSound } from "@/components/PetFeedFilm";
+import { PetAura } from "@/components/PetAura";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, followEffect, playEffect, preloadEffect } from "@/lib/sfx";
 
@@ -48,7 +49,8 @@ export function HatchFilm({ variation, petNo = 1, onDone }: { variation: string;
   };
 
   return (
-    <div className="relative aspect-square overflow-hidden bg-cover bg-center" style={{ backgroundImage: 'url("/pets/stages/0.jpg")' }}>
+    <div className="relative isolate aspect-square overflow-hidden bg-black">
+      <PetAura variation={variation} age={0} petNo={petNo} hidePet eggScene still />
       <PetLevelFilm variation={variation} petNo={petNo} hatch onReady={holdFromReady} onDone={close} />
     </div>
   );

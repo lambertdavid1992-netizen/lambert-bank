@@ -542,8 +542,10 @@ img[src*="/notoemoji/"],
 .pet-master-aura {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: block;
   overflow: hidden;
+  isolation: isolate;
   background-color: #0b1a28;
 }
 
@@ -575,6 +577,27 @@ img[src*="/notoemoji/"],
   animation: pet-raise-idle 2.8s ease-in-out infinite;
 }
 
+.pet-aura-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.pet-stage-fit {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  transform-origin: center bottom;
+  transform: translateY(var(--pet-shift-y, 0%)) scale(var(--pet-scale, 1));
+}
+
+.pet-stage-fit.is-care-film {
+  z-index: 4;
+}
+
 .pet-master-aura-video,
 .pet-master-hatchling {
   position: absolute;
@@ -583,18 +606,20 @@ img[src*="/notoemoji/"],
 }
 
 .pet-master-aura-video {
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
+  left: calc((1 - var(--pet-scale, 1)) * 50%);
+  right: auto;
+  top: auto;
+  bottom: calc(-1 * var(--pet-shift-y, 0%));
+  z-index: 0;
+  width: calc(var(--pet-scale, 1) * 100%);
+  height: calc(var(--pet-scale, 1) * 100%);
   object-fit: cover;
-  mix-blend-mode: screen;
   transform-origin: var(--aura-ox, 50%) var(--aura-oy, 50%);
   transform: translate(var(--aura-dx, 0%), var(--aura-dy, 0%)) scale(var(--aura-scale, 1));
 }
 
 .pet-master-aura video.pet-master-aura-video {
-  z-index: 2;
+  z-index: 1;
   opacity: 0;
   transition: opacity 0.7s ease;
 }

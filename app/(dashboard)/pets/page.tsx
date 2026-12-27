@@ -172,7 +172,7 @@ function RaiseArt({
   return (
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large />
-      <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
+      <div className="relative isolate mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
         <PetAura variation={variation.name} age={age} stageAge={shownStage} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} />
         {feeding && onFeedDone && levelFrom == null && !finaleFilm && (
           <PetFeedFilm
@@ -270,7 +270,7 @@ function RehatchArt({
   return (
     <div className="bg-white text-center">
       <PetCardTitle name={pet.name} variation={variation.name} large />
-      <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
+      <div className="relative isolate mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
         <PetAura variation={variation.name} age={age} petNo={petNumber(pet.id)} />
         <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
           x{formatCarePoints(points)}

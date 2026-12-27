@@ -17,7 +17,7 @@ import { utcStamp } from "@/lib/utc";
 function PetTradeOfferArt({ petNo, variation }: { petNo: number; variation: number }) {
   const look = petLook(petNo, variation);
   return (
-    <div className="relative aspect-square overflow-hidden bg-black">
+    <div className="relative isolate aspect-square overflow-hidden bg-black">
       <PetAura variation={look?.variation.name ?? "Nature"} age={11} compact petNo={petNo} />
     </div>
   );

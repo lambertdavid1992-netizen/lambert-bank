@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
 import { petFilmNeedsStack } from "@/lib/petFilm";
+import { petStageFitStyle } from "@/lib/petStageFit";
 import { PET_PINKA_NO, petArtRoot } from "@/lib/pets";
 
 function subscribePhoneFilm() {
@@ -77,15 +78,18 @@ export function PetLevelFilm({
     return () => window.clearTimeout(timer);
   }, [visible, holdMs]);
 
+  const fitAge = hatch ? 0 : end ? 11 : (fromAge ?? 0);
   return (
-    <PetFilm
-      src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
-      videoRef={filmVideo}
-      className={`pet-master-hatchling pet-hatchling-feed${visible || phoneFilm ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
-      syncStart
-      onReady={markReady}
-      onEnded={close}
-      onError={close}
-    />
+    <span className="pet-stage-fit is-care-film" style={petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
+      <PetFilm
+        src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
+        videoRef={filmVideo}
+        className={`pet-master-hatchling pet-hatchling-feed${visible || phoneFilm ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        syncStart
+        onReady={markReady}
+        onEnded={close}
+        onError={close}
+      />
+    </span>
   );
 }
