@@ -282,7 +282,7 @@ export function petCarePriceCents(petNo: number, variation: number, age: number,
   return careLadder(slot)[step - 1] ?? careLadder(slot)[CARE_STEPS - 1];
 }
 
-export const PET_HATCH_ODDS = [15.99, 14, 13, 12, 11, 10, 8, 7, 5, 4, 0.01] as const;
+export const PET_HATCH_ODDS = [15, 14, 13, 12, 11, 10, 8, 7, 5, 4, 1] as const;
 export const VARIATION_HATCH_ODDS = [34, 26, 18, 14, 8] as const;
 
 const REBIRTH_ODDS = [
