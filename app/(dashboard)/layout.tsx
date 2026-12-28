@@ -33,6 +33,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       url.searchParams.delete("fresh");
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     }
+    let profileRetry = 0;
     async function getUser() {
       const session = await readSession(supabase);
       if (!session) {
@@ -43,13 +44,45 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       if (session.user.email?.toLowerCase() === "admin@admin.com") {
         setCurrentUsername("KingDavid");
       } else {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("username")
-          .eq("user_id", session.user.id)
-          .single();
+        let profile: { username: string } | null = null;
+        let lookupError = false;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          const result = await supabase
+            .from("profiles")
+            .select("username")
+            .eq("user_id", session.user.id)
+            .maybeSingle();
+          if (result.data?.username) {
+            profile = result.data;
+            lookupError = false;
+            break;
+          }
+          lookupError = Boolean(result.error);
+          if (!lookupError) break;
+          await new Promise((resolve) => window.setTimeout(resolve, 250 * (attempt + 1)));
+        }
         if (profile) {
           setCurrentUsername(profile.username);
+        } else if (lookupError) {
+          const again = await readSession(supabase);
+          if (!again) {
+            const here = `${window.location.pathname}${window.location.search}`;
+            router.push(loginRedirect(here));
+            return;
+          }
+          const retry = await supabase
+            .from("profiles")
+            .select("username")
+            .eq("user_id", again.user.id)
+            .maybeSingle();
+          if (retry.data?.username) {
+            setCurrentUsername(retry.data.username);
+            return;
+          }
+          if (profileRetry < 3) {
+            profileRetry += 1;
+            window.setTimeout(() => { void getUser(); }, 800 * profileRetry);
+          }
         } else {
           try { sessionStorage.removeItem("deezchats_active_token"); } catch { /* ignore */ }
           await supabase.auth.signOut();
@@ -58,6 +91,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
     }
     getUser();
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      void readSession(supabase).then((session) => {
+        if (!session) {
+          setCurrentUsername("");
+          router.replace("/login");
+        }
+      });
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
   }, [router, supabase]);
 
   useEffect(() => {

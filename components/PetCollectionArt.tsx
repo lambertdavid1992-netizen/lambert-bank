@@ -11,7 +11,7 @@ const VARIATION_BADGE: Record<string, string> = {
   Violet: "bg-violet-600 text-white",
   Inferno: "bg-red-600 text-white",
   Volt: "bg-slate-300 text-slate-900",
-  Secret: "bg-amber-400 text-amber-950",
+  Secret: "bg-[#fbbf24] text-[#451a03]",
   Rainbow: "bg-gradient-to-r from-red-500 via-yellow-400 to-blue-500 text-white",
 };
 
@@ -49,10 +49,11 @@ export function VariationBadge({
   variation: string;
   large?: boolean;
 }) {
+  const named = name.length > 0;
   return (
-    <span className={`inline-flex items-center gap-0.5 rounded font-black leading-none ${large ? "px-2 py-0.5 text-sm" : "px-1.5 py-0.5 text-xs"} ${VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"}`}>
-      {name}
+    <span className={`inline-flex items-center gap-0.5 rounded font-black leading-none ${named ? (large ? "py-0.5 pl-1 pr-2 text-sm" : "py-0.5 pl-1 pr-1.5 text-xs") : "px-1 py-0.5"} ${VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"}`}>
       <VariationGlyph variation={variation} large={large} />
+      {named ? name : null}
     </span>
   );
 }
@@ -62,14 +63,16 @@ export function PetCardTitle({
   variation,
   large = false,
   menu = false,
+  start = false,
 }: {
   name: string;
   variation: string;
   large?: boolean;
   menu?: boolean;
+  start?: boolean;
 }) {
   return (
-    <div className={`px-1.5 pt-1 ${menu ? "pr-7" : ""}`}>
+    <div className={`px-1.5 pt-1 ${menu ? "flex min-h-7 items-center pr-7" : ""} ${start ? "text-left" : ""}`}>
       <p className="leading-none">
         <VariationBadge name={name} variation={variation} large={large} />
       </p>
@@ -134,8 +137,8 @@ function CollectionFace({
   const value = formatRetail(petRaiseCostCents(petNo, variationNo) * stack);
   return (
     <div className="bg-white text-center">
-      <PetCardTitle name={pet.name} variation={variation.name} large={large} menu={menu} />
-      <div className="relative isolate mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black px-2">
+      <PetCardTitle name={pet.name} variation={variation.name} large={large} menu={menu} start={menu} />
+      <div className={`relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black px-2 ${menu ? "mx-1 mt-1.5 rounded-lg" : "mt-0.5"}`}>
         <PetAura variation={variation.name} age={11} compact={!large} petNo={petNo} />
         <span className={`absolute bottom-1.5 left-1.5 z-10 rounded bg-white/85 px-1 py-0.5 font-black leading-none text-blue-600 ${large ? "text-xs" : "text-[10px]"}`}>
           x{formatCarePoints(points)}

@@ -459,11 +459,11 @@ export async function areFriends(supabase: any, a: string, b: string): Promise<b
   );
 }
 
-export async function withPrivateInfo<T extends { id?: string }>(supabase: any, profile: T): Promise<T & { email?: string; mobile_phone?: string; address?: string }> {
+export async function withPrivateInfo<T extends { id?: string }>(supabase: any, profile: T): Promise<T & { email?: string; address?: string }> {
   if (!profile?.id) return profile;
   const { data } = await supabase
     .from("profile_private")
-    .select("email, mobile_phone, address")
+    .select("email, address")
     .eq("profile_id", profile.id)
     .maybeSingle();
   return { ...profile, ...(data || {}) };

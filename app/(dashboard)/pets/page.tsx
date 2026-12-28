@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CARE_CLICKS_NEEDED,
   OP_PET,
@@ -14,7 +14,6 @@ import {
   normalizePetEconomy,
   ownsOpRecipe,
   ownsSecretRecipe,
-  petAgeName,
   petCarePriceCents,
   petCollectionBonusCents,
   petLook,
@@ -52,6 +51,7 @@ import { HatchFilm } from "@/components/PetHatchFilm";
 import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petHatchSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
 import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
+import { PetAgeLabel } from "@/components/PetAgeLabel";
 
 function ShamrockIcon({ className }: { className?: string }) {
   return (
@@ -94,6 +94,25 @@ const PETS_TABS = [
 ] as const;
 
 type PetsTab = (typeof PETS_TABS)[number]["id"];
+type TradeSide = "sent" | "received";
+
+function petsTabFromSearch(search: string): PetsTab {
+  const tab = new URLSearchParams(search).get("tab");
+  return tab === "collections" || tab === "trades" ? tab : "raising";
+}
+
+function tradeSideFromSearch(search: string): TradeSide {
+  return new URLSearchParams(search).get("side") === "received" ? "received" : "sent";
+}
+
+function writePetsTab(tab: PetsTab, side: TradeSide) {
+  const url = new URL(window.location.href);
+  if (tab === "raising") url.searchParams.delete("tab");
+  else url.searchParams.set("tab", tab);
+  if (tab === "trades" && side === "received") url.searchParams.set("side", "received");
+  else url.searchParams.delete("side");
+  window.history.replaceState(window.history.state, "", url);
+}
 
 const CARE_ACTIONS: PetCareAction[] = ["water", "feed", "play", "train"];
 
@@ -101,22 +120,24 @@ function stamp() {
   return utcStamp();
 }
 
-function AgingName({ age }: { age: number }) {
-  const name = petAgeName(age);
-  const [shown, setShown] = useState(name);
+function AgingName({ age, name, variation }: { age: number; name: string; variation: string }) {
+  const [shown, setShown] = useState(age);
   const [motion, setMotion] = useState(false);
-  if (shown !== name) {
-    setShown(name);
+  if (shown !== age) {
+    setShown(age);
     setMotion(true);
   }
   useEffect(() => {
     if (!motion) return;
     const id = window.setTimeout(() => setMotion(false), 1400);
     return () => window.clearTimeout(id);
-  }, [motion, name]);
+  }, [motion, age]);
   return (
-    <span className={`absolute left-2 top-2 z-10 origin-top-left text-[11px] font-black leading-none text-white${motion ? " pet-age-name" : ""}`}>
-      {name}
+    <span className="absolute left-2 top-2 z-10 flex origin-top-left flex-col items-start gap-1">
+      <VariationBadge name={name} variation={variation} large />
+      <span className={`text-[11px] font-black leading-none text-white${motion ? " pet-age-name" : ""}`}>
+        <PetAgeLabel age={age} />
+      </span>
     </span>
   );
 }
@@ -171,8 +192,7 @@ function RaiseArt({
   useEffect(() => () => stopFilmSound.current?.(), []);
   return (
     <div className="bg-white text-center">
-      <PetCardTitle name={pet.name} variation={variation.name} large />
-      <div className="relative isolate mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
+      <div className="relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
         <PetAura variation={variation.name} age={age} stageAge={shownStage} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} />
         {feeding && onFeedDone && levelFrom == null && !finaleFilm && (
           <PetFeedFilm
@@ -214,9 +234,9 @@ function RaiseArt({
             }}
           />
         )}
-        <AgingName age={age} />
+        <AgingName age={age} name={pet.name} variation={variation.name} />
         {!special && (
-          <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-money">
+          <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
             <ShamrockIcon className="h-4 w-4" />
             <span className="text-[10px] font-black">{luck}%</span>
           </span>
@@ -247,8 +267,10 @@ function CollectionArt({
   }
   return (
     <div className="bg-white text-center">
-      <PetCardTitle name={pet.name} variation={variation.name} />
-      <div className="relative mt-0.5 flex aspect-square flex-col items-center justify-center overflow-hidden bg-slate-200 text-slate-500 grayscale">
+      <div className="flex min-h-7 items-center">
+        <PetCardTitle name="" variation={variation.name} start />
+      </div>
+      <div className="relative mx-1 mt-1.5 flex aspect-square flex-col items-center justify-center overflow-hidden rounded-lg bg-slate-200 text-slate-500 grayscale">
         <span className="text-4xl font-black leading-none">?</span>
       </div>
       <p className="px-1.5 py-1 text-[10px] font-black text-gray-500">{petCopyLabel(0)}</p>
@@ -309,7 +331,8 @@ export default function PetsPage() {
   const [tradeAsk, setTradeAsk] = useState<{ petNo?: number; variation?: number } | null>(null);
   const [messageTo, setMessageTo] = useState("");
   const [petsTab, setPetsTab] = useState<PetsTab>("raising");
-  const [tradeSide, setTradeSide] = useState<"sent" | "received">("sent");
+  const [tradeSide, setTradeSide] = useState<TradeSide>("sent");
+  const petsTabReady = useRef(false);
   const [detail, setDetail] = useState<PetDetailView | null>(null);
   const [egg, setEgg] = useState<{ variation: string; petNo: number; data: unknown } | null>(null);
   const eggRef = useRef(egg);
@@ -331,6 +354,18 @@ export default function PetsPage() {
     }
     applyState(data);
   }
+
+  useLayoutEffect(() => {
+    const search = window.location.search;
+    setPetsTab(petsTabFromSearch(search));
+    setTradeSide(tradeSideFromSearch(search));
+    petsTabReady.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!petsTabReady.current) return;
+    writePetsTab(petsTab, tradeSide);
+  }, [petsTab, tradeSide]);
 
   useEffect(() => {
     let alive = true;
@@ -607,8 +642,14 @@ export default function PetsPage() {
             <PawIcon className="h-4 w-4" />
             Pets
           </h1>
-          <span className="min-w-0 text-right text-xs font-mono font-extrabold text-blue-600">
-            {economy ? `MULTIPLIER BONUS: x${economy.care_points.toFixed(2)}` : "Loading…"}
+          <span className="min-w-0 text-right text-xs font-mono font-extrabold text-white">
+            {economy ? (
+              <>
+                MULTIPLIER BONUS: <span className="text-blue-600">x{economy.care_points.toFixed(2)}</span>
+              </>
+            ) : (
+              "Loading…"
+            )}
           </span>
         </div>
         <div className="h-1 bg-brand" />
@@ -736,37 +777,6 @@ export default function PetsPage() {
                         {CARE_ACTIONS.map((action) => {
                           const count = raise[action];
                           const done = count >= CARE_CLICKS_NEEDED;
-                          return (
-                            <button
-                              key={action}
-                              type="button"
-                              disabled={busy || feeding || done}
-                              aria-label={`${PET_CARE_LABEL[action]} ${count}/${CARE_CLICKS_NEEDED}`}
-                              onClick={(event) => void care(action, event.currentTarget)}
-                              className={`relative flex min-h-[2.75rem] items-center justify-center overflow-hidden rounded-md border shadow-sm ${
-                                feeding || busy || done
-                                  ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
-                                  : "cursor-pointer border-money-dark bg-money text-white hover:bg-money-dark"
-                              }`}
-                            >
-                              <span className={`pointer-events-none absolute left-[3px] top-[2px] ${feeding || busy || done ? "text-gray-500" : "text-white"}`}>
-                                <CareFraction count={count} />
-                              </span>
-                              <PetCareGlyph action={action} className="h-5 w-5" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className={`mt-1 grid gap-1.5 ${rehatchPrice != null ? "grid-cols-5" : "grid-cols-4"}`}>
-                        {rehatchPrice != null && (
-                          <span className={`text-center text-[8px] font-bold ${busy || feeding ? "invisible" : "text-red-600"}`}>
-                            {formatMoney(rehatchPrice)}
-                          </span>
-                        )}
-                        {CARE_ACTIONS.map((action) => {
-                          const count = raise[action];
-                          const done = count >= CARE_CLICKS_NEEDED;
-                          const clickable = !busy && !feeding && !done;
                           const clickPrice = petCarePriceCents(
                             raise.pet_no,
                             raise.variation,
@@ -775,12 +785,36 @@ export default function PetsPage() {
                             raise.age * 20 + raise.water + raise.feed + raise.play + raise.train
                           );
                           return (
-                            <span key={action} className={`text-center text-[8px] font-bold ${clickable ? "text-red-600" : "invisible"}`}>
-                              {formatMoney(clickPrice)}
-                            </span>
+                            <button
+                              key={action}
+                              type="button"
+                              disabled={busy || feeding || done}
+                              aria-label={`${PET_CARE_LABEL[action]} ${count}/${CARE_CLICKS_NEEDED}`}
+                              onClick={(event) => void care(action, event.currentTarget)}
+                              className={`relative flex min-h-[2.75rem] flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border px-0.5 py-1 shadow-sm ${
+                                feeding || busy || done
+                                  ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
+                                  : "cursor-pointer border-brand-dark bg-brand text-gray-900 hover:bg-brand-hover"
+                              }`}
+                            >
+                              <span className="pointer-events-none absolute left-[3px] top-[2px]">
+                                <CareFraction count={count} />
+                              </span>
+                              <PetCareGlyph action={action} className="h-5 w-5" />
+                              {!(busy || feeding || done) && (
+                                <span className="text-[8px] font-bold leading-none">{formatMoney(clickPrice)}</span>
+                              )}
+                            </button>
                           );
                         })}
                       </div>
+                      {rehatchPrice != null && (
+                        <div className="mt-1 grid grid-cols-5 gap-1.5">
+                          <span className={`text-center text-[8px] font-bold ${busy || feeding ? "invisible" : "text-red-600"}`}>
+                            {formatMoney(rehatchPrice)}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                   {raise.ready && !feeding && (
@@ -1193,7 +1227,7 @@ export default function PetsPage() {
             <div className="space-y-3 p-5">
               <p className="text-xs font-medium leading-relaxed text-gray-700">
                 {mergeAsk.kind === "op"
-                  ? `Merge one of every Violet pet into OP Brimstone. Extra Violet copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts OP Brimstone as a Hatchling.`
+                  ? `Merge one of every Secret pet into OP Brimstone. Extra Secret copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts OP Brimstone as a Hatchling.`
                   : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`}
               </p>
               {raisingNow && (

@@ -18,7 +18,7 @@ import { openSiteNotice } from "@/components/SiteNotice";
 import { useBadgeCounts } from "@/lib/useBadgeCounts";
 import { clearStuckPageScroll } from "@/lib/scrollLock";
 import { pinPageTop } from "@/lib/clickGuard";
-import { rememberOwnProfileLogin } from "@/lib/signInReturn";
+import { leaveAccount } from "@/lib/leaveAccount";
 
 function ResetIcon({ className }: { className?: string }) {
   return (
@@ -300,6 +300,11 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
   const [showResetModal, setShowResetModal] = useState<boolean>(false);
   const [showSignOutModal, setShowSignOutModal] = useState<boolean>(false);
   const [showBlocked, setShowBlocked] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [nextPassword, setNextPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState("");
   const [showDeleteProfile, setShowDeleteProfile] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleteError, setDeleteError] = useState("");
@@ -868,12 +873,7 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
       localStorage.removeItem(`deez-time-level-${key}-dismissed`);
       localStorage.removeItem(`deez-ranks-${key}`);
       sessionStorage.removeItem(`deez-bal:${key}`);
-      sessionStorage.removeItem("deezchats_active_token");
-      localStorage.removeItem("deezchats_cached_session_ms");
-      await supabase.auth.signOut();
-      rememberOwnProfileLogin();
-      showTheme("gold");
-      router.push("/login");
+      await leaveAccount(supabase);
     } catch (err: unknown) {
       const message = err && typeof err === "object" && "message" in err ? String((err as { message?: string }).message) : "Could not delete your profile.";
       setDeleteError(message);
@@ -894,12 +894,7 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
         console.error("Secure logout failed:", err);
       }
     }
-    await supabase.auth.signOut();
-    sessionStorage.removeItem("deezchats_active_token");
-    localStorage.removeItem("deezchats_cached_session_ms");
-    rememberOwnProfileLogin();
-    showTheme("gold");
-    router.push("/login");
+    await leaveAccount(supabase);
   };
 
   const closeReset = () => {
@@ -1371,6 +1366,80 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
                     </button>
                   );
                 })}
+              </div>
+            </div>
+            <div className="border-b border-gray-100 p-4">
+              <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-gray-500">Change password</p>
+              <div className="space-y-2">
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  placeholder="Current password"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs"
+                />
+                <input
+                  type="password"
+                  value={nextPassword}
+                  onChange={(event) => setNextPassword(event.target.value)}
+                  placeholder="New password"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs"
+                />
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  placeholder="Confirm new password"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={passwordBusy}
+                  onClick={() => {
+                    void (async () => {
+                      setPasswordNotice("");
+                      if (nextPassword.trim().length < 6) {
+                        setPasswordNotice("Password must be at least 6 characters.");
+                        return;
+                      }
+                      if (nextPassword !== confirmPassword) {
+                        setPasswordNotice("New passwords do not match.");
+                        return;
+                      }
+                      setPasswordBusy(true);
+                      const { data: sessionData } = await supabase.auth.getSession();
+                      const email = sessionData.session?.user?.email || "";
+                      if (!email) {
+                        setPasswordBusy(false);
+                        setPasswordNotice("Please sign in again before changing your password.");
+                        return;
+                      }
+                      const { error: currentError } = await supabase.auth.signInWithPassword({
+                        email,
+                        password: currentPassword,
+                      });
+                      if (currentError) {
+                        setPasswordBusy(false);
+                        setPasswordNotice("Current password is incorrect.");
+                        return;
+                      }
+                      const { error } = await supabase.auth.updateUser({ password: nextPassword.trim() });
+                      setPasswordBusy(false);
+                      if (error) {
+                        setPasswordNotice(error.message);
+                        return;
+                      }
+                      setCurrentPassword("");
+                      setNextPassword("");
+                      setConfirmPassword("");
+                      setPasswordNotice("Password updated.");
+                    })();
+                  }}
+                  className="w-full cursor-pointer rounded-lg bg-gray-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {passwordBusy ? "Saving..." : "Save password"}
+                </button>
+                {passwordNotice && <p className="text-[11px] font-bold text-gray-700">{passwordNotice}</p>}
               </div>
             </div>
             <p className="px-4 pt-4 text-[10px] font-black uppercase tracking-wider text-gray-500">Blocked people</p>

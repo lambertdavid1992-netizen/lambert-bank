@@ -162,8 +162,7 @@ import { formatCentsWithTenths, formatDollars, formatMoney, MAX_BALANCE_CENTS } 
 import { formatLiveMultiplier } from "@/lib/pets";
 import MoneyRise from "@/components/MoneyRise";
 import { aimDebit, debitSeen, showDebit } from "@/lib/replyCharge";
-import { showTheme } from "@/lib/theme";
-import { rememberOwnProfileLogin } from "@/lib/signInReturn";
+import { leaveAccount } from "@/lib/leaveAccount";
 import { openSiteNotice } from "@/components/SiteNotice";
 
 interface Transaction {
@@ -543,12 +542,7 @@ export default function CommBankStyleDashboard() {
         console.error("Secure logout finalization failed:", err);
       }
     }
-    await supabase.auth.signOut();
-    sessionStorage.removeItem("deezchats_active_token");
-    localStorage.removeItem("deezchats_cached_session_ms");
-    rememberOwnProfileLogin();
-    showTheme("gold");
-    router.push("/login");
+    await leaveAccount(supabase);
   };
 
   // Realtime subscription for instant profile updates & live transaction sync
@@ -1177,7 +1171,7 @@ export default function CommBankStyleDashboard() {
               <span className={`text-xs font-mono font-extrabold block ${
                 userGender === "Female" ? "text-pink-600" : "text-blue-600"
               }`}>
-                x {formatLiveMultiplier(multiplier)}
+                x{formatLiveMultiplier(multiplier)}
               </span>
             </div>
 

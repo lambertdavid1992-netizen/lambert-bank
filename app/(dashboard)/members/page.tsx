@@ -11,6 +11,7 @@ import { openSiteNotice } from "@/components/SiteNotice";
 import { readSession } from "@/lib/authSession";
 import FastField from "@/components/FastField";
 import { TrashMenuIcon } from "@/components/ActionMenu";
+import AdminSignupInfo from "@/components/AdminSignupInfo";
 import {
   MORE_MATCHES_HINT,
   SEARCHING_TEXT,
@@ -565,81 +566,27 @@ export default function MembersPage() {
         )}
       </div>
 
-      {/* UNIFIED ADMIN SIGNUP INFO MODAL */}
       {adminModalProfile && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-[200]">
-          <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-lg overflow-hidden transition-all text-left">
-            <div className="bg-[#000000] text-white p-4 flex justify-between items-center font-bold">
-              <h3 className="text-base font-bold text-white">
-                Signup Info: {adminModalProfile.first_name} {adminModalProfile.last_name}
-              </h3>
-              <button
-                onClick={() => setAdminModalProfile(null)}
-                className="text-gray-400 hover:text-white text-lg leading-none cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="h-1 bg-brand" />
-
-            <div className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
-              <div className="flex items-center gap-4 pb-4 border-b border-gray-100">
-                <div style={gemBorderStyle(adminModalProfile?.balance_cents)} className="w-20 h-24 rounded-lg bg-gray-100 border-[3px] overflow-hidden shrink-0 flex items-center justify-center">
-                  {adminModalProfile.photo_url ? (
-                    <img src={adminModalProfile.photo_url} alt="Profile" className="w-full h-full object-cover" />
-                  ) : (
-                    <span className="text-[10px] text-gray-400">No Photo</span>
-                  )}
-                </div>
-                <div className="space-y-1 text-xs">
-                  <p><span className="font-bold text-gray-400 uppercase text-[10px]">Full Name:</span> {adminModalProfile.first_name} {adminModalProfile.last_name}</p>
-                  <p><span className="font-bold text-gray-400 uppercase text-[10px]">Username:</span> <Handle name={adminModalProfile.username} /></p>
-                  <p><span className="font-bold text-gray-400 uppercase text-[10px]">Email:</span> {adminModalProfile.email}</p>
-                  <p><span className="font-bold text-gray-400 uppercase text-[10px]">Mobile Phone:</span> {adminModalProfile.mobile_phone || "N/A"}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs text-gray-700">
-                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Date of Birth:</span> {adminModalProfile.dob} ({calculateAge(adminModalProfile.dob)})</div>
-                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Gender:</span> {adminModalProfile.gender || "N/A"}</div>
-                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Religion:</span> {adminModalProfile.religion || "N/A"}</div>
-                <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Employment:</span> {adminModalProfile.employment_status || "N/A"}</div>
-              </div>
-
-              <div className="text-xs text-gray-700 pt-2 border-t border-gray-100">
-                <span className="font-bold text-gray-400 uppercase text-[10px] block">Residential Address:</span>
-                <span className="font-medium text-gray-900">{adminModalProfile.address}</span>
-              </div>
-
-              <div className="flex justify-between items-center pt-3 border-t border-gray-100 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const profToDel = adminModalProfile;
-                    setAdminModalProfile(null);
-                    setConfirmModal({
-                      isOpen: true,
-                      type: "delete_user",
-                      relationId: null,
-                      targetName: profToDel.username,
-                      targetUserId: profToDel.user_id,
-                    });
-                  }}
-                  className="w-1/2 py-2 rounded text-xs font-bold bg-scarlet hover:bg-scarlet-dark text-white shadow transition cursor-pointer"
-                >
-                  DELETE USER
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAdminModalProfile(null)}
-                  className="w-1/2 py-2 rounded text-xs font-bold bg-brand hover:bg-brand-hover text-gray-900 shadow transition cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <AdminSignupInfo
+          profile={adminModalProfile}
+          supabase={supabase}
+          onClose={() => setAdminModalProfile(null)}
+          onPhotoSaved={(photoUrl) => {
+            setAdminModalProfile((current: any) => (current ? { ...current, photo_url: photoUrl } : current));
+            setMembers((current) => current.map((member) => (member.id === adminModalProfile.id ? { ...member, photo_url: photoUrl } : member)));
+          }}
+          onDelete={() => {
+            const profToDel = adminModalProfile;
+            setAdminModalProfile(null);
+            setConfirmModal({
+              isOpen: true,
+              type: "delete_user",
+              relationId: null,
+              targetName: profToDel.username,
+              targetUserId: profToDel.user_id,
+            });
+          }}
+        />
       )}
 
       {/* UNIFIED DESTRUCTIVE CONFIRMATION MODAL */}

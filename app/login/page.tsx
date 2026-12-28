@@ -5,9 +5,10 @@ import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Wordmark from "@/components/Wordmark";
-import JoinMatchGrid from "@/components/JoinMatchGrid";
 import { cacheAccountTheme, showTheme, visibleTheme } from "@/lib/theme";
 import { signedInPath } from "@/lib/signInReturn";
+import { readSession } from "@/lib/authSession";
+import { clearSignedOutMark } from "@/lib/leaveAccount";
 
 const RESERVED_USERNAMES = [
   "kingdavid",
@@ -87,7 +88,6 @@ export default function LoginPage() {
   const [pinError, setPinError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [joinPass, setJoinPass] = useState("");
 
   const resetFormState = () => {
     setError("");
@@ -101,7 +101,6 @@ export default function LoginPage() {
     setPasswordError("");
     setLoginStep("CREDENTIALS");
     setTempUserId(null);
-    setJoinPass("");
   };
 
   const checkEmail = async (currentVal?: string) => {
@@ -244,32 +243,12 @@ export default function LoginPage() {
         return;
       }
 
-      if (!joinPass) {
-        setError("Tap every matching tile, then check the grid.");
-        setLoading(false);
-        return;
-      }
-
-      const gate = await fetch("/api/join-match", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pass: joinPass }),
-      });
-      const gateData = await gate.json().catch(() => null);
-      if (!gate.ok || !gateData?.ok) {
-        setJoinPass("");
-        setError(gateData?.error || "Complete the match grid before creating an account.");
-        setLoading(false);
-        return;
-      }
-
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: cleanEmail,
         password: password.trim()
       });
 
       if (authError) {
-        setJoinPass("");
         setError(authError.message);
         setLoading(false);
         return;
@@ -308,8 +287,17 @@ export default function LoginPage() {
             .eq("user_id", authData.user.id);
 
           sessionStorage.setItem("deezchats_active_token", newSessionId);
+          clearSignedOutMark();
           cacheAccountTheme(username.trim(), "gold");
           showTheme("gold");
+
+          const kept = await readSession(supabase);
+          if (!kept) {
+            setError("The account was created, but sign-in did not stay saved. Please sign in.");
+            setView("SIGNIN");
+            setLoading(false);
+            return;
+          }
 
           router.push("/profile");
           router.refresh();
@@ -344,29 +332,42 @@ export default function LoginPage() {
           return;
         }
 
-        if (data.session && data.user) {
-          const { data: themeRow } = await supabase
-            .from("profiles")
-            .select("username, balance_cents, theme")
-            .eq("user_id", data.user.id)
-            .maybeSingle();
-          if (themeRow?.theme) {
-            cacheAccountTheme(themeRow.username, themeRow.theme);
-            setPendingTheme({
-              username: themeRow.username,
-              theme: themeRow.theme,
-              balanceCents: Number(themeRow.balance_cents) || 0,
-            });
-          } else {
-            setPendingTheme(null);
-          }
-          setTempUserId(data.user.id);
-          setLoginStep("PIN_VERIFY");
-          setError("");
+        const signedIn = data.session || (await readSession(supabase));
+        if (!signedIn || !data.user) {
+          setError("Sign-in did not stay saved. Please try again.");
+          setLoading(false);
+          return;
         }
+        const { data: themeRow } = await supabase
+          .from("profiles")
+          .select("username, balance_cents, theme")
+          .eq("user_id", data.user.id)
+          .maybeSingle();
+        if (themeRow?.theme) {
+          cacheAccountTheme(themeRow.username, themeRow.theme);
+          setPendingTheme({
+            username: themeRow.username,
+            theme: themeRow.theme,
+            balanceCents: Number(themeRow.balance_cents) || 0,
+          });
+        } else {
+          setPendingTheme(null);
+        }
+        clearSignedOutMark();
+        setTempUserId(data.user.id);
+        setLoginStep("PIN_VERIFY");
+        setError("");
       } else if (loginStep === "PIN_VERIFY") {
         if (!tempUserId || pin.length !== 6) {
           setError("Please enter your valid 6-digit 2FA PIN.");
+          setLoading(false);
+          return;
+        }
+
+        const pinSession = await readSession(supabase);
+        if (!pinSession) {
+          setError("Sign-in did not stay saved. Please enter your email and password again.");
+          setLoginStep("CREDENTIALS");
           setLoading(false);
           return;
         }
@@ -397,10 +398,19 @@ export default function LoginPage() {
         }
 
         sessionStorage.setItem("deezchats_active_token", newSessionId);
+        clearSignedOutMark();
 
         if (pendingTheme) {
           cacheAccountTheme(pendingTheme.username, pendingTheme.theme);
           showTheme(visibleTheme(pendingTheme.theme, pendingTheme.balanceCents));
+        }
+
+        const kept = await readSession(supabase);
+        if (!kept) {
+          setError("Sign-in did not stay saved. Please enter your email and password again.");
+          setLoginStep("CREDENTIALS");
+          setLoading(false);
+          return;
         }
 
         router.push(signedInPath());
@@ -560,7 +570,6 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              <JoinMatchGrid onPassed={setJoinPass} />
             </div>
           )}
 
@@ -637,7 +646,7 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={loading || (view === "SIGNUP" && !joinPass)}
+            disabled={loading}
             className="w-full py-3.5 rounded-xl text-xs font-bold bg-brand hover:bg-brand-hover disabled:opacity-50 text-gray-900 shadow-md transition cursor-pointer uppercase tracking-wider mt-2"
           >
             {loading ? "Processing..." : view === "SIGNUP" ? "Create Account" : loginStep === "PIN_VERIFY" ? "Complete Sign In" : "Sign In to Dashboard"}

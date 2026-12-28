@@ -48,7 +48,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string) 
 
 function createWebGLPainter(canvas: HTMLCanvasElement): StackPainter | null {
   const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: false, antialias: false });
-  if (!gl) return null;
+  if (!gl || gl.isContextLost()) return null;
   const vertex = compileShader(
     gl,
     gl.VERTEX_SHADER,
@@ -102,16 +102,13 @@ function createWebGLPainter(canvas: HTMLCanvasElement): StackPainter | null {
       return true;
     },
     dispose() {
+      // Keep the context. The same canvas is reused when the effect remounts,
+      // and a lost context cannot paint or fall back to 2D.
       gl.deleteTexture(texture);
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
       gl.deleteShader(vertex);
       gl.deleteShader(fragment);
-      try {
-        gl.getExtension("WEBGL_lose_context")?.loseContext();
-      } catch {
-        /* context already gone */
-      }
     },
   };
 }

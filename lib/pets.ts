@@ -204,14 +204,14 @@ export function petKindRaiseCostCents(petNo: number) {
   return total;
 }
 
-export function petAllNormalRaiseCostCents() {
+export function petAllSecretRaiseCostCents() {
   let total = 0;
-  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petKindRaiseCostCents(petNo);
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petRaiseCostCents(petNo, PET_SECRET_VARIATION);
   return total;
 }
 
 export function petMergeCostCents(petNo: number, variation = PET_SECRET_VARIATION) {
-  if (petNo === PET_OP_NO || isOpPet(petNo, variation)) return petAllNormalRaiseCostCents();
+  if (petNo === PET_OP_NO || isOpPet(petNo, variation)) return petAllSecretRaiseCostCents() / 2;
   if (isSecretPet(petNo, variation) || (petNo >= 1 && petNo <= PETS.length && variation === PET_SECRET_VARIATION)) {
     return petKindRaiseCostCents(petNo) / 2;
   }
@@ -311,14 +311,14 @@ export function petKindMultiplier(petNo: number) {
   return total;
 }
 
-export function petAllNormalMultiplier() {
+export function petAllSecretMultiplier() {
   let total = 0;
-  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petKindMultiplier(petNo);
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petKindMultiplier(petNo) * 1.5;
   return total;
 }
 
 export function petVariationTotal(petNo: number, variation: number) {
-  if (isOpPet(petNo, variation)) return petAllNormalMultiplier() * 2;
+  if (isOpPet(petNo, variation)) return petAllSecretMultiplier() * 2;
   if (isSecretPet(petNo, variation)) return petKindMultiplier(petNo) * 1.5;
   return normalVariationTotal(petNo, variation);
 }
@@ -331,7 +331,7 @@ export function ownsSecretRecipe(collection: { pet_no: number; variation: number
 
 export function ownsOpRecipe(collection: { pet_no: number; variation: number; copies: number }[]) {
   return PETS.every((_, petIndex) =>
-    collection.some((row) => row.pet_no === petIndex + 1 && row.variation === PET_SHADOW_VARIATION && row.copies > 0)
+    collection.some((row) => row.pet_no === petIndex + 1 && row.variation === PET_SECRET_VARIATION && row.copies > 0)
   );
 }
 

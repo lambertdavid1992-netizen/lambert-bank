@@ -247,7 +247,7 @@ export function PetFeedFilm({
       <PetFilm
         src={`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`}
         videoRef={filmVideo}
-        className={`pet-master-hatchling pet-hatchling-feed${visible || phoneFilm ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
         syncStart
         onReady={markReady}
         onEnded={close}
