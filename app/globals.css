@@ -682,6 +682,30 @@ img[src*="/notoemoji/"],
   object-position: center bottom;
 }
 
+.pet-master-hatchling.is-padded {
+  top: -3.125%;
+  left: -3.125%;
+  width: 106.25%;
+  height: 106.25%;
+  max-width: none;
+}
+
+.pet-master-hatchling.is-pinka-room {
+  top: -15.625%;
+  left: -15.625%;
+  width: 131.25%;
+  height: 131.25%;
+  max-width: none;
+}
+
+.pet-master-hatchling.is-pinka-wide {
+  top: -34.375%;
+  left: -34.375%;
+  width: 168.75%;
+  height: 168.75%;
+  max-width: none;
+}
+
 .pet-master-hatchling.is-rainbow {
   animation: pet-placeholder-rainbow 2.4s linear infinite;
 }
@@ -743,6 +767,15 @@ img[src*="/notoemoji/"],
 
 .pet-master-hatchling.pet-hatchling-feed.is-ready {
   opacity: 1;
+}
+
+.pet-stage-fit.is-smooth .pet-master-hatchling.pet-hatchling-feed {
+  transition: opacity 0.12s ease-out;
+}
+
+.pet-age-layer.is-smooth.is-care-hidden {
+  opacity: 0;
+  transition: opacity 0.12s ease-out, visibility 0s linear 0.12s;
 }
 
 .pet-master-hatchling.is-idle-hidden {

@@ -198,21 +198,17 @@ function RaiseArt({
         ? `level-${levelFrom}`
         : `care-${careFilm}-${age}`;
   const filmReady = Boolean(filmKey) && readyFilm === filmKey;
-  const nextStage = stageAge ?? age;
-  const [shownStage, setShownStage] = useState(age);
-  useEffect(() => {
-    if (nextStage === age) {
-      setShownStage(nextStage);
-      return;
-    }
-    setShownStage(age);
-  }, [age, nextStage]);
   useEffect(() => () => stopFilmSound.current?.(), []);
+  const [levelVideo, setLevelVideo] = useState<HTMLVideoElement | null>(null);
+  const advance = filmReady && !finaleFilm && levelFrom != null && levelFrom < 11
+    ? { from: levelFrom, video: levelVideo }
+    : null;
+  const sceneAge = advance ? advance.from + 1 : age;
   return (
     <div className="bg-white text-center">
       <PetRaiseBar name={pet.name} variation={variation.name} age={age} inset={ageSkip} />
       <div className="relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
-        <PetAura variation={variation.name} age={age} stageAge={shownStage} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} />
+        <PetAura variation={variation.name} age={sceneAge} stageAge={sceneAge} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} advance={advance} />
         {feeding && onFeedDone && levelFrom == null && !finaleFilm && (
           <PetFeedFilm
             key={`${careFilm}-${age}`}
@@ -241,6 +237,7 @@ function RaiseArt({
             petNo={petNumber(pet.id)}
             end={finaleFilm}
             onReady={(video) => {
+              setLevelVideo(video);
               setReadyFilm(filmKey);
               armSounds();
               stopFilmSound.current?.();
@@ -253,7 +250,7 @@ function RaiseArt({
             }}
           />
         )}
-        <PetRaiseXp stage={shownStage} count={levelDone} total={levelClicks} />
+        <PetRaiseXp stage={sceneAge} count={levelDone} total={levelClicks} advance={advance} />
         {!special && (
           <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
             <ShamrockIcon className="h-4 w-4" />
@@ -432,6 +429,7 @@ export default function PetsPage() {
     armSounds();
     preloadEffect(petHatchSound(1));
     preloadEffect(petHatchSound(2));
+    preloadEffect(petHatchSound(3));
     const started = Date.now();
     const { data, error } = await supabase.rpc("deez_hatch_pet");
     const remain = 900 - (Date.now() - started);

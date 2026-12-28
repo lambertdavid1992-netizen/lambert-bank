@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petAuraFit } from "@/lib/petAuraFit";
 import { petFilmNeedsStack, petStackSrc } from "@/lib/petFilm";
-import { petStageFitStyle, petStageSrc } from "@/lib/petStageFit";
-import { petArtRoot } from "@/lib/pets";
+import { petLevelHandoff, petLevelProgress, petStageFitStyle, petStageFootBetween, petStageSrc } from "@/lib/petStageFit";
+import { PET_IRON_CLAW_NO, petArtClass, petArtRoot } from "@/lib/pets";
 
 function subscribePhoneFilms() {
   return () => {};
@@ -86,11 +86,18 @@ export function petAuraTone(variation: string) {
   return { core: "#ecfccb", flame: "#22c55e", outer: "#14532d", spark: "#bbf7d0", stage: "#000000", variation };
 }
 
-function useFadingImage(src: string, growOnSwap: boolean, fade = true) {
+function useFadingImage(src: string, growOnSwap: boolean, fade = true, instant = false) {
   const [frame, setFrame] = useState({ current: src, previous: null as string | null, grow: false, id: 0 });
   const live = useRef(src);
+  if (instant && (frame.current !== src || frame.previous)) {
+    setFrame({ current: src, previous: null, grow: false, id: frame.id + 1 });
+  }
 
   useEffect(() => {
+    if (instant) {
+      live.current = src;
+      return;
+    }
     if (src === live.current) return;
     let cancel = false;
     const img = new Image();
@@ -112,7 +119,7 @@ function useFadingImage(src: string, growOnSwap: boolean, fade = true) {
     return () => {
       cancel = true;
     };
-  }, [src, growOnSwap, fade]);
+  }, [src, growOnSwap, fade, instant]);
 
   useEffect(() => {
     if (!frame.previous) return;
@@ -134,6 +141,7 @@ export function PetAura({
   hidePet = false,
   petNo = 1,
   eggScene = false,
+  advance = null,
 }: {
   variation?: string;
   age?: number;
@@ -143,6 +151,7 @@ export function PetAura({
   hidePet?: boolean;
   petNo?: number;
   eggScene?: boolean;
+  advance?: { from: number; video: HTMLVideoElement | null } | null;
 }) {
   const stage = petAgeStage(age);
   const backdrop = eggScene ? "egg" : petAgeStage(stageAge ?? age);
@@ -153,9 +162,10 @@ export function PetAura({
   const aura = petAuraMedia(variation, age);
   const petSrc = petAgePlaceholder(variation, age, petNo);
   const idleSrc = petIdleMedia(variation, age, petNo);
-  const poster = useFadingImage(aura.poster, false);
-  const pet = useFadingImage(petSrc, false, false);
-  const stagePic = useFadingImage(petStageBackground(backdrop), false);
+  const advancing = Boolean(advance);
+  const poster = useFadingImage(aura.poster, false, true, advancing);
+  const pet = useFadingImage(petSrc, false, false, advancing);
+  const stagePic = useFadingImage(petStageBackground(backdrop), false, true, advancing);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const idleRef = useRef<HTMLVideoElement>(null);
@@ -207,10 +217,15 @@ export function PetAura({
     if (!video) return;
     if (hidePet || !playVideo || holdStill || reduceMotion) {
       video.pause();
-      return;
+      if (!hidePet || petNo !== PET_IRON_CLAW_NO) return;
+      // Care films end on the idle's opening pose, so resume from there.
+      const rewind = window.setTimeout(() => {
+        if (video.readyState >= 1) video.currentTime = 0;
+      }, 150);
+      return () => window.clearTimeout(rewind);
     }
     void video.play().catch(() => {});
-  }, [playVideo, idleSrc, holdStill, hidePet, reduceMotion]);
+  }, [playVideo, idleSrc, holdStill, hidePet, reduceMotion, petNo]);
 
   useEffect(() => {
     if (holdStill) return;
@@ -240,12 +255,84 @@ export function PetAura({
     };
   }, [variation, age, holdStill, petNo]);
 
-  const hatchClass = `pet-master-hatchling${variation === "Rainbow" ? " is-rainbow" : ""}`;
+  const hatchClass = `pet-master-hatchling${petArtClass(petNo)}${variation === "Rainbow" ? " is-rainbow" : ""}`;
   const showIdleFilm = playVideo && !holdStill && !reduceMotion;
-  const idle = !holdStill && (!showIdleFilm || hidePet);
+  const idle = !holdStill && !advancing && (!showIdleFilm || hidePet);
   const auraFile = AURA_FILES[variation] ?? "nature";
   const auraFit = petAuraFit(age, petAuraStage(age), auraFile);
   const stageFit = petStageFitStyle(age, backdrop);
+  const stageInRef = useRef<HTMLSpanElement>(null);
+  const auraInRef = useRef<HTMLSpanElement>(null);
+  const auraOutRef = useRef<HTMLSpanElement>(null);
+  const petInRef = useRef<HTMLSpanElement>(null);
+  const auraClock = useRef(0);
+  const advanceFrom = advance ? petAgeStage(advance.from) : stage;
+  const advanceVideo = advance?.video ?? null;
+  const oldAura = advancing ? petAuraMedia(variation, advanceFrom) : null;
+  const oldFit = advancing ? petAuraFit(advanceFrom, advanceFrom, auraFile) : null;
+
+  useEffect(() => {
+    if (!advancing) return;
+    const stageIn = stageInRef.current;
+    const auraIn = auraInRef.current;
+    const auraOut = auraOutRef.current;
+    const petIn = petInRef.current;
+    const idleVideo = idleRef.current;
+    const holdIdle = () => {
+      if (!idleVideo) return;
+      idleVideo.pause();
+      if (idleVideo.currentTime > 0) idleVideo.currentTime = 0;
+      if (idleVideo.readyState >= 2 && !petFilmNeedsStack()) setIdleReady(true);
+    };
+    if (idleVideo) {
+      holdIdle();
+      idleVideo.addEventListener("loadeddata", holdIdle);
+    }
+    const oldVideo = auraOut?.querySelector("video");
+    const resumeAt = auraClock.current;
+    if (oldVideo && resumeAt > 0) {
+      const resume = () => {
+        if (oldVideo.duration > 0) oldVideo.currentTime = resumeAt % oldVideo.duration;
+      };
+      if (oldVideo.readyState >= 1) resume();
+      else oldVideo.addEventListener("loadedmetadata", resume, { once: true });
+    }
+    const fromFoot = petStageFootBetween(advanceFrom, stage, 0);
+    const toFoot = petStageFootBetween(advanceFrom, stage, 1);
+    const started = performance.now();
+    let frame = 0;
+    const paint = () => {
+      const progress = advanceVideo
+        ? petLevelProgress(advanceVideo)
+        : Math.min(1, (performance.now() - started) / 2500);
+      const foot = fromFoot + (toFoot - fromFoot) * progress;
+      if (stageIn) stageIn.style.opacity = String(progress);
+      if (petIn) petIn.style.opacity = String(Math.min(1, petLevelHandoff(advanceVideo) * 2));
+      if (auraIn) {
+        auraIn.style.opacity = String(progress);
+        auraIn.style.transform = `translateY(${((foot - toFoot) / 512) * 100}%)`;
+      }
+      if (auraOut) {
+        auraOut.style.opacity = String(1 - progress);
+        auraOut.style.transform = `translateY(${((foot - fromFoot) / 512) * 100}%)`;
+      }
+    };
+    const tick = () => {
+      paint();
+      frame = window.requestAnimationFrame(tick);
+    };
+    paint();
+    frame = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      idleVideo?.removeEventListener("loadeddata", holdIdle);
+      for (const node of [stageIn, auraIn, petIn]) {
+        if (!node) continue;
+        node.style.opacity = "";
+        node.style.transform = "";
+      }
+    };
+  }, [advancing, advanceFrom, advanceVideo, stage]);
 
   return (
     <span
@@ -262,10 +349,34 @@ export function PetAura({
       }}
     >
       <span className="pet-stage">
+        {advancing && <span className="pet-stage-image" style={{ backgroundImage: `url("${petStageBackground(advanceFrom)}")` }} />}
         {stagePic.previous && <span className="pet-stage-image" style={{ backgroundImage: `url("${stagePic.previous}")` }} />}
-        <span className={`pet-stage-image${stagePic.previous ? " is-age-in" : ""}`} style={{ backgroundImage: `url("${stagePic.current}")` }} />
+        <span
+          ref={stageInRef}
+          className={`pet-stage-image${stagePic.previous ? " is-age-in" : ""}`}
+          style={{ backgroundImage: `url("${stagePic.current}")`, ...(advancing ? { opacity: 0 } : {}) }}
+        />
       </span>
-      <span className="pet-aura-layer">
+      {oldAura && oldFit && (
+        <span
+          ref={auraOutRef}
+          className="pet-aura-layer"
+          style={{
+            ["--aura-ox" as string]: oldFit.originX,
+            ["--aura-oy" as string]: oldFit.originY,
+            ["--aura-dx" as string]: oldFit.dx,
+            ["--aura-dy" as string]: oldFit.dy,
+            ["--aura-scale" as string]: oldFit.scale,
+            ...petStageFitStyle(advanceFrom),
+          }}
+        >
+          <img className="pet-master-aura-video" src={oldAura.poster} alt="" />
+          {playVideo && (
+            <video className="pet-master-aura-video is-ready" src={oldAura.video} poster={oldAura.poster} muted loop playsInline autoPlay preload="auto" />
+          )}
+        </span>
+      )}
+      <span ref={auraInRef} className="pet-aura-layer" style={advancing ? { opacity: 0 } : undefined}>
         <img className="pet-master-aura-video" src={poster.current} alt="" />
         {poster.previous && <img className="pet-master-aura-video is-age-out" src={poster.previous} alt="" />}
         {playVideo && (
@@ -281,11 +392,14 @@ export function PetAura({
             autoPlay
             preload="auto"
             onLoadedData={() => setVideoReady(true)}
+            onTimeUpdate={(event) => {
+              if (!advancing) auraClock.current = event.currentTarget.currentTime;
+            }}
           />
         )}
       </span>
-      <span className="pet-stage-fit">
-        <span key={pet.current} className={`pet-age-layer${hidePet ? " is-care-hidden" : ""}`}>
+      <span ref={petInRef} className="pet-stage-fit" style={advancing ? { opacity: 0 } : undefined}>
+        <span key={pet.current} className={`pet-age-layer${petNo === PET_IRON_CLAW_NO ? " is-smooth" : ""}${hidePet && !advancing ? " is-care-hidden" : ""}`}>
           <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
           {showIdleFilm && (
             <PetFilm
@@ -294,7 +408,14 @@ export function PetAura({
               videoRef={idleRef}
               loop
               className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
-              onReady={() => setIdleReady(true)}
+              onReady={() => {
+                setIdleReady(true);
+                const video = idleRef.current;
+                if (advancing && video) {
+                  video.pause();
+                  if (video.currentTime > 0) video.currentTime = 0;
+                }
+              }}
             />
           )}
         </span>

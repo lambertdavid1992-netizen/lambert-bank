@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
 import { petFilmNeedsStack } from "@/lib/petFilm";
-import { petStageFitStyle } from "@/lib/petStageFit";
-import { PET_PINKA_NO, petArtRoot } from "@/lib/pets";
+import { petLevelHandoff, petLevelProgress, petLevelTransform, petStageFitStyle } from "@/lib/petStageFit";
+import { PET_IRON_CLAW_NO, PET_PINKA_NO, petArtRoot, petFilmClass } from "@/lib/pets";
 
 function subscribePhoneFilm() {
   return () => {};
@@ -43,7 +43,8 @@ export function PetLevelFilm({
   const hideIdle = useRef(0);
   const file = petCareFile(variation);
   const folder = hatch ? "hatch" : end ? "11-end" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
-  const holdMs = end ? (petNo === PET_PINKA_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
+  const longPinka = petNo === PET_PINKA_NO && (folder === "9-10" || folder === "11-end");
+  const holdMs = longPinka ? 4040 : end ? (petNo === PET_PINKA_NO || petNo === PET_IRON_CLAW_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
 
   const close = () => {
     if (done.current) return;
@@ -79,15 +80,35 @@ export function PetLevelFilm({
   }, [visible, holdMs]);
 
   const fitAge = hatch ? 0 : end ? 11 : (fromAge ?? 0);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const artRoot = petArtRoot(petNo);
+  const glides = !hatch && !end && fitAge < 11;
+
+  useEffect(() => {
+    if (!glides || !visible) return;
+    let frame = 0;
+    const tick = () => {
+      const wrap = wrapRef.current;
+      const video = filmVideo.current;
+      if (wrap && video) {
+        wrap.style.transform = petLevelTransform(artRoot, fitAge, petLevelProgress(video));
+        wrap.style.opacity = String(1 - petLevelHandoff(video));
+      }
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [glides, visible, fitAge, artRoot]);
+
   // These Zumi films are larger than 512 so the glow and aura are not clipped.
   const zumi = !hatch && petArtRoot(petNo) === "/pets";
   const expanded = !zumi ? "" : end ? " is-expanded" : folder === "10-11" ? " is-roomy" : folder === "9-10" ? " is-high" : "";
   return (
-    <span className="pet-stage-fit is-care-film" style={petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
+    <span ref={wrapRef} className={`pet-stage-fit is-care-film${petNo === PET_IRON_CLAW_NO && !hatch ? " is-smooth" : ""}`} style={glides ? { transformOrigin: "0 0", transform: petLevelTransform(artRoot, fitAge, 0) } : petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
       <PetFilm
         src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
         videoRef={filmVideo}
-        className={`pet-master-hatchling pet-hatchling-feed${expanded}${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        className={`pet-master-hatchling pet-hatchling-feed${expanded}${petFilmClass(petNo, `levels/${folder}`)}${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
         syncStart
         onReady={markReady}
         onEnded={close}

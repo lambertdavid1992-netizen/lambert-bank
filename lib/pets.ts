@@ -196,9 +196,25 @@ export function variationNumber(variationId: string) {
 }
 
 export const PET_PINKA_NO = 2;
+export const PET_IRON_CLAW_NO = 3;
 
 export function petArtRoot(petNo = 1) {
-  return petNo === PET_PINKA_NO ? "/pets/pinka" : "/pets";
+  if (petNo === PET_PINKA_NO) return "/pets/pinka";
+  if (petNo === PET_IRON_CLAW_NO) return "/pets/ironclaw";
+  return "/pets";
+}
+
+/** Iron Claw art carries a 16px margin around the 512 stage canvas so motion is never clipped. */
+export function petArtClass(petNo = 1) {
+  return petNo === PET_IRON_CLAW_NO ? " is-padded" : "";
+}
+
+const PINKA_WIDE_FILMS = new Set(["trains/apocalyptic", "levels/9-10", "levels/10-11", "levels/11-end"]);
+
+/** Pinka care and level films carry a margin around the 512 stage canvas so effects are not clipped. */
+export function petFilmClass(petNo: number, film: string) {
+  if (petNo !== PET_PINKA_NO) return petArtClass(petNo);
+  return PINKA_WIDE_FILMS.has(film) ? " is-pinka-wide" : " is-pinka-room";
 }
 
 export function petByNumber(petNo: number) {

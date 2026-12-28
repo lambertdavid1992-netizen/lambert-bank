@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PetAgeCircle } from "@/components/PetAgeLabel";
 import { VariationBar } from "@/components/PetCollectionArt";
-import { petStageFootTop } from "@/lib/petStageFit";
+import { petLevelProgress, petStageFootBetween, petStageFootTop } from "@/lib/petStageFit";
 import { petAgeName } from "@/lib/pets";
 
 export function CareXpBar({ count, total, className = "", muted = false }: { count: number; total: number; className?: string; muted?: boolean }) {
@@ -18,11 +18,40 @@ export function CareXpBar({ count, total, className = "", muted = false }: { cou
   );
 }
 
-export function PetRaiseXp({ stage, count, total }: { stage: number; count: number; total: number }) {
+function xpTop(foot: number) {
+  return `min(calc(100% - 3rem), calc(${(foot * 100).toFixed(2)}% + 0.75rem))`;
+}
+
+export function PetRaiseXp({
+  stage,
+  count,
+  total,
+  advance = null,
+}: {
+  stage: number;
+  count: number;
+  total: number;
+  advance?: { from: number; video: HTMLVideoElement | null } | null;
+}) {
+  const barRef = useRef<HTMLSpanElement>(null);
+  const from = advance?.from ?? null;
+  const video = advance?.video ?? null;
+  useEffect(() => {
+    if (from == null) return;
+    const bar = barRef.current;
+    let frame = 0;
+    const tick = () => {
+      if (bar) bar.style.top = xpTop(petStageFootBetween(from, stage, petLevelProgress(video)) / 512);
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [from, video, stage]);
   return (
     <span
+      ref={barRef}
       className="pointer-events-none absolute left-1/2 z-10 flex w-[42%] -translate-x-1/2 flex-col whitespace-nowrap"
-      style={{ top: `min(calc(100% - 3rem), calc(${(petStageFootTop(stage) * 100).toFixed(2)}% + 0.75rem))` }}
+      style={{ top: xpTop(petStageFootTop(from ?? stage)) }}
     >
       <CareXpBar count={count} total={total} className="w-full shadow-sm" />
     </span>
