@@ -41,6 +41,10 @@ export function petStageFit(age = 0, sceneAge: number | "egg" = age) {
   };
 }
 
+export function petStageFootTop(sceneAge = 0) {
+  return (PLACE[clampAge(sceneAge)] ?? PLACE[0]).footY / CANVAS;
+}
+
 export function petStageFitStyle(age = 0, sceneAge: number | "egg" = age) {
   const fit = petStageFit(age, sceneAge);
   return {

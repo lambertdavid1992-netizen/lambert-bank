@@ -44,7 +44,8 @@ import { ActionMenu } from "@/components/ActionMenu";
 import { MiniMessenger } from "@/components/ReplyChat";
 import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog } from "@/components/PetTradeDialog";
-import { PetCollectionArt, VariationBadge } from "@/components/PetCollectionArt";
+import { COLLECTION_BAR_HEIGHT, PetCollectionArt, VariationBadge, variationInk } from "@/components/PetCollectionArt";
+import { CareXpBar, PetRaiseBar, PetRaiseXp } from "@/components/PetRaiseDesign";
 import { PetAura } from "@/components/PetAura";
 import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
@@ -53,7 +54,6 @@ import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petHatchSoun
 import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { PetAgeLabel } from "@/components/PetAgeLabel";
-import { petAuraSceneTop } from "@/lib/petAuraFit";
 
 function ShamrockIcon({ className }: { className?: string }) {
   return (
@@ -85,18 +85,6 @@ function RehatchBoxes({ used, large = false, muted = false }: { used: number; la
           </span>
         );
       })}
-    </span>
-  );
-}
-
-function CareXpBar({ count, total, className = "", muted = false }: { count: number; total: number; className?: string; muted?: boolean }) {
-  const width = total > 0 ? Math.max(0, Math.min(100, (count / total) * 100)) : 0;
-  return (
-    <span className={`relative block h-3.5 overflow-hidden rounded-full ${muted ? "bg-gray-400" : "bg-scarlet"} ${className}`}>
-      <span className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-300 ${muted ? "bg-gray-500" : "bg-[#2dff3a]"}`} style={{ width: `${width}%` }} />
-      <span className="relative z-10 flex h-full items-center justify-center text-[8px] font-black leading-none text-white [text-shadow:0_0_2px_#000,0_1px_1px_#000]">
-        {count}/{total} XP
-      </span>
     </span>
   );
 }
@@ -155,33 +143,6 @@ function stamp() {
   return utcStamp();
 }
 
-function AgingName({ name, variation }: { name: string; variation: string }) {
-  return (
-    <span className="absolute left-2 top-2 z-10 flex origin-top-left flex-col items-start gap-1">
-      <VariationBadge name={name} variation={variation} large />
-    </span>
-  );
-}
-
-function RaiseAge({ age }: { age: number }) {
-  const [shown, setShown] = useState(age);
-  const [motion, setMotion] = useState(false);
-  if (shown !== age) {
-    setShown(age);
-    setMotion(true);
-  }
-  useEffect(() => {
-    if (!motion) return;
-    const id = window.setTimeout(() => setMotion(false), 1400);
-    return () => window.clearTimeout(id);
-  }, [motion, age]);
-  return (
-    <span className={`text-[11px] font-black leading-none text-white${motion ? " pet-age-name" : ""}`}>
-      <PetAgeLabel age={age} />
-    </span>
-  );
-}
-
 function RaiseArt({
   pet,
   variation,
@@ -200,6 +161,7 @@ function RaiseArt({
   finaleFilm = false,
   stageAge,
   onFeedDone,
+  ageSkip = false,
 }: {
   pet: PetKind;
   variation: PetVariation;
@@ -218,6 +180,7 @@ function RaiseArt({
   finaleFilm?: boolean;
   stageAge?: number;
   onFeedDone?: () => void;
+  ageSkip?: boolean;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
   const needed = petCareClicksNeeded(age);
@@ -245,9 +208,9 @@ function RaiseArt({
     setShownStage(age);
   }, [age, nextStage]);
   useEffect(() => () => stopFilmSound.current?.(), []);
-  const auraBobTop = Math.max(0, 1 - (1 - petAuraSceneTop(age, variation.name, shownStage)) * 1.035);
   return (
     <div className="bg-white text-center">
+      <PetRaiseBar name={pet.name} variation={variation.name} age={age} inset={ageSkip} />
       <div className="relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
         <PetAura variation={variation.name} age={age} stageAge={shownStage} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} />
         {feeding && onFeedDone && levelFrom == null && !finaleFilm && (
@@ -290,14 +253,7 @@ function RaiseArt({
             }}
           />
         )}
-        <span
-          className="pointer-events-none absolute left-1/2 z-10 flex w-[42%] -translate-x-1/2 flex-col items-center gap-0.5"
-          style={{ top: `max(0.2rem, calc(${(auraBobTop * 100).toFixed(2)}% - 2.45rem))` }}
-        >
-          <RaiseAge age={age} />
-          <CareXpBar count={levelDone} total={levelClicks} className="w-full shadow-sm" />
-        </span>
-        <AgingName name={pet.name} variation={variation.name} />
+        <PetRaiseXp stage={shownStage} count={levelDone} total={levelClicks} />
         {!special && (
           <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
             <ShamrockIcon className="h-4 w-4" />
@@ -330,8 +286,8 @@ function CollectionArt({
   }
   return (
     <div className="bg-white text-center">
-      <div className="flex min-h-7 items-center" />
-      <div className="relative mx-1 mt-1.5 flex aspect-square flex-col items-center justify-center overflow-hidden rounded-lg bg-slate-200 text-slate-500">
+      <div className={COLLECTION_BAR_HEIGHT} />
+      <div className="relative flex aspect-square flex-col items-center justify-center overflow-hidden bg-slate-200 text-slate-500">
         <span className="text-4xl font-black leading-none">?</span>
       </div>
       <p className="px-1.5 py-1 text-[10px] font-black text-gray-500">&nbsp;</p>
@@ -589,6 +545,18 @@ export default function PetsPage() {
     setFeeding(false);
   }
 
+  async function skipAge(step: -1 | 1) {
+    if (busy || feeding || !economy?.raise || me.toLowerCase() !== "kingdavid") return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("deez_admin_pet_age", { p_step: step });
+    setBusy(false);
+    if (error) {
+      openSiteNotice("Pets", error.message);
+      return;
+    }
+    applyState(data);
+  }
+
   async function commit() {
     if (busy) return;
     setBusy(true);
@@ -720,7 +688,7 @@ export default function PetsPage() {
           <span className="min-w-0 text-right text-xs font-mono font-extrabold text-white">
             {economy ? (
               <>
-                MULTIPLIER BONUS: <span className="text-blue-600">x{economy.care_points.toFixed(2)}</span>
+                MULTIPLIER BONUS: <span className="text-blue-600">x{formatCarePoints(economy.care_points)}</span>
               </>
             ) : (
               "Loading…"
@@ -789,7 +757,20 @@ export default function PetsPage() {
               </div>
             ) : (
               <div className="mx-auto flex max-w-[19.6rem] flex-col items-center gap-2 p-3">
-                <div className="w-full overflow-hidden rounded-lg border border-gray-200">
+                <div className="relative w-full overflow-hidden rounded-lg border border-gray-200">
+                  {me.toLowerCase() === "kingdavid" && ([-1, 1] as const).map((step) => (
+                    <button
+                      key={step}
+                      type="button"
+                      disabled={busy || feeding || (step < 0 ? raise.age <= 0 : raise.age >= 11)}
+                      onClick={() => void skipAge(step)}
+                      className={`absolute top-[0.40625rem] z-20 flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded bg-brand-dark font-sans text-[9px] leading-none font-black text-gray-900 shadow-xs transition hover:bg-brand-hover disabled:cursor-default disabled:opacity-50 ${step < 0 ? "left-1" : "right-1"}`}
+                      title={step < 0 ? "Previous age" : "Next age"}
+                      aria-label={step < 0 ? "Previous age" : "Next age"}
+                    >
+                      {step < 0 ? "-" : "+"}
+                    </button>
+                  ))}
                   <button
                     type="button"
                     onClick={() => {
@@ -808,6 +789,7 @@ export default function PetsPage() {
                           feed: raise.feed,
                           play: raise.play,
                           train: raise.train,
+                          ready: raise.ready,
                         },
                       });
                     }}
@@ -830,6 +812,7 @@ export default function PetsPage() {
                       careFilm={careFilm?.kind ?? "feed"}
                       levelFrom={levelFrom}
                       finaleFilm={finaleFilm}
+                      ageSkip={me.toLowerCase() === "kingdavid"}
                       onFeedDone={() => {
                         if (finaleFilm || levelFrom != null) finishLevelFilm();
                         else finishCareFilm();
@@ -1002,7 +985,7 @@ export default function PetsPage() {
                     const row = variationNo === PET_SECRET_VARIATION ? secretRow : owned.get(`${petNo}-${variationNo}`);
                     const copies = row?.copies ?? 0;
                     return (
-                      <div key={variation.id} className="relative overflow-visible rounded-lg border border-gray-200 bg-white shadow-xs">
+                      <div key={variation.id} data-card-menu="" className="relative overflow-visible rounded-lg border border-gray-200 bg-white shadow-xs select-none [-webkit-touch-callout:none]">
                         <button
                           type="button"
                           disabled={copies < 1}
@@ -1014,6 +997,7 @@ export default function PetsPage() {
                               age: 11,
                               copies,
                               points: row?.points ?? 0,
+                              collection: true,
                             });
                           }}
                           className={`block w-full text-left ${copies > 0 ? "cursor-pointer" : "cursor-default"}`}
@@ -1028,10 +1012,11 @@ export default function PetsPage() {
                           </div>
                         </button>
                         {copies > 0 && (
-                          <div className="absolute right-1 top-1 z-10">
+                          <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
                             <ActionMenu
                               dock
-                              faint
+                              tone={variationInk(variation.name)}
+                              cardMenu
                               choices={[
                                 {
                                   label: "Sell pet",
@@ -1087,7 +1072,7 @@ export default function PetsPage() {
           })}
           <div className="border-t border-gray-200 pt-4">
             <div className="mx-auto max-w-[12rem] overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
-              <div className="relative">
+              <div data-card-menu="" className="relative select-none [-webkit-touch-callout:none]">
                 <button
                   type="button"
                   disabled={(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) < 1}
@@ -1100,6 +1085,7 @@ export default function PetsPage() {
                       age: 11,
                       copies,
                       points: owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0,
+                      collection: true,
                     });
                   }}
                   className={`block w-full text-left ${(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 ? "cursor-pointer" : "cursor-default"}`}
@@ -1112,10 +1098,11 @@ export default function PetsPage() {
                   />
                 </button>
                 {(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 && (
-                  <div className="absolute right-1 top-1 z-10">
+                  <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
                     <ActionMenu
                       dock
-                      faint
+                      tone={variationInk("Rainbow")}
+                      cardMenu
                       choices={[
                         {
                           label: "Sell pet",
@@ -1279,7 +1266,7 @@ export default function PetsPage() {
               ) : (
                 <>
                   <p className="text-xs font-medium leading-relaxed text-gray-700">
-                    {raised.pet.name} is now fully grown and giving {petVariationTotal(raise.pet_no, raise.variation)}x money multiplier bonus to your pending balance. Collect locks this pet and variation.{specialRaise ? "" : " BEWARE!! Rebirth keeps the same raise and rolls a new result which could be the same, better or worse."}
+                    {raised.pet.name} is now fully grown and giving {formatCarePoints(petVariationTotal(raise.pet_no, raise.variation))}x money multiplier bonus to your pending balance. Collect locks this pet and variation.{specialRaise ? "" : " BEWARE!! Rebirth keeps the same raise and rolls a new result which could be the same, better or worse."}
                   </p>
                   <button
                     type="button"

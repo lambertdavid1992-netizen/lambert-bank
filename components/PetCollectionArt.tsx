@@ -1,8 +1,10 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { formatCarePoints, petLook, petNumber, petRaiseCostCents, variationNumber, type PetKind, type PetVariation } from "@/lib/pets";
 import { formatRetail } from "@/lib/money";
 import { PetAura } from "@/components/PetAura";
+import { PetAgeCircle } from "@/components/PetAgeLabel";
 
 const VARIATION_BADGE: Record<string, string> = {
   Nature: "bg-emerald-600 text-white",
@@ -55,6 +57,36 @@ export function VariationBadge({
       <VariationGlyph variation={variation} large={large} />
       {named ? name : null}
     </span>
+  );
+}
+
+export function VariationBar({ variation, children, inset = false }: { variation: string; children: ReactNode; inset?: boolean }) {
+  return (
+    <div className={`relative z-10 flex items-center justify-between gap-2 ${inset ? "px-6" : "px-2"} py-1.5 text-left text-xs font-black leading-none ${VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"}`}>
+      <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">{children}</span>
+      <VariationGlyph variation={variation} large />
+    </div>
+  );
+}
+
+const VARIATION_INK: Record<string, string> = {
+  Volt: "text-slate-900",
+  Secret: "text-[#451a03]",
+};
+
+export function variationInk(variation: string) {
+  return VARIATION_INK[variation] ?? "text-white";
+}
+
+export const COLLECTION_BAR_HEIGHT = "h-[1.6875rem]";
+
+function CollectionBar({ name, variation }: { name: string; variation: string }) {
+  return (
+    <div className={`relative z-10 flex ${COLLECTION_BAR_HEIGHT} items-center gap-1 overflow-hidden pl-1 pr-5 text-left text-xs font-black leading-none ${VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"}`}>
+      <PetAgeCircle age={11} />
+      <span className="min-w-0 flex-1 truncate leading-tight">{name}</span>
+      <VariationGlyph variation={variation} large={false} />
+    </div>
   );
 }
 
@@ -137,8 +169,8 @@ function CollectionFace({
   const value = formatRetail(petRaiseCostCents(petNo, variationNo) * stack);
   return (
     <div className="bg-white text-center">
-      <PetCardTitle name={pet.name} variation={variation.name} large={large} menu={menu} start={menu} />
-      <div className={`relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black px-2 ${menu ? "mx-1 mt-1.5 rounded-lg" : "mt-0.5"}`}>
+      {menu ? <CollectionBar name={pet.name} variation={variation.name} /> : <PetCardTitle name={pet.name} variation={variation.name} large={large} />}
+      <div className={`relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black px-2 ${menu ? "" : "mt-0.5"}`}>
         <PetAura variation={variation.name} age={11} compact={!large} petNo={petNo} />
         <span className={`absolute bottom-1.5 left-1.5 z-10 rounded bg-white/85 px-1 py-0.5 font-black leading-none text-blue-600 ${large ? "text-xs" : "text-[10px]"}`}>
           x{formatCarePoints(points)}
@@ -147,7 +179,7 @@ function CollectionFace({
           {value}
         </span>
       </div>
-      <p className="px-1.5 py-1 text-[10px] font-black text-gray-900">{petCopyLabel(copies)}</p>
+      <p className={`px-1.5 py-1 text-[10px] font-black ${menu ? VARIATION_BADGE[variation.name] ?? "bg-gray-700 text-white" : "text-gray-900"}`}>{petCopyLabel(copies)}</p>
     </div>
   );
 }

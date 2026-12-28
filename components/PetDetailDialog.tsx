@@ -7,6 +7,7 @@ import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { VariationBadge } from "@/components/PetCollectionArt";
 import { PetAgeLabel } from "@/components/PetAgeLabel";
+import { PetRaiseBar, PetRaiseXp } from "@/components/PetRaiseDesign";
 import { PET_CARE_LABEL } from "@/components/PetCareIcon";
 import { formatRetail } from "@/lib/money";
 import {
@@ -25,6 +26,7 @@ export type PetDetailView = {
   age: number;
   copies: number;
   points: number;
+  collection?: boolean;
   raising?: {
     points: number;
     rebirths: number;
@@ -33,6 +35,7 @@ export type PetDetailView = {
     feed: number;
     play: number;
     train: number;
+    ready?: boolean;
   };
 };
 
@@ -80,6 +83,15 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
 
   if (!look) return null;
 
+  const needed = petCareClicksNeeded(pet.age);
+  const levelClicks = needed * 4;
+  const raiseDesign = Boolean(raising) || Boolean(pet.collection);
+  const levelDone = !raising
+    ? 0
+    : raising.ready
+      ? levelClicks
+      : [raising.water, raising.feed, raising.play, raising.train].reduce((sum, count) => sum + Math.min(count, needed), 0);
+
   return (
     <div
       className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
@@ -97,7 +109,8 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
         <div className="h-1 bg-brand" />
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
           <div className="mx-auto w-full max-w-[20rem] overflow-hidden rounded-lg border border-gray-200">
-            <div className="relative isolate aspect-square bg-black">
+            {raiseDesign && <PetRaiseBar name={look.pet.name} variation={look.variation.name} age={pet.age} />}
+            <div className="relative isolate aspect-square overflow-hidden bg-black">
               <PetAura variation={look.variation.name} age={pet.age} petNo={pet.petNo} hidePet={finale && filmReady && !filmDone} />
               {finale && !filmDone && (
                 <PetLevelFilm
@@ -117,9 +130,12 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                   }}
                 />
               )}
-              <span className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
-                <VariationBadge name={unnamed ? "" : look.pet.name} variation={look.variation.name} large />
-              </span>
+              {raising && <PetRaiseXp stage={pet.age} count={levelDone} total={levelClicks} />}
+              {!raiseDesign && (
+                <span className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
+                  <VariationBadge name={unnamed ? "" : look.pet.name} variation={look.variation.name} large />
+                </span>
+              )}
               {raising && !special && (
                 <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
                   <ShamrockIcon className="h-4 w-4" />
@@ -133,9 +149,11 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                 <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{raising.rebirths}</span>
               )}
             </div>
-            <p className="bg-white px-2 py-1.5 text-center text-[11px] font-black leading-none text-gray-900">
-              <PetAgeLabel age={pet.age} ink />
-            </p>
+            {!raiseDesign && (
+              <p className="bg-white px-2 py-1.5 text-center text-[11px] font-black leading-none text-gray-900">
+                <PetAgeLabel age={pet.age} ink />
+              </p>
+            )}
           </div>
           <div>
             <StatRow label="Sex" value={look.pet.sex === "female" ? "Female" : "Male"} />

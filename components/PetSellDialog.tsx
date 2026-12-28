@@ -5,7 +5,7 @@ import { PetTradeFace } from "@/components/PetCollectionArt";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { createClient } from "@/lib/supabase/client";
 import { formatRetail } from "@/lib/money";
-import { normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
+import { formatCarePoints, normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
 import { finishPetSalePayout, holdPetSalePayout } from "@/lib/moneySounds";
 import { utcStamp } from "@/lib/utc";
 
@@ -130,7 +130,7 @@ export function PetSellDialog({
               </div>
               <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-800">
                 <p className="text-money">Total sale value: {formatRetail(saleCents)}</p>
-                <p className="text-blue-600">Multiplier: x{saleMultiplier}</p>
+                <p className="text-blue-600">Multiplier: x{formatCarePoints(saleMultiplier)}</p>
               </div>
             </>
           )}

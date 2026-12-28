@@ -49,6 +49,28 @@ function swallowNextClick() {
   const timer = window.setTimeout(finish, 700);
 }
 
+function swallowAnyClick() {
+  let timer = window.setTimeout(() => finish(), 1500);
+  const finish = () => {
+    document.removeEventListener("click", block, true);
+    document.removeEventListener("pointerup", release, true);
+    document.removeEventListener("pointercancel", finish, true);
+    window.clearTimeout(timer);
+  };
+  const block = (click: Event) => {
+    click.stopPropagation();
+    click.preventDefault();
+    finish();
+  };
+  const release = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(finish, 400);
+  };
+  document.addEventListener("click", block, true);
+  document.addEventListener("pointerup", release, true);
+  document.addEventListener("pointercancel", finish, true);
+}
+
 export type ItemForward = {
   kind: ForwardKind;
   profileUsername: string;
@@ -180,6 +202,8 @@ export function ActionMenu({
   size = "small",
   dock = false,
   faint = false,
+  tone,
+  cardMenu = false,
   choices,
 }: {
   payUsername?: string;
@@ -202,6 +226,10 @@ export function ActionMenu({
   dock?: boolean;
   /** Faint outline, matching the opened gallery photo menu. */
   faint?: boolean;
+  /** Text colour class for a borderless 3-dot sitting on a coloured bar. */
+  tone?: string;
+  /** Open from a right click or long press on the surrounding [data-card-menu] card. */
+  cardMenu?: boolean;
   /** Extra rows for this menu, using the same look as the other 3-dot items. */
   choices?: { label: string; onClick: () => void; icon?: ReactNode }[];
 }) {
@@ -244,23 +272,100 @@ export function ActionMenu({
       const target = event.target as Node;
       if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
       setOpen(false);
-      swallowNextClick();
+      if (!cardMenu) swallowNextClick();
+      else if (event.button === 0) swallowAnyClick();
+    };
+    const closeOnContext = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      if (buttonRef.current?.closest("[data-card-menu]")?.contains(target)) return;
+      setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
     const dismiss = () => setOpen(false);
-    document.addEventListener("pointerdown", close);
+    document.addEventListener("pointerdown", close, cardMenu);
+    if (cardMenu) {
+      document.addEventListener("contextmenu", closeOnContext, true);
+      window.addEventListener("wheel", dismiss, { passive: true });
+    }
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", dismiss, true);
     window.addEventListener("resize", dismiss);
     return () => {
-      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("pointerdown", close, cardMenu);
+      document.removeEventListener("contextmenu", closeOnContext, true);
+      window.removeEventListener("wheel", dismiss);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("scroll", dismiss, true);
       window.removeEventListener("resize", dismiss);
     };
-  }, [open]);
+  }, [open, cardMenu]);
+
+  useEffect(() => {
+    if (!cardMenu) return;
+    const card = buttonRef.current?.closest<HTMLElement>("[data-card-menu]");
+    if (!card) return;
+    let timer = 0;
+    let startX = 0;
+    let startY = 0;
+    let held = false;
+    const show = () => {
+      closeOtherActionMenus(menuId.current);
+      setOpen(true);
+    };
+    const cancel = () => {
+      window.clearTimeout(timer);
+      timer = 0;
+    };
+    const onContext = (event: MouseEvent) => {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      event.preventDefault();
+      cancel();
+      show();
+    };
+    const onDown = (event: PointerEvent) => {
+      held = false;
+      cancel();
+      if (event.pointerType !== "touch") return;
+      const target = event.target as Node;
+      if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      startX = event.clientX;
+      startY = event.clientY;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        held = true;
+        show();
+      }, 500);
+    };
+    const onMove = (event: PointerEvent) => {
+      if (timer && Math.hypot(event.clientX - startX, event.clientY - startY) > 10) cancel();
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!held) return;
+      held = false;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    card.addEventListener("contextmenu", onContext);
+    card.addEventListener("pointerdown", onDown);
+    card.addEventListener("pointermove", onMove);
+    card.addEventListener("pointerup", cancel);
+    card.addEventListener("pointercancel", cancel);
+    card.addEventListener("pointerleave", cancel);
+    card.addEventListener("click", onClick, true);
+    return () => {
+      cancel();
+      card.removeEventListener("contextmenu", onContext);
+      card.removeEventListener("pointerdown", onDown);
+      card.removeEventListener("pointermove", onMove);
+      card.removeEventListener("pointerup", cancel);
+      card.removeEventListener("pointercancel", cancel);
+      card.removeEventListener("pointerleave", cancel);
+      card.removeEventListener("click", onClick, true);
+    };
+  }, [cardMenu]);
 
   const row = size === "close" ? "py-2 text-sm" : "py-1 text-[10px]";
   const icon = size === "close" ? "h-4 w-4 shrink-0" : "h-3 w-3 shrink-0";
@@ -468,7 +573,9 @@ export function ActionMenu({
           });
         }}
         className={
-          size === "close"
+          tone
+            ? `relative z-10 flex h-4 w-4 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded ${tone} transition-colors hover:bg-black/15 ${open || pressed ? "bg-black/15" : ""}`
+            : size === "close"
             ? `relative z-10 flex h-11 w-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center border-b border-l border-gray-200 bg-white text-gray-900 hover:bg-gray-100 ${open || pressed ? "bg-gray-100" : ""}`
             : size === "mid"
               ? `relative z-10 flex h-5 w-5 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded border ${faint ? "border-gray-200" : "border-gray-300"} bg-white text-gray-900 transition-colors hover:bg-gray-200 active:bg-gray-300 ${open || pressed ? "bg-gray-200" : ""}`

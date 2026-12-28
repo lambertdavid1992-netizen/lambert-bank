@@ -404,16 +404,12 @@ export function petClickPoints(petNo: number, variation: number, age: number) {
 
 export function formatCarePoints(value: number) {
   const amount = Number.isFinite(value) ? value : 0;
-  const trimmed = amount.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
-  return trimmed.includes(".") ? trimmed : `${trimmed}.00`;
+  return amount.toFixed(2);
 }
 
 export function formatLiveMultiplier(value: number) {
   const amount = Number.isFinite(value) ? value : 1;
-  const trimmed = amount.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
-  if (!trimmed.includes(".")) return `${trimmed}.0`;
-  const fraction = trimmed.split(".")[1] ?? "";
-  return fraction.length === 0 ? `${trimmed}0` : trimmed;
+  return amount.toFixed(2).replace(/0$/, "");
 }
 
 export type PetRaiseState = {

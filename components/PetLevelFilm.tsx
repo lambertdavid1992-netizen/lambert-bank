@@ -79,12 +79,15 @@ export function PetLevelFilm({
   }, [visible, holdMs]);
 
   const fitAge = hatch ? 0 : end ? 11 : (fromAge ?? 0);
+  // These Zumi films are larger than 512 so the glow and aura are not clipped.
+  const zumi = !hatch && petArtRoot(petNo) === "/pets";
+  const expanded = !zumi ? "" : end ? " is-expanded" : folder === "10-11" ? " is-roomy" : "";
   return (
     <span className="pet-stage-fit is-care-film" style={petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
       <PetFilm
         src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
         videoRef={filmVideo}
-        className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        className={`pet-master-hatchling pet-hatchling-feed${expanded}${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
         syncStart
         onReady={markReady}
         onEnded={close}

@@ -691,6 +691,43 @@ img[src*="/notoemoji/"],
   opacity: 0;
 }
 
+.pet-master-hatchling.pet-hatchling-feed.is-tall {
+  top: -15.625%;
+  height: 115.625%;
+}
+
+.pet-master-hatchling.pet-hatchling-feed.is-taller {
+  top: -18.75%;
+  height: 118.75%;
+}
+
+.pet-master-hatchling.pet-hatchling-feed.is-lower {
+  height: 106.25%;
+}
+
+.pet-master-hatchling.pet-hatchling-feed.is-wide {
+  left: -9.375%;
+  width: 118.75%;
+  height: 109.375%;
+  max-width: none;
+}
+
+.pet-master-hatchling.pet-hatchling-feed.is-expanded {
+  top: -37.109375%;
+  left: -35.7421875%;
+  width: 171.09375%;
+  height: 171.09375%;
+  max-width: none;
+}
+
+.pet-master-hatchling.pet-hatchling-feed.is-roomy {
+  top: -14.0625%;
+  left: -12.5%;
+  width: 128.125%;
+  height: 128.125%;
+  max-width: none;
+}
+
 .pet-master-hatchling.pet-hatchling-feed.is-ready {
   opacity: 1;
 }

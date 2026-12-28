@@ -208,6 +208,9 @@ export function PetFeedFilm({
   const folder = CARE_FOLDER[age] ?? CARE_FOLDER[0];
   const file = CARE_FILE[variation] ?? "nature";
   const root = CARE_ROOT[kind] ?? "feeds";
+  // These play and train films are larger than 512 so jumps and props are not clipped.
+  const tallFilm = (root === "plays" || root === "trains") && petArtRoot(petNo) === "/pets";
+  const tallClass = !tallFilm ? "" : folder === "legendary" ? " is-tall" : folder === "apocalyptic" ? " is-taller" : root === "plays" && folder === "infant" ? " is-lower" : root === "plays" && folder === "archaic" ? " is-wide" : "";
 
   const close = () => {
     if (done.current) return;
@@ -247,7 +250,7 @@ export function PetFeedFilm({
       <PetFilm
         src={`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`}
         videoRef={filmVideo}
-        className={`pet-master-hatchling pet-hatchling-feed${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        className={`pet-master-hatchling pet-hatchling-feed${tallClass}${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
         syncStart
         onReady={markReady}
         onEnded={close}

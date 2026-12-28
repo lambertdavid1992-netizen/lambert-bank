@@ -7,7 +7,7 @@ import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialo
 import { openSiteNotice } from "@/components/SiteNotice";
 import { createClient } from "@/lib/supabase/client";
 import { formatRetail } from "@/lib/money";
-import { normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
+import { formatCarePoints, normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
 import { paymentIdPrefix } from "@/lib/search";
 import { utcStamp } from "@/lib/utc";
 
@@ -216,7 +216,7 @@ export function PetTradeDialog({
               </div>
               <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-800">
                 <p className="text-money">Value: {formatRetail(retailCents)}</p>
-                <p className="text-blue-600">Multiplier: x{retailMultiplier}</p>
+                <p className="text-blue-600">Multiplier: x{formatCarePoints(retailMultiplier)}</p>
               </div>
               {!social && !recipient && <RecipientLookup value={to} onChange={setTo} currentUsername={viewer} />}
               {social && (
