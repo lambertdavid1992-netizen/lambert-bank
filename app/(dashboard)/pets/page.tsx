@@ -44,7 +44,7 @@ import { ActionMenu } from "@/components/ActionMenu";
 import { MiniMessenger } from "@/components/ReplyChat";
 import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog } from "@/components/PetTradeDialog";
-import { PetCardTitle, PetCollectionArt, VariationBadge, petCopyLabel } from "@/components/PetCollectionArt";
+import { PetCollectionArt, VariationBadge } from "@/components/PetCollectionArt";
 import { PetAura } from "@/components/PetAura";
 import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
@@ -53,6 +53,7 @@ import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petHatchSoun
 import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { PetAgeLabel } from "@/components/PetAgeLabel";
+import { petAuraSceneTop } from "@/lib/petAuraFit";
 
 function ShamrockIcon({ className }: { className?: string }) {
   return (
@@ -63,8 +64,41 @@ function ShamrockIcon({ className }: { className?: string }) {
   );
 }
 
-function CareFraction({ count, total }: { count: number; total: number }) {
-  return <span className="block text-[8px] font-black leading-none">{count}/{total}</span>;
+function RehatchBoxes({ used, large = false, muted = false }: { used: number; large?: boolean; muted?: boolean }) {
+  const spent = Math.max(0, Math.min(3, used));
+  return (
+    <span className={`flex items-center justify-center gap-0.5 ${large ? "" : "h-3.5"}`} aria-hidden="true">
+      {[0, 1, 2].map((index) => {
+        const gone = index < spent;
+        return (
+          <span
+            key={index}
+            className={`relative flex items-center justify-center rounded-[2px] ${
+              large ? "h-4 w-4" : "h-3 w-3"
+            } ${muted ? (gone ? "bg-gray-500" : "bg-gray-400") : gone ? "bg-scarlet shadow-[0_0_0_1px_white]" : "bg-[#2dff3a]"}`}
+          >
+            {gone && (
+              <svg viewBox="0 0 10 10" className="h-[62%] w-[62%]" aria-hidden="true">
+                <path d="M2.2 2.2 7.8 7.8 M7.8 2.2 2.2 7.8" fill="none" stroke={muted ? "#f3f4f6" : "#fff"} strokeWidth="1.7" strokeLinecap="round" />
+              </svg>
+            )}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function CareXpBar({ count, total, className = "", muted = false }: { count: number; total: number; className?: string; muted?: boolean }) {
+  const width = total > 0 ? Math.max(0, Math.min(100, (count / total) * 100)) : 0;
+  return (
+    <span className={`relative block h-3.5 overflow-hidden rounded-full ${muted ? "bg-gray-400" : "bg-scarlet"} ${className}`}>
+      <span className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-300 ${muted ? "bg-gray-500" : "bg-[#2dff3a]"}`} style={{ width: `${width}%` }} />
+      <span className="relative z-10 flex h-full items-center justify-center text-[8px] font-black leading-none text-white [text-shadow:0_0_2px_#000,0_1px_1px_#000]">
+        {count}/{total} XP
+      </span>
+    </span>
+  );
 }
 
 function CrackedEggIcon({ className }: { className?: string }) {
@@ -121,7 +155,15 @@ function stamp() {
   return utcStamp();
 }
 
-function AgingName({ age, name, variation }: { age: number; name: string; variation: string }) {
+function AgingName({ name, variation }: { name: string; variation: string }) {
+  return (
+    <span className="absolute left-2 top-2 z-10 flex origin-top-left flex-col items-start gap-1">
+      <VariationBadge name={name} variation={variation} large />
+    </span>
+  );
+}
+
+function RaiseAge({ age }: { age: number }) {
   const [shown, setShown] = useState(age);
   const [motion, setMotion] = useState(false);
   if (shown !== age) {
@@ -134,11 +176,8 @@ function AgingName({ age, name, variation }: { age: number; name: string; variat
     return () => window.clearTimeout(id);
   }, [motion, age]);
   return (
-    <span className="absolute left-2 top-2 z-10 flex origin-top-left flex-col items-start gap-1">
-      <VariationBadge name={name} variation={variation} large />
-      <span className={`text-[11px] font-black leading-none text-white${motion ? " pet-age-name" : ""}`}>
-        <PetAgeLabel age={age} />
-      </span>
+    <span className={`text-[11px] font-black leading-none text-white${motion ? " pet-age-name" : ""}`}>
+      <PetAgeLabel age={age} />
     </span>
   );
 }
@@ -150,6 +189,11 @@ function RaiseArt({
   points,
   rebirths,
   luck,
+  water = 0,
+  feed = 0,
+  play = 0,
+  train = 0,
+  ready = false,
   feeding = false,
   careFilm = "feed",
   levelFrom = null,
@@ -163,6 +207,11 @@ function RaiseArt({
   points: number;
   rebirths: number;
   luck: number;
+  water?: number;
+  feed?: number;
+  play?: number;
+  train?: number;
+  ready?: boolean;
   feeding?: boolean;
   careFilm?: PetCareFilmKind;
   levelFrom?: number | null;
@@ -171,6 +220,11 @@ function RaiseArt({
   onFeedDone?: () => void;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
+  const needed = petCareClicksNeeded(age);
+  const levelClicks = needed * 4;
+  const levelDone = ready || (stageAge ?? age) > age
+    ? levelClicks
+    : Math.min(water, needed) + Math.min(feed, needed) + Math.min(play, needed) + Math.min(train, needed);
   const stopFilmSound = useRef<(() => void) | null>(null);
   const [readyFilm, setReadyFilm] = useState("");
   const filmKey = !feeding
@@ -191,6 +245,7 @@ function RaiseArt({
     setShownStage(age);
   }, [age, nextStage]);
   useEffect(() => () => stopFilmSound.current?.(), []);
+  const auraBobTop = Math.max(0, 1 - (1 - petAuraSceneTop(age, variation.name, shownStage)) * 1.035);
   return (
     <div className="bg-white text-center">
       <div className="relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
@@ -235,7 +290,14 @@ function RaiseArt({
             }}
           />
         )}
-        <AgingName age={age} name={pet.name} variation={variation.name} />
+        <span
+          className="pointer-events-none absolute left-1/2 z-10 flex w-[42%] -translate-x-1/2 flex-col items-center gap-0.5"
+          style={{ top: `max(0.2rem, calc(${(auraBobTop * 100).toFixed(2)}% - 2.45rem))` }}
+        >
+          <RaiseAge age={age} />
+          <CareXpBar count={levelDone} total={levelClicks} className="w-full shadow-sm" />
+        </span>
+        <AgingName name={pet.name} variation={variation.name} />
         {!special && (
           <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
             <ShamrockIcon className="h-4 w-4" />
@@ -268,13 +330,11 @@ function CollectionArt({
   }
   return (
     <div className="bg-white text-center">
-      <div className="flex min-h-7 items-center">
-        <PetCardTitle name="" variation={variation.name} start />
-      </div>
-      <div className="relative mx-1 mt-1.5 flex aspect-square flex-col items-center justify-center overflow-hidden rounded-lg bg-slate-200 text-slate-500 grayscale">
+      <div className="flex min-h-7 items-center" />
+      <div className="relative mx-1 mt-1.5 flex aspect-square flex-col items-center justify-center overflow-hidden rounded-lg bg-slate-200 text-slate-500">
         <span className="text-4xl font-black leading-none">?</span>
       </div>
-      <p className="px-1.5 py-1 text-[10px] font-black text-gray-500">{petCopyLabel(0)}</p>
+      <p className="px-1.5 py-1 text-[10px] font-black text-gray-500">&nbsp;</p>
     </div>
   );
 }
@@ -300,9 +360,6 @@ function RehatchArt({
         <PetAura variation={variation.name} age={age} petNo={petNumber(pet.id)} />
         <span className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
           <VariationBadge name={pet.name} variation={variation.name} large />
-          <span className="text-[11px] font-black leading-none text-white">
-            <PetAgeLabel age={age} />
-          </span>
         </span>
         <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
           <ShamrockIcon className="h-4 w-4" />
@@ -313,6 +370,9 @@ function RehatchArt({
         </span>
         <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{rebirths}</span>
       </div>
+      <p className="px-1.5 py-1 text-[11px] font-black leading-none text-gray-900">
+        <PetAgeLabel age={age} ink />
+      </p>
     </div>
   );
 }
@@ -761,6 +821,11 @@ export default function PetsPage() {
                       points={raise.points}
                       rebirths={raise.rebirth_count}
                       luck={raise.luck_bonus}
+                      water={raise.water}
+                      feed={raise.feed}
+                      play={raise.play}
+                      train={raise.train}
+                      ready={raise.ready}
                       feeding={feeding}
                       careFilm={careFilm?.kind ?? "feed"}
                       levelFrom={levelFrom}
@@ -773,25 +838,30 @@ export default function PetsPage() {
                   </button>
                   {!raise.ready && (
                     <div className="border-t border-gray-200 bg-gray-50 p-1.5">
-                      <div className={`grid gap-1.5 ${rehatchPrice != null ? "grid-cols-5" : "grid-cols-4"}`}>
-                        {rehatchPrice != null && (
+                      <div className={`grid gap-1.5 ${specialRaise ? "grid-cols-4" : "grid-cols-5"}`}>
+                        {!specialRaise && (
                           <button
                             type="button"
-                            disabled={busy || feeding}
+                            disabled={busy || feeding || rehatchPrice == null}
                             aria-label={`Rehatch ${economy?.rehatch_count ?? 0}/3`}
                             onClick={(event) => {
+                              if (rehatchPrice == null) return;
                               aimDebit(event.currentTarget);
                               setRehatchWarn(true);
                             }}
-                            className="relative flex min-h-[2.75rem] cursor-pointer flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border border-scarlet-dark bg-scarlet px-0.5 py-1 text-white shadow-sm hover:bg-scarlet-dark disabled:cursor-default disabled:border-gray-300 disabled:bg-gray-300 disabled:text-gray-500 disabled:hover:bg-gray-300"
+                            className={`grid min-h-[3.15rem] grid-rows-[0.875rem_1.25rem_0.7rem] items-center justify-items-center gap-y-0.5 overflow-hidden rounded-md border px-0.5 py-1 shadow-sm ${
+                              busy || feeding || rehatchPrice == null
+                                ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
+                                : "cursor-pointer border-scarlet-dark bg-scarlet text-white hover:bg-scarlet-dark"
+                            }`}
                           >
-                            <span className="pointer-events-none absolute left-[3px] top-[2px]">
-                              <CareFraction count={economy?.rehatch_count ?? 0} total={3} />
+                            <span className="flex h-3.5 w-full items-center justify-center">
+                              <RehatchBoxes used={economy?.rehatch_count ?? 0} muted={busy || feeding || rehatchPrice == null} />
                             </span>
                             <CrackedEggIcon className="h-5 w-5" />
-                            {!(busy || feeding) && (
-                              <span className="text-[8px] font-bold leading-none">{formatMoney(rehatchPrice)}</span>
-                            )}
+                            <span className="h-[0.7rem] text-[8px] font-bold leading-none whitespace-nowrap">
+                              {!(busy || feeding) && rehatchPrice != null ? formatMoney(rehatchPrice) : ""}
+                            </span>
                           </button>
                         )}
                         {CARE_ACTIONS.map((action) => {
@@ -812,19 +882,19 @@ export default function PetsPage() {
                               disabled={busy || feeding || done}
                               aria-label={`${PET_CARE_LABEL[action]} ${Math.min(count, needed)}/${needed}`}
                               onClick={(event) => void care(action, event.currentTarget)}
-                              className={`relative flex min-h-[2.75rem] flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border px-0.5 py-1 shadow-sm ${
+                              className={`grid min-h-[3.15rem] grid-rows-[0.875rem_1.25rem_0.7rem] items-center justify-items-center gap-y-0.5 overflow-hidden rounded-md border px-0.5 py-1 shadow-sm ${
                                 feeding || busy || done
                                   ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
                                   : "cursor-pointer border-brand-dark bg-brand text-gray-900 hover:bg-brand-hover"
                               }`}
                             >
-                              <span className="pointer-events-none absolute left-[3px] top-[2px]">
-                                <CareFraction count={Math.min(count, needed)} total={needed} />
+                              <span className="flex h-3.5 w-full items-center px-0.5">
+                                <CareXpBar count={Math.min(count, needed)} total={needed} className="w-full" muted={done || feeding} />
                               </span>
                               <PetCareGlyph action={action} className="h-5 w-5" />
-                              {!(busy || feeding || done) && (
-                                <span className="text-[8px] font-bold leading-none">{formatMoney(clickPrice)}</span>
-                              )}
+                              <span className="h-[0.7rem] text-[8px] font-bold leading-none whitespace-nowrap">
+                                {!(busy || feeding || done) ? formatMoney(clickPrice) : ""}
+                              </span>
                             </button>
                           );
                         })}
@@ -935,14 +1005,18 @@ export default function PetsPage() {
                       <div key={variation.id} className="relative overflow-visible rounded-lg border border-gray-200 bg-white shadow-xs">
                         <button
                           type="button"
-                          onClick={() => setDetail({
-                            petNo,
-                            variation: variationNo,
-                            age: 11,
-                            copies,
-                            points: row?.points ?? 0,
-                          })}
-                          className="block w-full cursor-pointer text-left"
+                          disabled={copies < 1}
+                          onClick={() => {
+                            if (copies < 1) return;
+                            setDetail({
+                              petNo,
+                              variation: variationNo,
+                              age: 11,
+                              copies,
+                              points: row?.points ?? 0,
+                            });
+                          }}
+                          className={`block w-full text-left ${copies > 0 ? "cursor-pointer" : "cursor-default"}`}
                         >
                           <div className="overflow-hidden rounded-lg">
                             <CollectionArt
@@ -1016,14 +1090,19 @@ export default function PetsPage() {
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setDetail({
-                    petNo: PET_OP_NO,
-                    variation: PET_OP_VARIATION,
-                    age: 11,
-                    copies: owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0,
-                    points: owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0,
-                  })}
-                  className="block w-full cursor-pointer text-left"
+                  disabled={(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) < 1}
+                  onClick={() => {
+                    const copies = owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0;
+                    if (copies < 1) return;
+                    setDetail({
+                      petNo: PET_OP_NO,
+                      variation: PET_OP_VARIATION,
+                      age: 11,
+                      copies,
+                      points: owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0,
+                    });
+                  }}
+                  className={`block w-full text-left ${(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 ? "cursor-pointer" : "cursor-default"}`}
                 >
                   <CollectionArt
                     pet={OP_PET}
@@ -1103,7 +1182,9 @@ export default function PetsPage() {
           <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
             <div className="flex items-center justify-between gap-3 bg-black p-4 font-bold text-white">
               <h3 className="text-base font-bold text-white">Rehatch</h3>
-              <span className="ml-auto text-xs font-black text-white">{economy?.rehatch_count ?? 0}/3 rehatches</span>
+              <span className="ml-auto" aria-label={`${economy?.rehatch_count ?? 0} of 3 rehatches used`}>
+                <RehatchBoxes used={economy?.rehatch_count ?? 0} large />
+              </span>
               <button
                 type="button"
                 onClick={() => setRehatchWarn(false)}

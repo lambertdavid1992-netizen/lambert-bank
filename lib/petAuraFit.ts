@@ -1,7 +1,19 @@
+import { petStageFit } from "@/lib/petStageFit";
+
 type AuraBox = { w: number; h: number; cx: number; cy: number };
 
 const CANVAS = 512;
 const LARGER = 1.2;
+const AURA_FILE: Record<string, string> = {
+  Nature: "nature",
+  Aqua: "aqua",
+  Shadow: "shadow",
+  Violet: "shadow",
+  Inferno: "inferno",
+  Volt: "volt",
+  Secret: "secret",
+  Rainbow: "rainbow",
+};
 
 const PET_BOX: Record<number, AuraBox> = {
   0: { w: 115, h: 136, cx: 255.5, cy: 426.0 },
@@ -104,6 +116,22 @@ const AURA_BOX: Record<string, AuraBox> = {
   "10/rainbow": { w: 405, h: 481, cx: 255.5, cy: 258.5 },
   "11/rainbow": { w: 372, h: 451, cx: 254.0, cy: 270.5 },
 };
+
+export function petAuraSceneTop(age: number, variation: string, sceneAge: number | "egg" = age) {
+  const stage = Math.max(0, Math.min(11, Math.floor(age)));
+  const file = AURA_FILE[variation] ?? "nature";
+  const pet = PET_BOX[stage] ?? PET_BOX[0];
+  const aura = AURA_BOX[`${stage}/${file}`] ?? AURA_BOX["0/nature"];
+  const scale = Number(petAuraFit(stage, stage, file).scale);
+  const originY = aura.cy / CANVAS;
+  const dy = (pet.cy - aura.cy) / CANVAS;
+  const auraTop = (aura.cy - aura.h / 2) / CANVAS;
+  const fittedTop = originY + (auraTop - originY) * scale + dy;
+  const place = petStageFit(stage, sceneAge);
+  const petScale = Number(place.scale);
+  const shiftY = parseFloat(place.shiftY) / 100;
+  return 1 + shiftY - petScale + fittedTop * petScale;
+}
 
 export function petAuraFit(age: number, stage: number, file: string) {
   const pet = PET_BOX[Math.max(0, Math.min(11, Math.floor(age)))] ?? PET_BOX[0];

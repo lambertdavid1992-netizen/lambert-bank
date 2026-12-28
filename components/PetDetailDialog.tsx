@@ -119,9 +119,6 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
               )}
               <span className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
                 <VariationBadge name={unnamed ? "" : look.pet.name} variation={look.variation.name} large />
-                <span className="text-[11px] font-black leading-none text-white">
-                  <PetAgeLabel age={pet.age} />
-                </span>
               </span>
               {raising && !special && (
                 <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
@@ -136,6 +133,9 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                 <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{raising.rebirths}</span>
               )}
             </div>
+            <p className="bg-white px-2 py-1.5 text-center text-[11px] font-black leading-none text-gray-900">
+              <PetAgeLabel age={pet.age} ink />
+            </p>
           </div>
           <div>
             <StatRow label="Sex" value={look.pet.sex === "female" ? "Female" : "Male"} />
