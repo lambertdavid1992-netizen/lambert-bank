@@ -210,7 +210,7 @@ export function PetFeedFilm({
   const root = CARE_ROOT[kind] ?? "feeds";
   // These play and train films are larger than 512 so jumps and props are not clipped.
   const tallFilm = (root === "plays" || root === "trains") && petArtRoot(petNo) === "/pets";
-  const tallClass = !tallFilm ? "" : folder === "legendary" ? " is-tall" : folder === "apocalyptic" ? " is-taller" : root === "plays" && folder === "infant" ? " is-lower" : root === "plays" && folder === "archaic" ? " is-wide" : "";
+  const tallClass = !tallFilm ? "" : folder === "legendary" ? (root === "plays" ? " is-higher" : " is-tall") : folder === "apocalyptic" ? " is-taller" : root === "plays" && folder === "infant" ? " is-lower" : root === "plays" && folder === "archaic" ? " is-wide" : "";
 
   const close = () => {
     if (done.current) return;

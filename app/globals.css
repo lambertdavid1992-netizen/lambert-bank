@@ -721,10 +721,23 @@ img[src*="/notoemoji/"],
 }
 
 .pet-master-hatchling.pet-hatchling-feed.is-roomy {
-  top: -14.0625%;
+  top: -31.25%;
   left: -12.5%;
   width: 128.125%;
+  height: 145.3125%;
+  max-width: none;
+}
+
+.pet-master-hatchling.pet-hatchling-feed.is-high {
+  top: -28.125%;
   height: 128.125%;
+}
+
+.pet-master-hatchling.pet-hatchling-feed.is-higher {
+  top: -31.25%;
+  left: -12.5%;
+  width: 128.125%;
+  height: 145.3125%;
   max-width: none;
 }
 

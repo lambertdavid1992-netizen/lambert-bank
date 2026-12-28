@@ -557,6 +557,18 @@ export default function PetsPage() {
     applyState(data);
   }
 
+  async function skipCare(action: CareActionId, step: -1 | 1) {
+    if (busy || feeding || !economy?.raise || economy.raise.ready || me.toLowerCase() !== "kingdavid") return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("deez_admin_pet_care", { p_action: action, p_step: step });
+    setBusy(false);
+    if (error) {
+      openSiteNotice("Pets", error.message);
+      return;
+    }
+    applyState(data);
+  }
+
   async function commit() {
     if (busy) return;
     setBusy(true);
@@ -882,6 +894,31 @@ export default function PetsPage() {
                           );
                         })}
                       </div>
+                      {me.toLowerCase() === "kingdavid" && (
+                        <div className={`mt-1 grid gap-1.5 ${specialRaise ? "grid-cols-4" : "grid-cols-5"}`}>
+                          {!specialRaise && <span aria-hidden="true" />}
+                          {CARE_ACTIONS.map((action) => (
+                            <div key={action} className="flex items-center justify-center gap-1">
+                              {([-1, 1] as const).map((step) => {
+                                const label = `${step < 0 ? "Remove" : "Add"} ${PET_CARE_LABEL[action]} point`;
+                                return (
+                                  <button
+                                    key={step}
+                                    type="button"
+                                    disabled={busy || feeding || (step < 0 ? raise[action] <= 0 : raise[action] >= petCareClicksNeeded(raise.age))}
+                                    onClick={() => void skipCare(action, step)}
+                                    className="flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded bg-brand-dark font-sans text-[9px] leading-none font-black text-gray-900 shadow-xs transition hover:bg-brand-hover disabled:cursor-default disabled:opacity-50"
+                                    title={label}
+                                    aria-label={label}
+                                  >
+                                    {step < 0 ? "-" : "+"}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                   {raise.ready && !feeding && (
