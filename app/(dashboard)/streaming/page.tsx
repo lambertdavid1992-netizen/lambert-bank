@@ -199,7 +199,7 @@ export default function StreamingPage() {
       pings?.forEach((row: { message: string }) => {
         const parts = row.message.split("|");
         const stamped = Date.parse(parts[3] || "");
-        if (parts[1] && now - stamped < 45000) fresh.add(parts[1]);
+        if (parts[1] && now - stamped < 75000) fresh.add(parts[1]);
       });
       for (const row of data) {
         const age = Date.now() - new Date(row.created_at || 0).getTime();
@@ -751,7 +751,7 @@ export default function StreamingPage() {
       }
     };
     beat();
-    const timer = window.setInterval(beat, 15000);
+    const timer = window.setInterval(beat, 30000);
     return () => window.clearInterval(timer);
   }, [isStreaming, streamId, currentUsername, supabase]);
 

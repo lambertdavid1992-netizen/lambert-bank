@@ -108,14 +108,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (!currentUsername) return;
     let stopped = false;
     const ping = async () => {
-      if (stopped) return;
+      if (stopped || document.visibilityState !== "visible") return;
       await patchCard(supabase, currentUsername, { lastSeen: new Date().toISOString() });
     };
     ping();
-    const timer = window.setInterval(ping, 60000);
+    const timer = window.setInterval(ping, 90000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void ping();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [currentUsername, supabase]);
 

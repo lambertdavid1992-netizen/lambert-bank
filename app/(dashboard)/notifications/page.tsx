@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { parseGift, parsePhotoComment, parsePhotoReply } from "@/lib/socialUpgrade";
 import { readSession } from "@/lib/authSession";
 import { utcDay } from "@/lib/utc";
+import { watchWhenVisible } from "@/lib/liveVisibility";
 
 interface AlertItem {
   id: string;
@@ -21,6 +22,7 @@ export default function NotificationsPage() {
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ1Y2lqemV4cHhzdXh2c253d3l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5MzM2NjAsImV4cCI6MjEwNDUwOTY2MH0.Gr34yXf6UDlZq54nEKZAvaUCnfXla26LoVSH3YY5u1M"
   );
   const [items, setItems] = useState<AlertItem[]>([]);
+  const [username, setUsername] = useState("");
 
   useEffect(() => {
     async function load() {
@@ -32,6 +34,7 @@ export default function NotificationsPage() {
       const { data: profile } = await supabase.from("profiles").select("username").eq("user_id", session.user.id).maybeSingle();
       const username = session.user.email?.toLowerCase() === "admin@admin.com" ? "KingDavid" : profile?.username;
       if (!username) return;
+      setUsername(username);
 
       const next: AlertItem[] = [];
       const { data: requests } = await supabase
@@ -203,30 +206,28 @@ export default function NotificationsPage() {
     }
     void load();
 
-    const channel = supabase
-      .channel("notifications-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => {
-        void load();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, () => {
-        void load();
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "posts" }, () => {
-        void load();
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "post_likes" }, () => {
-        void load();
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "post_comments" }, () => {
-        void load();
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "comment_likes" }, () => {
-        void load();
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "gallery_likes" }, () => {
-        void load();
-      })
-      .subscribe();
+    const stopLive = username
+      ? watchWhenVisible(() => {
+          const channel = supabase
+            .channel("notifications-realtime")
+            .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `receiver_username=eq.${username}` }, () => {
+              void load();
+            })
+            .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `sender_username=eq.${username}` }, () => {
+              void load();
+            })
+            .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `recipient_username=eq.${username}` }, () => {
+              void load();
+            })
+            .on("postgres_changes", { event: "INSERT", schema: "public", table: "posts", filter: `profile_username=eq.${username}` }, () => {
+              void load();
+            })
+            .subscribe();
+          return () => {
+            supabase.removeChannel(channel);
+          };
+        })
+      : () => {};
 
     const onAlert = () => void load();
     const onVisible = () => {
@@ -237,9 +238,9 @@ export default function NotificationsPage() {
     return () => {
       window.removeEventListener("deez-alert", onAlert);
       document.removeEventListener("visibilitychange", onVisible);
-      supabase.removeChannel(channel);
+      stopLive();
     };
-  }, [router, supabase]);
+  }, [router, supabase, username]);
 
   return (
     <div className="bg-white rounded-lg border border-gray-200 p-6 space-y-3">

@@ -5,6 +5,7 @@ import { createBrowserClient } from "@supabase/ssr";
 import { useSessionTimer } from "@/components/SessionTimerProvider";
 import { TIME_RANK_ZERO, loadTimeBadges, resolveTimeRank } from "@/components/ProfileRanks";
 import { MONEY_RANKS, moneyRankFor } from "@/lib/moneyRanks";
+import { subscribeProfileLive } from "@/lib/profileLive";
 
 type StoredRanks = { gem: string; time: string };
 
@@ -91,20 +92,13 @@ export default function RankAlerts({ username }: { username: string }) {
 
     void boot();
 
-    const channel = supabase
-      .channel(`rank-alerts-${username}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "profiles", filter: `username=eq.${username}` },
-        (payload: { new?: { balance_cents?: number | string } }) => {
-          const cents = Number(payload.new?.balance_cents);
-          if (!Number.isFinite(cents)) return;
-          liveBalance = true;
-          balanceRef.current = cents;
-          void check(cents);
-        }
-      )
-      .subscribe();
+    const stopProfile = subscribeProfileLive(supabase, username, (row) => {
+      const cents = Number(row.balance_cents);
+      if (!Number.isFinite(cents)) return;
+      liveBalance = true;
+      balanceRef.current = cents;
+      void check(cents);
+    });
 
     const onPaid = () => void check(balanceRef.current);
     window.addEventListener("deez-paid", onPaid);
@@ -112,7 +106,7 @@ export default function RankAlerts({ username }: { username: string }) {
     return () => {
       stopped = true;
       window.removeEventListener("deez-paid", onPaid);
-      supabase.removeChannel(channel);
+      stopProfile();
     };
   }, [supabase, username]);
 

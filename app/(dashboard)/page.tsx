@@ -26,6 +26,7 @@ import {
 } from "@/lib/chatLedger";
 import { CALL_CENTS_PER_SECOND, LEGACY_ROOM_TXN_PREFIX, ROOM_TXN_PREFIX, formatDuration } from "@/lib/socialUpgrade";
 import { readSession } from "@/lib/authSession";
+import { subscribeProfileLive } from "@/lib/profileLive";
 import { utcDateDDMMYYYY, utcStamp } from "@/lib/utc";
 
 // Room fees are destroyed rather than paid to anyone; older ones were titled "Chat Fee: <room>".
@@ -549,35 +550,23 @@ export default function CommBankStyleDashboard() {
   useEffect(() => {
     if (!mounted || !currentUsername) return;
 
+    const stopProfile = subscribeProfileLive(supabase, currentUsername, (updated) => {
+      if (typeof updated.balance_cents === "number") {
+        setBalanceCents(updated.balance_cents);
+      }
+      setIsApproved(true);
+      if (typeof updated.accumulated_session_seconds === "number") {
+        setAccumulatedSessionSeconds(updated.accumulated_session_seconds);
+      }
+      if (typeof updated.accumulated_days === "number") {
+        setAccumulatedDays(updated.accumulated_days);
+      }
+      if (typeof updated.gender === "string") {
+        setUserGender(updated.gender);
+      }
+    });
     const channel = supabase
       .channel(`user-live-sync-${currentUsername}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "profiles",
-          filter: `username=eq.${currentUsername}`,
-        },
-        (payload) => {
-          const updated = payload.new as any;
-          if (updated) {
-            if (typeof updated.balance_cents === "number") {
-              setBalanceCents(updated.balance_cents);
-            }
-            setIsApproved(true);
-            if (typeof updated.accumulated_session_seconds === "number") {
-              setAccumulatedSessionSeconds(updated.accumulated_session_seconds);
-            }
-            if (typeof updated.accumulated_days === "number") {
-              setAccumulatedDays(updated.accumulated_days);
-            }
-            if (typeof updated.gender === "string") {
-              setUserGender(updated.gender);
-            }
-          }
-        }
-      )
       .on(
         "postgres_changes",
         {
@@ -593,6 +582,7 @@ export default function CommBankStyleDashboard() {
       .subscribe();
 
     return () => {
+      stopProfile();
       supabase.removeChannel(channel);
     };
   }, [mounted, currentUsername, supabase, loadUserData]);

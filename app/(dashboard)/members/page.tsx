@@ -9,6 +9,7 @@ import { openPayDialog } from "@/components/PaySomeone";
 import { gemBorderStyle } from "@/components/ProfileRanks";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { readSession } from "@/lib/authSession";
+import { watchWhenVisible } from "@/lib/liveVisibility";
 import FastField from "@/components/FastField";
 import { TrashMenuIcon } from "@/components/ActionMenu";
 import AdminSignupInfo from "@/components/AdminSignupInfo";
@@ -190,21 +191,22 @@ export default function MembersPage() {
 
   // Realtime subscription replacing 3-second polling
   useEffect(() => {
-    const channel = supabase
-      .channel("members-realtime-sync")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "friendships" },
-        () => {
+    if (!currentUsername) return;
+    return watchWhenVisible(() => {
+      const channel = supabase
+        .channel("members-realtime-sync")
+        .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `receiver_username=eq.${currentUsername}` }, () => {
           loadMembersData(false);
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [supabase, loadMembersData]);
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `sender_username=eq.${currentUsername}` }, () => {
+          loadMembersData(false);
+        })
+        .subscribe();
+      return () => {
+        supabase.removeChannel(channel);
+      };
+    });
+  }, [supabase, loadMembersData, currentUsername]);
 
   const handleAddMember = async (targetUsername: string) => {
     if (actionLoadingId) return;

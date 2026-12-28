@@ -172,6 +172,14 @@ export default function ChatHubPage() {
     onConfirm: () => {},
   });
 
+  const stampRoomPresence = useCallback(async (roomId: string, name: string) => {
+    if (!roomId || !name) return;
+    await supabase.from("room_presence").upsert(
+      { username: name, room_id: roomId, seen_at: new Date().toISOString() },
+      { onConflict: "username" }
+    );
+  }, [supabase]);
+
   const fetchMessages = useCallback(async (roomId: string) => {
     void supabase.rpc("purge_expired_room_messages");
     const { data, error } = await supabase
@@ -262,20 +270,24 @@ export default function ChatHubPage() {
       if (roomData && roomData.length > 0) {
         setRooms(roomData);
         setCurrentRoom(roomData[0]);
+        await stampRoomPresence(roomData[0].id, resolved);
         await fetchMessages(roomData[0].id);
       }
       setLoading(false);
     }
 
     initChat();
-  }, [router, supabase, fetchMessages]);
+  }, [router, supabase, fetchMessages, stampRoomPresence]);
 
   useEffect(() => {
     if (!currentRoom || !visitorName) return;
     closeActionMenu();
 
     setPeople([]);
-    fetchMessages(currentRoom.id);
+    void stampRoomPresence(currentRoom.id, visitorName).then(() => fetchMessages(currentRoom.id));
+    const presenceTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void stampRoomPresence(currentRoom.id, visitorName);
+    }, 60000);
 
     const channel = supabase
       .channel(`room-live-${currentRoom.id}`, {
@@ -312,7 +324,7 @@ export default function ChatHubPage() {
       )
       .on(
         "postgres_changes",
-        { event: "DELETE", schema: "public", table: "messages" },
+        { event: "DELETE", schema: "public", table: "messages", filter: `room_id=eq.${currentRoom.id}` },
         (payload) => {
           setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
         }
@@ -331,9 +343,11 @@ export default function ChatHubPage() {
       });
 
     return () => {
+      window.clearInterval(presenceTimer);
       supabase.removeChannel(channel);
+      void supabase.from("room_presence").delete().eq("username", visitorName);
     };
-  }, [currentRoom, visitorName, supabase, fetchMessages]);
+  }, [currentRoom, visitorName, supabase, fetchMessages, stampRoomPresence]);
 
   useLayoutEffect(() => {
     const pane = messagesPaneRef.current;

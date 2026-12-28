@@ -117,7 +117,7 @@ export default function AdminDashboard() {
       .channel("admin-signups-sync")
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "profiles" },
+        { event: "INSERT", schema: "public", table: "profiles" },
         () => {
           fetchMembers();
         }

@@ -88,6 +88,7 @@ import { removalNotice, removedLine } from "@/lib/removalNotice";
 import RemovedIcon from "@/components/RemovedIcon";
 import { CopyMenuIcon, TrashMenuIcon } from "@/components/ActionMenu";
 import { ReportToAdmin } from "@/components/ReplyChat";
+import { watchWhenVisible } from "@/lib/liveVisibility";
 
 const CHAT_FILES_BUCKET = "chat-files";
 const CALL_RING_MS = 45000;
@@ -818,55 +819,51 @@ function MessagesPageContent() {
   useEffect(() => {
     if (!currentUsername) return;
 
-    const channel = supabase
-      .channel(`chat-global-${currentUsername}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "messages",
-        },
-        async (payload) => {
-          if (payload.eventType === "DELETE") {
-            setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
-            await loadConversations(currentUsername, isApproved);
-            return;
-          }
+    const onMessageChange = async (payload: { eventType: string; new?: any; old?: { id?: string } }) => {
+      if (payload.eventType === "DELETE") {
+        setMessages((prev) => prev.filter((m) => m.id !== payload.old?.id));
+        await loadConversations(currentUsername, isApproved);
+        return;
+      }
 
-          const msg = payload.new as Message;
-          if (
-            (msg.sender_username === currentUsername && msg.recipient_username === selectedFriend) ||
-            (msg.sender_username === selectedFriend && msg.recipient_username === currentUsername)
-          ) {
-            if (payload.eventType === "INSERT") {
-              setMessages((prev) => {
-                if (prev.some((m) => m.id === msg.id)) return prev;
-                return [...prev, msg];
-              });
-              if (msg.sender_username === selectedFriend) {
-                await supabase.from("messages").update({ is_read: true }).eq("id", msg.id);
-              }
-            } else if (payload.eventType === "UPDATE") {
-              if (msg.sender_username.toLowerCase() === currentUsername.toLowerCase()) {
-                const before = messagesRef.current.find((m) => m.id === msg.id);
-                const earned = openedFileCents(msg.content) - (before ? openedFileCents(before.content) : 0);
-                if (before && earned > 0) {
-                  window.requestAnimationFrame(() => showCreditFloat(earned, msg.id, `${atName(msg.recipient_username)} opened your file`));
-                  window.dispatchEvent(new CustomEvent("deez-paid"));
-                }
-              }
-              setMessages((prev) => prev.map((m) => (m.id === msg.id ? msg : m)));
+      const msg = payload.new as Message;
+      if (
+        (msg.sender_username === currentUsername && msg.recipient_username === selectedFriend) ||
+        (msg.sender_username === selectedFriend && msg.recipient_username === currentUsername)
+      ) {
+        if (payload.eventType === "INSERT") {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === msg.id)) return prev;
+            return [...prev, msg];
+          });
+          if (msg.sender_username === selectedFriend) {
+            await supabase.from("messages").update({ is_read: true }).eq("id", msg.id);
+          }
+        } else if (payload.eventType === "UPDATE") {
+          if (msg.sender_username.toLowerCase() === currentUsername.toLowerCase()) {
+            const before = messagesRef.current.find((m) => m.id === msg.id);
+            const earned = openedFileCents(msg.content) - (before ? openedFileCents(before.content) : 0);
+            if (before && earned > 0) {
+              window.requestAnimationFrame(() => showCreditFloat(earned, msg.id, `${atName(msg.recipient_username)} opened your file`));
+              window.dispatchEvent(new CustomEvent("deez-paid"));
             }
           }
-          await loadConversations(currentUsername, isApproved);
+          setMessages((prev) => prev.map((m) => (m.id === msg.id ? msg : m)));
         }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
+      }
+      await loadConversations(currentUsername, isApproved);
     };
+
+    return watchWhenVisible(() => {
+      const channel = supabase
+        .channel(`chat-global-${currentUsername}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `recipient_username=eq.${currentUsername}` }, onMessageChange)
+        .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `sender_username=eq.${currentUsername}` }, onMessageChange)
+        .subscribe();
+      return () => {
+        supabase.removeChannel(channel);
+      };
+    });
   }, [currentUsername, selectedFriend, isApproved, loadConversations, supabase]);
 
   const seenMessageCount = useRef(0);

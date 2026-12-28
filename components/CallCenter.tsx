@@ -163,7 +163,8 @@ export default function CallCenter({ supabase, currentUsername }: { supabase: an
 
     const channel = supabase
       .channel(`deez-calls-${me}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload: { new: any }) => handle(payload.new))
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `recipient_username=eq.${currentUsername}` }, (payload: { new: any }) => handle(payload.new))
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `sender_username=eq.${currentUsername}` }, (payload: { new: any }) => handle(payload.new))
       .subscribe();
 
     (async () => {

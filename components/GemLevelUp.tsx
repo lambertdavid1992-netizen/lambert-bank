@@ -8,6 +8,7 @@ import { resolveTimeRank, timeRankName } from "@/components/ProfileRanks";
 import { GEM_PHRASES, loadTimeBadges, type TimeBadge } from "@/components/ProfileRanks";
 import { membershipSeconds, useSessionTimer } from "@/components/SessionTimerProvider";
 import { playEffect, playGemChime } from "@/lib/sfx";
+import { subscribeProfileLive } from "@/lib/profileLive";
 
 type Shape = "petal" | "shard" | "coin" | "heart" | "bubble" | "star" | "leaf" | "gear" | "sand" | "drop";
 type Motion = "burst" | "fall" | "rise" | "orbit";
@@ -745,19 +746,12 @@ export default function GemLevelUp({ supabase, username }: { supabase: any; user
     }
 
     load();
-    const channel = supabase
-      .channel(`gem-level-${username}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "profiles", filter: `username=eq.${username}` },
-        (payload: { new: { balance_cents?: number | string; accumulated_session_seconds?: number | string } }) => {
-          const rawCents = payload.new?.balance_cents;
-          const cents = typeof rawCents === "number" ? rawCents : typeof rawCents === "string" && rawCents.trim() !== "" ? Number(rawCents) : NaN;
-          if (Number.isFinite(cents)) seenLive(cents);
-          seenSeconds(payload.new?.accumulated_session_seconds);
-        }
-      )
-      .subscribe();
+    const stopProfile = subscribeProfileLive(supabase, username, (row) => {
+      const rawCents = row.balance_cents;
+      const cents = typeof rawCents === "number" ? rawCents : typeof rawCents === "string" && rawCents.trim() !== "" ? Number(rawCents) : NaN;
+      if (Number.isFinite(cents)) seenLive(cents);
+      seenSeconds(row.accumulated_session_seconds);
+    });
     window.addEventListener("deez-paid", load);
     window.addEventListener("deez-balance", onBalance);
     const onVisible = () => {
@@ -772,7 +766,7 @@ export default function GemLevelUp({ supabase, username }: { supabase: any; user
       window.removeEventListener("deez-paid", load);
       window.removeEventListener("deez-balance", onBalance);
       document.removeEventListener("visibilitychange", onVisible);
-      supabase.removeChannel(channel);
+      stopProfile();
     };
   }, [clockReady, supabase, username]);
 

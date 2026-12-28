@@ -356,20 +356,44 @@ function blocksExceptSelf(username: string, blocks?: string[] | null): string[] 
   return (blocks || []).filter((name) => name.toLowerCase() !== username.toLowerCase());
 }
 
+async function readPresence(supabase: any, username: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("member_presence")
+    .select("last_seen")
+    .ilike("username", username)
+    .maybeSingle();
+  if (error || !data?.last_seen) return null;
+  return String(data.last_seen);
+}
+
+async function writePresence(supabase: any, username: string, lastSeen: string): Promise<string | null> {
+  const { error } = await supabase.from("member_presence").upsert(
+    { username, last_seen: lastSeen },
+    { onConflict: "username" }
+  );
+  return error ? error.message : null;
+}
+
 export async function loadCard(supabase: any, username: string): Promise<PublicCard> {
   const row = await latestCardRow(supabase, username);
-  if (!row?.content) return emptyCard();
-  try {
-    const card = { ...emptyCard(), ...JSON.parse(String(row.content).slice(CARD_PREFIX.length)) };
-    card.blocks = blocksExceptSelf(username, card.blocks);
-    return card;
-  } catch {
-    return emptyCard();
+  let card = emptyCard();
+  if (row?.content) {
+    try {
+      card = { ...emptyCard(), ...JSON.parse(String(row.content).slice(CARD_PREFIX.length)) };
+    } catch {
+      card = emptyCard();
+    }
   }
+  card.blocks = blocksExceptSelf(username, card.blocks);
+  const seen = await readPresence(supabase, username);
+  if (seen) card.lastSeen = seen;
+  return card;
 }
 
 function sameCard(saved: PublicCard, card: PublicCard): boolean {
-  return JSON.stringify(saved) === JSON.stringify({ ...emptyCard(), ...card });
+  const left = { ...emptyCard(), ...saved, lastSeen: null };
+  const right = { ...emptyCard(), ...card, lastSeen: null };
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 export async function saveCard(supabase: any, username: string, card: PublicCard): Promise<string | null> {
@@ -400,7 +424,15 @@ export function patchCard(
 ): Promise<string | null> {
   const previous = cardWrites.get(username) ?? Promise.resolve(null);
   const write = previous.catch(() => null).then(async () => {
+    const keys = Object.keys(patch);
+    if (keys.length === 1 && keys[0] === "lastSeen" && patch.lastSeen) {
+      return writePresence(supabase, username, patch.lastSeen);
+    }
     const current = await loadCard(supabase, username);
+    if (patch.lastSeen) {
+      const presenceError = await writePresence(supabase, username, patch.lastSeen);
+      if (presenceError) return presenceError;
+    }
     return saveCard(supabase, username, { ...current, ...patch });
   });
   cardWrites.set(username, write);

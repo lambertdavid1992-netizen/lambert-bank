@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { onPageVisible, pageIsVisible } from "@/lib/liveVisibility";
 
 type BadgeClient = {
   from: (table: string) => any;
@@ -74,34 +75,45 @@ function ensureChannel(supabase: BadgeClient, username: string) {
   store.refresh = () => pullCounts(supabase, username);
   if (store.channel) return;
 
+  if (!pageIsVisible()) return;
+
   const me = username.toLowerCase();
+  const refreshIfMine = (payload: {
+    new?: { receiver_username?: string; sender_username?: string };
+    old?: { receiver_username?: string; sender_username?: string };
+  }) => {
+    const row = payload.new || payload.old;
+    if (row?.receiver_username?.toLowerCase() === me || row?.sender_username?.toLowerCase() === me) {
+      void store.refresh();
+    }
+  };
   store.channel = supabase
     .channel(`badge-counts-shared-${me}`)
     .on(
       "postgres_changes",
-      { event: "INSERT", schema: "public", table: "messages" },
+      { event: "INSERT", schema: "public", table: "messages", filter: `recipient_username=eq.${username}` },
       (payload: { new?: { recipient_username?: string; is_read?: boolean } }) => {
         if (payload.new?.recipient_username?.toLowerCase() === me && !payload.new.is_read) {
           publish(username, { ...store.snap, messages: store.snap.messages + 1 });
         }
       }
     )
-    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages" }, () => {
-      void store.refresh();
-    })
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "friendships" },
-      (payload: {
-        new?: { receiver_username?: string; sender_username?: string };
-        old?: { receiver_username?: string; sender_username?: string };
-      }) => {
-        const row = payload.new || payload.old;
-        if (row?.receiver_username?.toLowerCase() === me || row?.sender_username?.toLowerCase() === me) {
-          void store.refresh();
-        }
+      { event: "UPDATE", schema: "public", table: "messages", filter: `recipient_username=eq.${username}` },
+      () => {
+        void store.refresh();
       }
     )
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "messages", filter: `sender_username=eq.${username}` },
+      () => {
+        void store.refresh();
+      }
+    )
+    .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `receiver_username=eq.${username}` }, refreshIfMine)
+    .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `sender_username=eq.${username}` }, refreshIfMine)
     .subscribe();
 }
 
@@ -145,15 +157,28 @@ export function useBadgeCounts(currentUsername: string, supabase: BadgeClient, _
     void store.refresh();
 
     const onVisible = () => {
-      if (document.visibilityState === "visible") void store.refresh();
+      if (document.visibilityState === "visible") {
+        ensureChannel(supabase, currentUsername);
+        void store.refresh();
+        return;
+      }
+      if (store.channel && store.supabase) {
+        store.supabase.removeChannel(store.channel);
+        store.channel = null;
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
+    const offVisible = onPageVisible(() => {
+      ensureChannel(supabase, currentUsername);
+      void store.refresh();
+    });
     window.addEventListener("deez-badges", store.refresh);
 
     return () => {
       store.listeners.delete(onSnap);
       store.clients -= 1;
       document.removeEventListener("visibilitychange", onVisible);
+      offVisible();
       window.removeEventListener("deez-badges", store.refresh);
       releaseChannel(currentUsername);
     };

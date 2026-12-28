@@ -23,6 +23,8 @@ import { closeOpenActionMenu, pinPageTop } from "@/lib/clickGuard";
 import { ProfilePhotoChoice } from "@/components/ProfilePhotoChoice";
 import { useForwardTarget } from "@/components/ForwardLink";
 import ThreadDialog, { FeedThreadPhoto, ThreadCardText } from "@/components/ThreadDialog";
+import { subscribeProfileLive } from "@/lib/profileLive";
+import { watchWhenVisible } from "@/lib/liveVisibility";
 import { sameReaction, withReaction } from "@/lib/reactions";
 import { loadAccountProfile, retireReplacedAvatar, saveProfilePhoto } from "@/lib/profilePhoto";
 import { openPayDialog } from "@/components/PaySomeone";
@@ -429,81 +431,41 @@ function UserProfileContent() {
   useEffect(() => {
     if (!profile?.username || !currentUsername) return;
 
-    const channel = supabase
-      .channel(`user-profile-wall-gallery-${profile.username}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "posts" },
-        () => {
+    const refreshWall = () => {
+      fetchPosts(profile.username, currentUsername);
+      fetchGallery(profile.username, currentUsername);
+    };
+    const stopProfile = subscribeProfileLive(supabase, profile.username, (row) => {
+      setProfile(row as typeof profile);
+    });
+    const stopLive = watchWhenVisible(() => {
+      const channel = supabase
+        .channel(`user-profile-wall-gallery-${profile.username}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "posts", filter: `profile_username=eq.${profile.username}` }, refreshWall)
+        .on("postgres_changes", { event: "*", schema: "public", table: "post_likes" }, refreshWall)
+        .on("postgres_changes", { event: "*", schema: "public", table: "post_comments" }, () => {
           fetchPosts(profile.username, currentUsername);
-          fetchGallery(profile.username, currentUsername);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "post_likes" },
-        () => {
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "comment_likes" }, () => {
           fetchPosts(profile.username, currentUsername);
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "donation_likes" }, refreshWall)
+        .on("postgres_changes", { event: "*", schema: "public", table: "reply_earnings", filter: `author_username=eq.${profile.username}` }, refreshWall)
+        .on("postgres_changes", { event: "*", schema: "public", table: "profile_gallery", filter: `profile_username=eq.${profile.username}` }, () => {
           fetchGallery(profile.username, currentUsername);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "post_comments" },
-        () => {
-          fetchPosts(profile.username, currentUsername);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "comment_likes" },
-        () => {
-          fetchPosts(profile.username, currentUsername);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "donation_likes" },
-        () => {
-          fetchPosts(profile.username, currentUsername);
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "gallery_likes" }, () => {
           fetchGallery(profile.username, currentUsername);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "reply_earnings" },
-        () => {
-          fetchPosts(profile.username, currentUsername);
-          fetchGallery(profile.username, currentUsername);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "profile_gallery" },
-        () => {
-          fetchGallery(profile.username, currentUsername);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "gallery_likes" },
-        () => {
-          fetchGallery(profile.username, currentUsername);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "profiles" },
-        (payload) => {
-          if (profile?.username && payload.new.username.toLowerCase() === profile.username.toLowerCase()) {
-            setProfile(payload.new);
-          }
-        }
-      )
-      .subscribe();
+        })
+        .subscribe();
+      return () => {
+        supabase.removeChannel(channel);
+      };
+    });
 
     return () => {
-      supabase.removeChannel(channel);
+      stopProfile();
+      stopLive();
     };
   }, [profile?.username, currentUsername, supabase, fetchPosts, fetchGallery]);
 
@@ -565,15 +527,20 @@ function UserProfileContent() {
     if (friendPair.current !== pair) setFriendship(null);
     void loadFriendship();
     if (!profile?.username || !currentUsername || isOwnProfile) return;
-    const channel = supabase
-      .channel(`profile-friend-${currentUsername}-${profile.username}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => {
-        void loadFriendship();
-      })
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return watchWhenVisible(() => {
+      const channel = supabase
+        .channel(`profile-friend-${currentUsername}-${profile.username}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `receiver_username=eq.${currentUsername}` }, () => {
+          void loadFriendship();
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "friendships", filter: `sender_username=eq.${currentUsername}` }, () => {
+          void loadFriendship();
+        })
+        .subscribe();
+      return () => {
+        supabase.removeChannel(channel);
+      };
+    });
   }, [loadFriendship, profile?.username, currentUsername, isOwnProfile, supabase]);
 
   const addFriend = async () => {

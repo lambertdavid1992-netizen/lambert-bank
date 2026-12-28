@@ -16,6 +16,8 @@ import { announceBalanceChange, debitSoundRecent } from "@/lib/moneySounds";
 import MoneyRise from "@/components/MoneyRise";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { useBadgeCounts } from "@/lib/useBadgeCounts";
+import { subscribeProfileLive } from "@/lib/profileLive";
+import { watchWhenVisible } from "@/lib/liveVisibility";
 import { clearStuckPageScroll } from "@/lib/scrollLock";
 import { pinPageTop } from "@/lib/clickGuard";
 import { leaveAccount } from "@/lib/leaveAccount";
@@ -551,88 +553,56 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
         else notify(text);
       })
       .subscribe();
-    const channel = supabase
-      .channel(`live-alerts-${currentUsername}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "post_likes" }, async (payload) => {
-        const like = payload.new as { post_id?: string; username?: string };
-        if (!like.post_id || !notMe(like.username)) return;
-        const { data: post } = await supabase.from("posts").select("username, content").eq("id", like.post_id).maybeSingle();
-        if (!post?.username || String(post.content || "").startsWith("DEEZ") || post.username.toLowerCase() !== me) return;
-        notify(`${atName(like.username)} reacted to your post`);
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "post_comments" }, async (payload) => {
-        const comment = payload.new as { post_id?: string; username?: string; parent_id?: string | null };
-        if (!comment.post_id || !notMe(comment.username)) return;
-        if (comment.parent_id) {
-          const { data: parent } = await supabase.from("post_comments").select("username").eq("id", comment.parent_id).maybeSingle();
-          if (parent?.username?.toLowerCase() === me) {
-            notify(`${atName(comment.username)} replied to your comment`);
+    const stopLive = watchWhenVisible(() => {
+      const channel = supabase
+        .channel(`live-alerts-${currentUsername}`)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "posts", filter: `profile_username=eq.${currentUsername}` }, async (payload) => {
+          const row = payload.new as { username?: string; content?: string; profile_username?: string };
+          const content = String(row.content || "");
+          if (!notMe(row.username)) return;
+          if (content.startsWith("DEEZVIEW|") && row.profile_username?.toLowerCase() === me) {
+            notify(`${atName(row.username)} viewed your profile`);
             return;
           }
-        }
-        const { data: post } = await supabase.from("posts").select("username, content").eq("id", comment.post_id).maybeSingle();
-        if (!post?.username || String(post.content || "").startsWith("DEEZ") || post.username.toLowerCase() !== me) return;
-        notify(comment.parent_id ? `${atName(comment.username)} replied on your thread` : `${atName(comment.username)} replied to your post`);
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "comment_likes" }, async (payload) => {
-        const like = payload.new as { comment_id?: string; username?: string };
-        if (!like.comment_id || !notMe(like.username)) return;
-        const { data: comment } = await supabase.from("post_comments").select("username").eq("id", like.comment_id).maybeSingle();
-        if (!comment?.username || comment.username.toLowerCase() !== me) return;
-        notify(`${atName(like.username)} reacted to your comment`);
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "gallery_likes" }, async (payload) => {
-        if (payload.eventType === "DELETE") return;
-        const like = payload.new as { gallery_id?: string; username?: string };
-        if (!like.gallery_id || !notMe(like.username)) return;
-        const { data: photo } = await supabase.from("profile_gallery").select("username, profile_username").eq("id", like.gallery_id).maybeSingle();
-        if (!photo) return;
-        if (photo.username?.toLowerCase() !== me && photo.profile_username?.toLowerCase() !== me) return;
-        notify(`${atName(like.username)} reacted to your photo`);
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "posts" }, async (payload) => {
-        const row = payload.new as { username?: string; content?: string; profile_username?: string };
-        const content = String(row.content || "");
-        if (!notMe(row.username)) return;
-        if (content.startsWith("DEEZVIEW|") && row.profile_username?.toLowerCase() === me) {
-          notify(`${atName(row.username)} viewed your profile`);
-          return;
-        }
-        const photoReply = parsePhotoReply(content);
-        if (photoReply) {
-          const { data: parent } = await supabase.from("posts").select("username").eq("id", photoReply.parentId).maybeSingle();
-          if (parent?.username?.toLowerCase() === me) {
-            notify(`${atName(row.username)} replied to your comment`);
+          const photoReply = parsePhotoReply(content);
+          if (photoReply) {
+            const { data: parent } = await supabase.from("posts").select("username").eq("id", photoReply.parentId).maybeSingle();
+            if (parent?.username?.toLowerCase() === me) {
+              notify(`${atName(row.username)} replied to your comment`);
+              return;
+            }
+            const { data: photo } = await supabase.from("profile_gallery").select("username, profile_username").eq("id", photoReply.galleryId).maybeSingle();
+            const ownsPhoto = photo?.username?.toLowerCase() === me || photo?.profile_username?.toLowerCase() === me || row.profile_username?.toLowerCase() === me;
+            if (ownsPhoto) notify(`${atName(row.username)} replied on your photo`);
             return;
           }
-          const { data: photo } = await supabase.from("profile_gallery").select("username, profile_username").eq("id", photoReply.galleryId).maybeSingle();
+          const photoComment = parsePhotoComment(content);
+          if (!photoComment) return;
+          const { data: photo } = await supabase.from("profile_gallery").select("username, profile_username").eq("id", photoComment.galleryId).maybeSingle();
           const ownsPhoto = photo?.username?.toLowerCase() === me || photo?.profile_username?.toLowerCase() === me || row.profile_username?.toLowerCase() === me;
-          if (ownsPhoto) notify(`${atName(row.username)} replied on your photo`);
-          return;
-        }
-        const photoComment = parsePhotoComment(content);
-        if (!photoComment) return;
-        const { data: photo } = await supabase.from("profile_gallery").select("username, profile_username").eq("id", photoComment.galleryId).maybeSingle();
-        const ownsPhoto = photo?.username?.toLowerCase() === me || photo?.profile_username?.toLowerCase() === me || row.profile_username?.toLowerCase() === me;
-        if (!ownsPhoto) return;
-        notify(`${atName(row.username)} commented on your photo`);
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "friendships" }, (payload) => {
-        const row = payload.new as { sender_username?: string; receiver_username?: string; status?: string };
-        if (row.status !== "pending" || row.receiver_username?.toLowerCase() !== me || !notMe(row.sender_username)) return;
-        notify(`${atName(row.sender_username)} sent a friend request`);
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload) => {
-        const row = payload.new as { sender_username?: string; recipient_username?: string; content?: string };
-        if (row.recipient_username?.toLowerCase() !== me || !notMe(row.sender_username)) return;
-        const gift = parseGift(String(row.content || ""));
-        if (gift) notify(`${atName(row.sender_username)} sent ${gift.name}`);
-        else window.dispatchEvent(new Event("deez-badges"));
-      })
-      .subscribe();
+          if (!ownsPhoto) return;
+          notify(`${atName(row.username)} commented on your photo`);
+        })
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "friendships", filter: `receiver_username=eq.${currentUsername}` }, (payload) => {
+          const row = payload.new as { sender_username?: string; receiver_username?: string; status?: string };
+          if (row.status !== "pending" || row.receiver_username?.toLowerCase() !== me || !notMe(row.sender_username)) return;
+          notify(`${atName(row.sender_username)} sent a friend request`);
+        })
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `recipient_username=eq.${currentUsername}` }, (payload) => {
+          const row = payload.new as { sender_username?: string; recipient_username?: string; content?: string };
+          if (row.recipient_username?.toLowerCase() !== me || !notMe(row.sender_username)) return;
+          const gift = parseGift(String(row.content || ""));
+          if (gift) notify(`${atName(row.sender_username)} sent ${gift.name}`);
+          else window.dispatchEvent(new Event("deez-badges"));
+        })
+        .subscribe();
+      return () => {
+        supabase.removeChannel(channel);
+      };
+    });
     return () => {
       supabase.removeChannel(inbox);
-      supabase.removeChannel(channel);
+      stopLive();
     };
   }, [currentUsername, supabase]);
 
@@ -723,31 +693,24 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
       }
     };
     loadBalance();
-    const channel = supabase
-      .channel(`banner-balance-${currentUsername}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "profiles", filter: `username=eq.${currentUsername}` },
-        (payload) => {
-          const row = payload.new as { balance_cents?: number | string; theme?: string; accumulated_session_seconds?: unknown; active_session_id?: unknown };
-          const liveBalance = row.balance_cents == null || row.balance_cents === "" ? null : Number(row.balance_cents);
-          if (liveBalance != null && Number.isFinite(liveBalance)) publish(liveBalance, live && !wiped(row));
-          const held = readHold(currentUsername);
-          const knownBalance = liveBalance != null && Number.isFinite(liveBalance) ? liveBalance : acceptedBalanceRef.current;
-          const serverIsOlderGem = Boolean(held && row.theme && themeRank(row.theme) < themeRank(held) && (knownBalance === null || isThemeUnlocked(held, knownBalance)));
-          if (serverIsOlderGem && held) {
-            themeChoiceRef.current = held;
-            applyTheme(held, currentUsername);
-            setSavedTheme(held);
-            setSiteTheme(held);
-            persistTheme(held);
-          } else if (row.theme && (themeChoiceRef.current === null || row.theme === themeChoiceRef.current)) {
-            cacheAccountTheme(currentUsername, row.theme);
-            setSavedTheme(row.theme);
-          }
-        }
-      )
-      .subscribe();
+    const stopProfile = subscribeProfileLive(supabase, currentUsername, (payload) => {
+      const row = payload as { balance_cents?: number | string; theme?: string; accumulated_session_seconds?: unknown; active_session_id?: unknown };
+      const liveBalance = row.balance_cents == null || row.balance_cents === "" ? null : Number(row.balance_cents);
+      if (liveBalance != null && Number.isFinite(liveBalance)) publish(liveBalance, live && !wiped(row));
+      const held = readHold(currentUsername);
+      const knownBalance = liveBalance != null && Number.isFinite(liveBalance) ? liveBalance : acceptedBalanceRef.current;
+      const serverIsOlderGem = Boolean(held && row.theme && themeRank(row.theme) < themeRank(held) && (knownBalance === null || isThemeUnlocked(held, knownBalance)));
+      if (serverIsOlderGem && held) {
+        themeChoiceRef.current = held;
+        applyTheme(held, currentUsername);
+        setSavedTheme(held);
+        setSiteTheme(held);
+        persistTheme(held);
+      } else if (row.theme && (themeChoiceRef.current === null || row.theme === themeChoiceRef.current)) {
+        cacheAccountTheme(currentUsername, row.theme);
+        setSavedTheme(row.theme);
+      }
+    });
     const onPaid = () => loadBalance();
     const onBalance = (event: Event) => {
       const cents = Number((event as CustomEvent<number>).detail);
@@ -778,7 +741,7 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
       window.removeEventListener("deez-balance", onBalance);
       window.removeEventListener("deez-balance-sync", onBalanceSync);
       document.removeEventListener("visibilitychange", onVisible);
-      supabase.removeChannel(channel);
+      stopProfile();
     };
   }, [currentUsername, supabase]);
 

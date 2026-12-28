@@ -28,6 +28,7 @@ import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { atName } from "@/components/AdminBadge";
 import { compressImageFile } from "@/lib/imageUtils";
+import { watchWhenVisible } from "@/lib/liveVisibility";
 import { compressVideoFile } from "@/lib/compressVideo";
 import GiftPicker from "@/components/GiftPicker";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
@@ -1588,18 +1589,25 @@ export function MiniMessenger({ viewer, username, onClose }: { viewer: string; u
     };
     setBlocked("");
     void load();
-    const channel = supabase
-      .channel(`thread-dm-${viewer}-${username}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload) => {
-        const row = payload.new as DirectNote & { recipient_username?: string };
-        const people = [row.sender_username, row.recipient_username].map((name) => name?.toLowerCase());
-        if (!people.includes(viewer.toLowerCase()) || !people.includes(username.toLowerCase())) return;
-        setNotes((current) => (current.some((item) => item.id === row.id) ? current : [...current, row]));
-      })
-      .subscribe();
+    const onNote = (payload: { new: DirectNote & { recipient_username?: string } }) => {
+      const row = payload.new;
+      const people = [row.sender_username, row.recipient_username].map((name) => name?.toLowerCase());
+      if (!people.includes(viewer.toLowerCase()) || !people.includes(username.toLowerCase())) return;
+      setNotes((current) => (current.some((item) => item.id === row.id) ? current : [...current, row]));
+    };
+    const stopLive = watchWhenVisible(() => {
+      const channel = supabase
+        .channel(`thread-dm-${viewer}-${username}`)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `recipient_username=eq.${viewer}` }, onNote)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `sender_username=eq.${viewer}` }, onNote)
+        .subscribe();
+      return () => {
+        void supabase.removeChannel(channel);
+      };
+    });
     return () => {
       gone = true;
-      void supabase.removeChannel(channel);
+      stopLive();
     };
   }, [supabase, username, viewer]);
 

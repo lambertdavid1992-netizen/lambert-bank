@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback } f
 import { createBrowserClient } from "@supabase/ssr";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { PET_ECONOMY_EVENT, type PetEconomyState } from "@/lib/pets";
+import { subscribeProfileLive } from "@/lib/profileLive";
 import { profileNeedsDetails } from "@/lib/profileSetup";
 import { utcStamp } from "@/lib/utc";
 
@@ -257,6 +258,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
   const sendHeartbeat = useCallback(async () => {
     if (resetPausedRef.current) return;
     if (!usernameRef.current || !sessionTokenRef.current || !isApprovedRef.current) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
     try {
       const { data: serverSeconds, error } = await supabase.rpc("record_session_heartbeat", {
         target_username: usernameRef.current,
@@ -307,52 +309,35 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
   useEffect(() => {
     if (!liveUsername) return;
 
-    const channel = supabase
-      .channel(`profile-reset-listener-${liveUsername}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "profiles",
-          filter: `username=eq.${liveUsername}`,
-        },
-        (payload) => {
-          const updated = payload.new as any;
-          // Only reload when time this page had counted gets wiped; a fresh session after a reset also writes zeros.
-          const localMs = baseMsRef.current + (Date.now() - localAnchorTimeRef.current);
-          if (updated && updated.accumulated_session_seconds === 0 && updated.balance_cents === 0 && !updated.active_session_id) {
-            const wasCounting = localMs > 15000;
-            baseMsRef.current = 0;
-            localAnchorTimeRef.current = Date.now();
-            setAccumulatedMs(0);
-            setPendingClaimedCents(0);
-            setPetCarePoints(0);
-            setPetPendingCents(0);
-            setPetCheckpointSeconds(0);
-            if (wasCounting) window.location.reload();
-            return;
-          }
-          // Overflow from a full wallet lowers pending_claimed_cents, which raises the pending balance.
-          if (updated && updated.pending_claimed_cents !== null && updated.pending_claimed_cents !== undefined) {
-            setPendingClaimedCents(Number(updated.pending_claimed_cents));
-          }
-          if (updated && updated.pet_care_points !== null && updated.pet_care_points !== undefined) {
-            setPetCarePoints(Number(updated.pet_care_points) || 0);
-          }
-          if (updated && updated.pet_pending_cents !== null && updated.pet_pending_cents !== undefined) {
-            setPetPendingCents(Number(updated.pet_pending_cents) || 0);
-          }
-          if (updated && updated.pet_checkpoint_seconds !== null && updated.pet_checkpoint_seconds !== undefined) {
-            setPetCheckpointSeconds(Number(updated.pet_checkpoint_seconds) || 0);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return subscribeProfileLive(supabase, liveUsername, (updated) => {
+      // Only reload when time this page had counted gets wiped; a fresh session after a reset also writes zeros.
+      const localMs = baseMsRef.current + (Date.now() - localAnchorTimeRef.current);
+      if (updated && updated.accumulated_session_seconds === 0 && updated.balance_cents === 0 && !updated.active_session_id) {
+        const wasCounting = localMs > 15000;
+        baseMsRef.current = 0;
+        localAnchorTimeRef.current = Date.now();
+        setAccumulatedMs(0);
+        setPendingClaimedCents(0);
+        setPetCarePoints(0);
+        setPetPendingCents(0);
+        setPetCheckpointSeconds(0);
+        if (wasCounting) window.location.reload();
+        return;
+      }
+      // Overflow from a full wallet lowers pending_claimed_cents, which raises the pending balance.
+      if (updated && updated.pending_claimed_cents !== null && updated.pending_claimed_cents !== undefined) {
+        setPendingClaimedCents(Number(updated.pending_claimed_cents));
+      }
+      if (updated && updated.pet_care_points !== null && updated.pet_care_points !== undefined) {
+        setPetCarePoints(Number(updated.pet_care_points) || 0);
+      }
+      if (updated && updated.pet_pending_cents !== null && updated.pet_pending_cents !== undefined) {
+        setPetPendingCents(Number(updated.pet_pending_cents) || 0);
+      }
+      if (updated && updated.pet_checkpoint_seconds !== null && updated.pet_checkpoint_seconds !== undefined) {
+        setPetCheckpointSeconds(Number(updated.pet_checkpoint_seconds) || 0);
+      }
+    });
   }, [supabase, liveUsername]);
 
   useEffect(() => {
