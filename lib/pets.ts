@@ -4,9 +4,27 @@ export const PET_SECRET_VARIATION = 6;
 export const PET_LUNA_NO = 11;
 export const PET_OP_NO = 12;
 export const PET_OP_VARIATION = 1;
-export const CARE_CLICKS_NEEDED = 5;
+export const CARE_CLICKS_BY_AGE = [2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8] as const;
+export const CARE_CLICKS_NEEDED = 8;
 export const PET_RAISE_CLICKS = 240;
-export const PET_POINT_SPAN = 1560;
+export const PET_POINT_SPAN = 1852;
+
+export function petCareClicksNeeded(age: number) {
+  const index = Math.max(0, Math.min(CARE_CLICKS_BY_AGE.length - 1, Math.floor(age) || 0));
+  return CARE_CLICKS_BY_AGE[index] ?? CARE_CLICKS_BY_AGE[0];
+}
+
+export function petCareClicksBefore(age: number) {
+  const stop = Math.max(0, Math.min(CARE_CLICKS_BY_AGE.length, Math.floor(age) || 0));
+  let total = 0;
+  for (let index = 0; index < stop; index += 1) total += CARE_CLICKS_BY_AGE[index];
+  return total;
+}
+
+export function petRaiseClicksDone(age: number, water: number, feed: number, play: number, train: number) {
+  return petCareClicksBefore(age) * 4 + Math.max(0, water) + Math.max(0, feed) + Math.max(0, play) + Math.max(0, train);
+}
+
 const OLD_CARE_STEPS = 50;
 const CARE_STEPS = 60;
 export const PET_CARE_STORAGE_KEY = "deez-pet-care-v1";
@@ -278,12 +296,23 @@ export function petCarePriceCents(petNo: number, variation: number, age: number,
     return splitPaidCents(oldEach * 200, Math.max(0, raiseClicksDone) + 1);
   }
   const slot = petRaiseSlot(petNo, variation);
-  const step = Math.max(1, Math.min(CARE_STEPS, Math.max(0, age) * CARE_CLICKS_NEEDED + Math.max(0, clicksDone) + 1));
+  const step = Math.max(1, Math.min(CARE_STEPS, petCareClicksBefore(age) + Math.max(0, clicksDone) + 1));
   return careLadder(slot)[step - 1] ?? careLadder(slot)[CARE_STEPS - 1];
 }
 
 export const PET_HATCH_ODDS = [15, 14, 13, 12, 11, 10, 8, 7, 5, 4, 1] as const;
 export const VARIATION_HATCH_ODDS = [34, 26, 18, 14, 8] as const;
+
+export function petHatchChance(petNo: number, variation: number) {
+  const pet = PET_HATCH_ODDS[petNo - 1] ?? 0;
+  const look = VARIATION_HATCH_ODDS[variation - 1] ?? 0;
+  return (pet * look) / 100;
+}
+
+export function formatHatchChance(value: number) {
+  const rounded = Math.round(value * 100) / 100;
+  return `${rounded}%`;
+}
 
 const REBIRTH_ODDS = [
   [50, 34, 10, 4, 2, 0],
@@ -370,7 +399,7 @@ export function nextPetName(petNo: number) {
 }
 
 export function petClickPoints(petNo: number, variation: number, age: number) {
-  return (petVariationTotal(petNo, variation) * (age + 1)) / PET_POINT_SPAN;
+  return (petVariationTotal(petNo, variation) * (Math.max(0, age) + 1)) / PET_POINT_SPAN;
 }
 
 export function formatCarePoints(value: number) {
@@ -556,10 +585,10 @@ export function publishPetEconomy(state: PetEconomyState) {
   window.dispatchEvent(new CustomEvent(PET_ECONOMY_EVENT, { detail: state }));
 }
 
-function clampClicks(value: unknown) {
+function clampClicks(value: unknown, age: number) {
   const next = Number(value);
   if (!Number.isFinite(next)) return 0;
-  return Math.max(0, Math.min(CARE_CLICKS_NEEDED, Math.floor(next)));
+  return Math.max(0, Math.min(petCareClicksNeeded(age), Math.floor(next)));
 }
 
 function clampAge(value: unknown) {
@@ -570,19 +599,21 @@ function clampAge(value: unknown) {
 
 export function normalizePetCare(value: unknown): PetCareProgress {
   const row = value && typeof value === "object" ? (value as Partial<PetCareProgress>) : {};
+  const age = clampAge(row.age);
   return {
-    age: clampAge(row.age),
-    water: clampClicks(row.water),
-    feed: clampClicks(row.feed),
-    play: clampClicks(row.play),
-    train: clampClicks(row.train),
+    age,
+    water: clampClicks(row.water, age),
+    feed: clampClicks(row.feed, age),
+    play: clampClicks(row.play, age),
+    train: clampClicks(row.train, age),
   };
 }
 
 export function applyCareClick(progress: PetCareProgress, action: CareActionId): PetCareProgress {
   if (isMaxPetAge(progress.age)) return progress;
-  const next = { ...progress, [action]: Math.min(CARE_CLICKS_NEEDED, progress[action] + 1) };
-  if (CARE_ACTION_IDS.every((id) => next[id] >= CARE_CLICKS_NEEDED)) {
+  const needed = petCareClicksNeeded(progress.age);
+  const next = { ...progress, [action]: Math.min(needed, progress[action] + 1) };
+  if (CARE_ACTION_IDS.every((id) => next[id] >= needed)) {
     return { age: Math.min(PET_AGES.length - 1, next.age + 1), water: 0, feed: 0, play: 0, train: 0 };
   }
   return next;

@@ -10,14 +10,13 @@ import { PetAgeLabel } from "@/components/PetAgeLabel";
 import { PET_CARE_LABEL } from "@/components/PetCareIcon";
 import { formatRetail } from "@/lib/money";
 import {
-  CARE_CLICKS_NEEDED,
-  PET_HATCH_ODDS,
-  VARIATION_HATCH_ODDS,
+  petCareClicksNeeded,
   formatCarePoints,
+  formatHatchChance,
   isSpecialPet,
+  petHatchChance,
   petLook,
   petRaiseCostCents,
-  petVariationTotal,
 } from "@/lib/pets";
 
 export type PetDetailView = {
@@ -37,9 +36,13 @@ export type PetDetailView = {
   };
 };
 
-function multiplierLabel(value: number) {
-  const rounded = Math.round(value * 10) / 10;
-  return `x${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}`;
+function ShamrockIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M12 10.4c-.7-2.6-3.3-3.8-5.1-2.4C5.2 9.4 5.4 12 7.4 13.1c-2.2.4-3.3 2.8-2.1 4.5 1.3 1.8 3.9 1.5 5-0.3.4 2.1 2.7 3.4 4.5 2.3 1.8-1.1 1.8-3.7.1-4.8 2.2-.5 3.4-3 2.2-4.8-1.3-1.8-3.9-1.6-5.1.4Z" />
+      <path d="M11.4 17.2c.2 1.8.1 3.3-.6 4.6h2.4c-.6-1.3-.7-2.8-.5-4.6Z" />
+    </svg>
+  );
 }
 
 function StatRow({ label, value, valueClass = "text-gray-900" }: { label: string; value: string; valueClass?: string }) {
@@ -56,6 +59,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const special = isSpecialPet(pet.petNo, pet.variation);
   const each = petRaiseCostCents(pet.petNo, pet.variation);
   const raising = pet.raising;
+  const multiplier = raising ? raising.points : pet.points;
   const finale = pet.age >= 11;
   const unnamed = pet.copies < 1 && !pet.raising;
   const [filmReady, setFilmReady] = useState(false);
@@ -119,29 +123,35 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                   <PetAgeLabel age={pet.age} />
                 </span>
               </span>
+              {raising && !special && (
+                <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
+                  <ShamrockIcon className="h-4 w-4" />
+                  <span className="text-[10px] font-black">{raising.luck}%</span>
+                </span>
+              )}
+              <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
+                x{formatCarePoints(multiplier)}
+              </span>
+              {raising && !special && (
+                <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{raising.rebirths}</span>
+              )}
             </div>
           </div>
           <div>
             <StatRow label="Sex" value={look.pet.sex === "female" ? "Female" : "Male"} />
-            <StatRow label="Money multiplier" value={multiplierLabel(petVariationTotal(pet.petNo, pet.variation))} valueClass="text-blue-600" />
-            <StatRow label="In collections" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />
-            <StatRow label="Value each" value={formatRetail(each)} valueClass="text-money" />
-            <StatRow label="Holdings value" value={formatRetail(each * pet.copies)} valueClass="text-money" />
-            {!special && (
-              <>
-                <StatRow label="Pet hatch odds" value={`${PET_HATCH_ODDS[pet.petNo - 1] ?? 0}%`} />
-                <StatRow label="Variation hatch odds" value={`${VARIATION_HATCH_ODDS[pet.variation - 1] ?? 0}%`} />
-              </>
-            )}
+            <StatRow label="Money multiplier" value={`x${formatCarePoints(multiplier)}`} valueClass="text-blue-600" />
+            {!raising && <StatRow label="In collections" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />}
+            {!raising && <StatRow label="Fully raised value" value={formatRetail(each)} valueClass="text-money" />}
+            {!special && <StatRow label="Chance to hatch" value={formatHatchChance(petHatchChance(pet.petNo, pet.variation))} />}
             {raising && (
               <>
-                <StatRow label="This raise" value={`x${formatCarePoints(raising.points)}`} valueClass="text-blue-600" />
                 {!special && <StatRow label="Rebirths" value={String(raising.rebirths)} />}
-                {!special && <StatRow label="Luck" value={`${raising.luck}%`} valueClass="text-brand" />}
-                <StatRow label={PET_CARE_LABEL.water} value={`${raising.water}/${CARE_CLICKS_NEEDED}`} />
-                <StatRow label={PET_CARE_LABEL.feed} value={`${raising.feed}/${CARE_CLICKS_NEEDED}`} />
-                <StatRow label={PET_CARE_LABEL.play} value={`${raising.play}/${CARE_CLICKS_NEEDED}`} />
-                <StatRow label={PET_CARE_LABEL.train} value={`${raising.train}/${CARE_CLICKS_NEEDED}`} />
+                {!special && <StatRow label="Rebirth/Rehatch luck" value={`${raising.luck}%`} valueClass="text-brand" />}
+                <StatRow label={PET_CARE_LABEL.water} value={`${Math.min(raising.water, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
+                <StatRow label={PET_CARE_LABEL.feed} value={`${Math.min(raising.feed, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
+                <StatRow label={PET_CARE_LABEL.play} value={`${Math.min(raising.play, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
+                <StatRow label={PET_CARE_LABEL.train} value={`${Math.min(raising.train, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
+                <StatRow label="Retail Value (Fully Raised)" value={formatRetail(each)} valueClass="text-money" />
               </>
             )}
           </div>
