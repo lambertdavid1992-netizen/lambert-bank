@@ -174,7 +174,13 @@ function GiftCelebration({ gift, seed, heading, onDone }: { gift: GiftInfo; seed
     <div
       role="dialog"
       aria-label={`${gift.name} gift`}
-      onClick={close}
+      onClick={(event) => {
+        event.stopPropagation();
+        close();
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
       className="fixed inset-0 z-[2000] cursor-pointer overflow-hidden select-none"
       style={{ background: `radial-gradient(circle at 50% 45%, ${palette[0]}33 0%, rgba(0,0,0,.35) 70%)`, animation: "gf-fade .3s ease-out both" }}
     >
@@ -218,7 +224,7 @@ function GiftCelebration({ gift, seed, heading, onDone }: { gift: GiftInfo; seed
   );
 }
 
-// Only the recipient can open a gift, and only once; after that it is a plain card for everyone.
+// Only the recipient can open a gift and collect it once; after that the recipient can replay it.
 export function GiftBubble({
   gift,
   messageId,
@@ -257,6 +263,13 @@ export function GiftBubble({
     setPlaying(true);
   };
 
+  // Replay is animation only: no onOpen and no credit float.
+  const replay = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    if (isMe || !opened || playing) return;
+    setPlaying(true);
+  };
+
   return (
     <>
       {opened ? (
@@ -266,6 +279,17 @@ export function GiftBubble({
           <p className="mt-0.5 text-[10px]">
             {isMe ? `You credited ${atName(recipient)} ${formatMoney(gift.cents)}.` : `${atName(sender)} credited you ${formatMoney(gift.cents)}.`}
           </p>
+          {!isMe && (
+            <button
+              type="button"
+              onClick={replay}
+              title="Replay this gift"
+              aria-label={`Replay ${gift.name} gift`}
+              className="mt-1 cursor-pointer rounded-full border border-amber-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 transition hover:bg-amber-50"
+            >
+              ▶ Replay
+            </button>
+          )}
         </div>
       ) : isMe ? (
         <div className={card}>

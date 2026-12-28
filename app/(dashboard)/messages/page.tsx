@@ -2756,15 +2756,15 @@ function MessagesPageContent() {
                             sender={msg.sender_username}
                             recipient={msg.recipient_username}
                             onOpen={async () => {
-                              const { error } = await supabase.rpc("deez_open_gift", { p_message_id: String(msg.id), p_timestamp_str: stamp() });
+                              const { data, error } = await supabase.rpc("deez_open_gift", { p_message_id: String(msg.id), p_timestamp_str: stamp() });
                               if (error) {
                                 openSiteNotice("Gift", error.message);
                                 return false;
                               }
                               window.dispatchEvent(new CustomEvent("deez-paid"));
+                              if (!data?.already_opened) showCreditFloat(gift.cents, msg.id, `Gift from ${atName(msg.sender_username)}`);
                               return true;
                             }}
-                            onCelebrated={() => showCreditFloat(gift.cents, msg.id, `Gift from ${atName(msg.sender_username)}`)}
                           />
                         ) : call?.status === "request" ? (
                           <div
