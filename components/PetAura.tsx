@@ -5,7 +5,7 @@ import { PetFilm } from "@/components/PetFilm";
 import { petAuraFit } from "@/lib/petAuraFit";
 import { petFilmNeedsStack, petStackSrc } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petStageFitStyle, petStageFootBetween, petStageSrc } from "@/lib/petStageFit";
-import { PET_IRON_CLAW_NO, petArtClass, petArtRoot } from "@/lib/pets";
+import { petArtClass, petArtRoot, petCareSmooth } from "@/lib/pets";
 
 function subscribePhoneFilms() {
   return () => {};
@@ -217,7 +217,7 @@ export function PetAura({
     if (!video) return;
     if (hidePet || !playVideo || holdStill || reduceMotion) {
       video.pause();
-      if (!hidePet || petNo !== PET_IRON_CLAW_NO) return;
+      if (!hidePet || !petCareSmooth(petNo)) return;
       // Care films end on the idle's opening pose, so resume from there.
       const rewind = window.setTimeout(() => {
         if (video.readyState >= 1) video.currentTime = 0;
@@ -399,7 +399,7 @@ export function PetAura({
         )}
       </span>
       <span ref={petInRef} className="pet-stage-fit" style={advancing ? { opacity: 0 } : undefined}>
-        <span key={pet.current} className={`pet-age-layer${petNo === PET_IRON_CLAW_NO ? " is-smooth" : ""}${hidePet && !advancing ? " is-care-hidden" : ""}`}>
+        <span key={pet.current} className={`pet-age-layer${petCareSmooth(petNo) ? " is-smooth" : ""}${hidePet && !advancing ? " is-care-hidden" : ""}`}>
           <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" />
           {showIdleFilm && (
             <PetFilm

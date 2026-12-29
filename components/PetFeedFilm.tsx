@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petFilmNeedsStack } from "@/lib/petFilm";
 import { petStageFitStyle } from "@/lib/petStageFit";
-import { PET_IRON_CLAW_NO, PET_PINKA_NO, petArtRoot, petFilmClass } from "@/lib/pets";
+import { PET_IRON_CLAW_NO, PET_PINKA_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
 
 function subscribePhoneFilm() {
   return () => {};
@@ -124,6 +124,7 @@ const CARE_ROOT: Record<PetCareFilmKind, string> = {
 function petSfx(path: string, petNo = 1) {
   if (petNo === PET_PINKA_NO) return path.replace("/sfx/", "/sfx/pinka/");
   if (petNo === PET_IRON_CLAW_NO) return path.replace("/sfx/", "/sfx/ironclaw/");
+  if (petNo === PET_VENOMAX_NO) return path.replace("/sfx/", "/sfx/venomax/");
   return path;
 }
 
@@ -248,7 +249,7 @@ export function PetFeedFilm({
   }, [visible]);
 
   return (
-    <span className={`pet-stage-fit is-care-film${petNo === PET_IRON_CLAW_NO ? " is-smooth" : ""}`} style={petStageFitStyle(age)}>
+    <span className={`pet-stage-fit is-care-film${petCareSmooth(petNo) ? " is-smooth" : ""}`} style={petStageFitStyle(age)}>
       <PetFilm
         src={`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`}
         videoRef={filmVideo}

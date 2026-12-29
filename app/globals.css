@@ -690,6 +690,14 @@ img[src*="/notoemoji/"],
   max-width: none;
 }
 
+.pet-master-hatchling.is-venomax-room {
+  top: -12.5%;
+  left: -12.5%;
+  width: 125%;
+  height: 125%;
+  max-width: none;
+}
+
 .pet-master-hatchling.is-pinka-room {
   top: -15.625%;
   left: -15.625%;

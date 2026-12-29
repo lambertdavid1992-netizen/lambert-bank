@@ -5,7 +5,7 @@ import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
 import { petFilmNeedsStack } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petLevelTransform, petStageFitStyle } from "@/lib/petStageFit";
-import { PET_IRON_CLAW_NO, PET_PINKA_NO, petArtRoot, petFilmClass } from "@/lib/pets";
+import { PET_IRON_CLAW_NO, PET_PINKA_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
 
 function subscribePhoneFilm() {
   return () => {};
@@ -44,7 +44,7 @@ export function PetLevelFilm({
   const file = petCareFile(variation);
   const folder = hatch ? "hatch" : end ? "11-end" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
   const longPinka = petNo === PET_PINKA_NO && (folder === "9-10" || folder === "11-end");
-  const holdMs = longPinka ? 4040 : end ? (petNo === PET_PINKA_NO || petNo === PET_IRON_CLAW_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
+  const holdMs = longPinka ? 4040 : end ? (petNo === PET_PINKA_NO || petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
 
   const close = () => {
     if (done.current) return;
@@ -104,7 +104,7 @@ export function PetLevelFilm({
   const zumi = !hatch && petArtRoot(petNo) === "/pets";
   const expanded = !zumi ? "" : end ? " is-expanded" : folder === "10-11" ? " is-roomy" : folder === "9-10" ? " is-high" : "";
   return (
-    <span ref={wrapRef} className={`pet-stage-fit is-care-film${petNo === PET_IRON_CLAW_NO && !hatch ? " is-smooth" : ""}`} style={glides ? { transformOrigin: "0 0", transform: petLevelTransform(artRoot, fitAge, 0) } : petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
+    <span ref={wrapRef} className={`pet-stage-fit is-care-film${petCareSmooth(petNo) && !hatch ? " is-smooth" : ""}`} style={glides ? { transformOrigin: "0 0", transform: petLevelTransform(artRoot, fitAge, 0) } : petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
       <PetFilm
         src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
         videoRef={filmVideo}

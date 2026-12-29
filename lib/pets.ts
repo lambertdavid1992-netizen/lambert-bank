@@ -197,16 +197,20 @@ export function variationNumber(variationId: string) {
 
 export const PET_PINKA_NO = 2;
 export const PET_IRON_CLAW_NO = 3;
+export const PET_VENOMAX_NO = 4;
 
 export function petArtRoot(petNo = 1) {
   if (petNo === PET_PINKA_NO) return "/pets/pinka";
   if (petNo === PET_IRON_CLAW_NO) return "/pets/ironclaw";
+  if (petNo === PET_VENOMAX_NO) return "/pets/venomax";
   return "/pets";
 }
 
-/** Iron Claw art carries a 16px margin around the 512 stage canvas so motion is never clipped. */
+/** Iron Claw art carries a 16px margin, and Venomax art a 64px margin, around the 512 stage canvas so motion is never clipped. */
 export function petArtClass(petNo = 1) {
-  return petNo === PET_IRON_CLAW_NO ? " is-padded" : "";
+  if (petNo === PET_IRON_CLAW_NO) return " is-padded";
+  if (petNo === PET_VENOMAX_NO) return " is-venomax-room";
+  return "";
 }
 
 const PINKA_WIDE_FILMS = new Set(["trains/apocalyptic", "levels/9-10", "levels/10-11", "levels/11-end"]);
@@ -215,6 +219,10 @@ const PINKA_WIDE_FILMS = new Set(["trains/apocalyptic", "levels/9-10", "levels/1
 export function petFilmClass(petNo: number, film: string) {
   if (petNo !== PET_PINKA_NO) return petArtClass(petNo);
   return PINKA_WIDE_FILMS.has(film) ? " is-pinka-wide" : " is-pinka-room";
+}
+
+export function petCareSmooth(petNo = 1) {
+  return petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO;
 }
 
 export function petByNumber(petNo: number) {
