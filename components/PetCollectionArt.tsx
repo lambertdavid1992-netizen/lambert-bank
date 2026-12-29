@@ -1,8 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { formatCarePoints, petLook, petNumber, petRaiseCostCents, variationNumber, type PetKind, type PetVariation } from "@/lib/pets";
 import { formatRetail } from "@/lib/money";
+import { preloadPetFilm } from "@/lib/petFilm";
+import { petLevelFilmSrc } from "@/components/PetLevelFilm";
 import { PetAura } from "@/components/PetAura";
 import { PetAgeCircle } from "@/components/PetAgeLabel";
 
@@ -167,8 +169,30 @@ function CollectionFace({
   const petNo = petNumber(pet.id);
   const variationNo = variationNumber(variation.id);
   const value = formatRetail(petRaiseCostCents(petNo, variationNo) * stack);
+  const faceRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (stack < 1) return;
+    const node = faceRef.current;
+    if (!node) return;
+    const src = petLevelFilmSrc({ variation: variation.name, petNo, end: true });
+    const warm = () => preloadPetFilm(src);
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) warm();
+      },
+      { rootMargin: "120px" }
+    );
+    observer.observe(node);
+    node.addEventListener("pointerdown", warm);
+    return () => {
+      observer.disconnect();
+      node.removeEventListener("pointerdown", warm);
+    };
+  }, [stack, petNo, variation.name]);
+
   return (
-    <div className="bg-white text-center">
+    <div ref={faceRef} className="bg-white text-center">
       {menu ? <CollectionBar name={pet.name} variation={variation.name} /> : <PetCardTitle name={pet.name} variation={variation.name} large={large} />}
       <div className={`relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black px-2 ${menu ? "" : "mt-0.5"}`}>
         <PetAura variation={variation.name} age={11} compact={!large} petNo={petNo} />

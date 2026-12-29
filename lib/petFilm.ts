@@ -13,3 +13,30 @@ export function petFilmNeedsStack() {
   const probe = document.createElement("video");
   return probe.canPlayType('video/webm; codecs="vp9"') === "";
 }
+
+const warmedFilms = new Map<string, HTMLVideoElement>();
+
+function petFilmPlaySrc(src: string) {
+  return /\.webm$/i.test(src) && petFilmNeedsStack() ? petStackSrc(src) : src;
+}
+
+/** Fetch a pet film into the media cache so the next play can start immediately. */
+export function preloadPetFilm(filmSrc: string) {
+  if (typeof window === "undefined" || !filmSrc) return;
+  const src = petFilmPlaySrc(filmSrc);
+  if (warmedFilms.has(src)) return;
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  video.src = src;
+  warmedFilms.set(src, video);
+  video.addEventListener(
+    "error",
+    () => {
+      warmedFilms.delete(src);
+    },
+    { once: true }
+  );
+  video.load();
+}

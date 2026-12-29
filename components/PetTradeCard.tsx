@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Handle, { atName } from "@/components/AdminBadge";
 import { PetCardTitle, petCopyLabel } from "@/components/PetCollectionArt";
 import { PetAura } from "@/components/PetAura";
+import { preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { petLook, petNameOnlyLabel, petRaiseCostCents, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
 import { formatMoney, formatRetail } from "@/lib/money";
 import { PetOpenShow } from "@/components/PetOpenShow";
@@ -16,6 +17,11 @@ import { utcStamp } from "@/lib/utc";
 
 function PetTradeOfferArt({ petNo, variation }: { petNo: number; variation: number }) {
   const look = petLook(petNo, variation);
+  const variationName = look?.variation.name;
+  useEffect(() => {
+    if (!variationName) return;
+    preloadPetLevelFilm({ variation: variationName, petNo, end: true });
+  }, [variationName, petNo]);
   return (
     <div className="relative isolate aspect-square overflow-hidden bg-black">
       <PetAura variation={look?.variation.name ?? "Nature"} age={11} compact petNo={petNo} />

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petAuraFit } from "@/lib/petAuraFit";
-import { petFilmNeedsStack, petStackSrc } from "@/lib/petFilm";
+import { petFilmNeedsStack, preloadPetFilm } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petStageFitStyle, petStageFootBetween, petStageSrc } from "@/lib/petStageFit";
 import { petArtClass, petArtRoot, petCareSmooth } from "@/lib/pets";
 
@@ -185,17 +185,29 @@ export function PetAura({
   }, [holdStill]);
 
   useEffect(() => {
+    if (holdStill || compact) return;
+    preloadPetFilm(idleSrc);
+    preloadPetFilm(aura.video);
+  }, [holdStill, compact, idleSrc, aura.video]);
+
+  useEffect(() => {
     if (holdStill) return;
     const wrap = wrapRef.current;
     if (!wrap) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const observer = new IntersectionObserver(
-      ([entry]) => setPlayVideo(Boolean(entry?.isIntersecting)),
-      { rootMargin: "80px" }
+      ([entry]) => {
+        const visible = Boolean(entry?.isIntersecting);
+        setPlayVideo(visible);
+        if (!visible) return;
+        preloadPetFilm(idleSrc);
+        preloadPetFilm(aura.video);
+      },
+      { rootMargin: "240px" }
     );
     observer.observe(wrap);
     return () => observer.disconnect();
-  }, [holdStill]);
+  }, [holdStill, idleSrc, aura.video]);
 
   useEffect(() => {
     setVideoReady(false);
@@ -237,22 +249,10 @@ export function PetAura({
     nextPoster.src = `/pets/auras/${nextAura}/${file}.jpg`;
     const nextPet = new Image();
     nextPet.src = petAgePlaceholder(variation, next, petNo);
-    const nextVideo = document.createElement("video");
-    nextVideo.preload = "auto";
-    nextVideo.muted = true;
-    nextVideo.src = `/pets/auras/${nextAura}/${file}.mp4`;
-    nextVideo.load();
-    const nextIdle = document.createElement("video");
-    nextIdle.preload = "auto";
-    nextIdle.muted = true;
-    nextIdle.src = petFilmNeedsStack() ? petStackSrc(petIdleMedia(variation, next, petNo)) : petIdleMedia(variation, next, petNo);
-    nextIdle.load();
+    preloadPetFilm(`/pets/auras/${nextAura}/${file}.mp4`);
+    preloadPetFilm(petIdleMedia(variation, next, petNo));
     const nextStage = new Image();
     nextStage.src = petStageBackground(next);
-    return () => {
-      nextVideo.src = "";
-      nextIdle.src = "";
-    };
   }, [variation, age, holdStill, petNo]);
 
   const hatchClass = `pet-master-hatchling${petArtClass(petNo)}${variation === "Rainbow" ? " is-rainbow" : ""}`;

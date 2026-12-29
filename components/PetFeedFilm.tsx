@@ -183,6 +183,13 @@ export function petAgeFolder(age: number) {
   return CARE_FOLDER[age] ?? CARE_FOLDER[0];
 }
 
+export function petCareFilmSrc(kind: PetCareFilmKind, age: number, variation: string, petNo = 1) {
+  const folder = CARE_FOLDER[age] ?? CARE_FOLDER[0];
+  const file = CARE_FILE[variation] ?? "nature";
+  const root = CARE_ROOT[kind] ?? "feeds";
+  return `${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`;
+}
+
 export function PetFeedFilm({
   age,
   variation,
@@ -209,7 +216,6 @@ export function PetFeedFilm({
   const phoneFilm = useSyncExternalStore(subscribePhoneFilm, petFilmNeedsStack, () => false);
   const hideIdle = useRef(0);
   const folder = CARE_FOLDER[age] ?? CARE_FOLDER[0];
-  const file = CARE_FILE[variation] ?? "nature";
   const root = CARE_ROOT[kind] ?? "feeds";
   // These play and train films are larger than 512 so jumps and props are not clipped.
   const tallFilm = (root === "plays" || root === "trains") && petArtRoot(petNo) === "/pets";
@@ -251,7 +257,7 @@ export function PetFeedFilm({
   return (
     <span className={`pet-stage-fit is-care-film${petCareSmooth(petNo) ? " is-smooth" : ""}`} style={petStageFitStyle(age)}>
       <PetFilm
-        src={`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`}
+        src={petCareFilmSrc(kind, age, variation, petNo)}
         videoRef={filmVideo}
         className={`pet-master-hatchling pet-hatchling-feed${tallClass}${petFilmClass(petNo, `${root}/${folder}`)}${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
         syncStart

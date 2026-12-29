@@ -38,6 +38,7 @@ import { formatMoney } from "@/lib/money";
 import { utcStamp } from "@/lib/utc";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
+import { preloadPetFilm } from "@/lib/petFilm";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
 import { ActionMenu } from "@/components/ActionMenu";
@@ -50,8 +51,8 @@ import { PetAura } from "@/components/PetAura";
 import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
 import { HatchFilm } from "@/components/PetHatchFilm";
-import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petHatchSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
-import { PetLevelFilm } from "@/components/PetLevelFilm";
+import { hasPetCareFilm, PetFeedFilm, petCareFilmSrc, petCareSound, petFinaleSound, petHatchSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
+import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { PetAgeLabel } from "@/components/PetAgeLabel";
 
@@ -204,6 +205,14 @@ function RaiseArt({
     ? { from: levelFrom, video: levelVideo }
     : null;
   const sceneAge = advance ? advance.from + 1 : age;
+  const petNo = petNumber(pet.id);
+  useEffect(() => {
+    (["water", "feed", "play", "train"] as const).forEach((kind) => {
+      if (hasPetCareFilm(kind, age)) preloadPetFilm(petCareFilmSrc(kind, age, variation.name, petNo));
+    });
+    if (age < 11) preloadPetLevelFilm({ fromAge: age, variation: variation.name, petNo });
+    if (age >= 10 || ready) preloadPetLevelFilm({ variation: variation.name, petNo, end: true });
+  }, [age, petNo, ready, variation.name]);
   return (
     <div className="bg-white text-center">
       <PetRaiseBar name={pet.name} variation={variation.name} age={age} inset={ageSkip} />
@@ -432,6 +441,7 @@ export default function PetsPage() {
     preloadEffect(petHatchSound(3));
     const started = Date.now();
     const { data, error } = await supabase.rpc("deez_hatch_pet");
+    if (!error) warmEggFilm(data);
     const remain = 900 - (Date.now() - started);
     if (remain > 0) await wait(remain);
     setBusy(false);
@@ -654,6 +664,13 @@ export default function PetsPage() {
     if (current) applyState(current.data);
   }
 
+  function warmEggFilm(data: unknown) {
+    const state = normalizePetEconomy(data);
+    const look = state.raise ? petLook(state.raise.pet_no, state.raise.variation) : null;
+    if (!look || !state.raise) return;
+    preloadPetLevelFilm({ hatch: true, variation: look.variation.name, petNo: state.raise.pet_no });
+  }
+
   function showEgg(data: unknown) {
     const state = normalizePetEconomy(data);
     const look = state.raise ? petLook(state.raise.pet_no, state.raise.variation) : null;
@@ -661,6 +678,7 @@ export default function PetsPage() {
       applyState(data);
       return;
     }
+    warmEggFilm(data);
     eggOpen.current = true;
     setPetsTab("raising");
     setEgg({ variation: look.variation.name, petNo: state.raise!.pet_no, data });

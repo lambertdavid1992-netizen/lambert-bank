@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
-import { petFilmNeedsStack } from "@/lib/petFilm";
+import { petFilmNeedsStack, preloadPetFilm } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petLevelTransform, petStageFitStyle } from "@/lib/petStageFit";
 import { PET_IRON_CLAW_NO, PET_PINKA_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
 
@@ -13,6 +13,34 @@ function subscribePhoneFilm() {
 
 const LEVEL_MS = 3040;
 const END_MS = 6040;
+
+export function petLevelFilmSrc({
+  fromAge,
+  variation,
+  hatch = false,
+  end = false,
+  petNo = 1,
+}: {
+  fromAge?: number;
+  variation: string;
+  hatch?: boolean;
+  end?: boolean;
+  petNo?: number;
+}) {
+  const file = petCareFile(variation);
+  const folder = hatch ? "hatch" : end ? "11-end" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
+  return `${petArtRoot(petNo)}/levels/${folder}/${file}.webm`;
+}
+
+export function preloadPetLevelFilm(options: {
+  fromAge?: number;
+  variation: string;
+  hatch?: boolean;
+  end?: boolean;
+  petNo?: number;
+}) {
+  preloadPetFilm(petLevelFilmSrc(options));
+}
 
 export function PetLevelFilm({
   fromAge,
@@ -41,7 +69,6 @@ export function PetLevelFilm({
   const [visible, setVisible] = useState(false);
   const phoneFilm = useSyncExternalStore(subscribePhoneFilm, petFilmNeedsStack, () => false);
   const hideIdle = useRef(0);
-  const file = petCareFile(variation);
   const folder = hatch ? "hatch" : end ? "11-end" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
   const longPinka = petNo === PET_PINKA_NO && (folder === "9-10" || folder === "11-end");
   const holdMs = longPinka ? 4040 : end ? (petNo === PET_PINKA_NO || petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
@@ -106,7 +133,7 @@ export function PetLevelFilm({
   return (
     <span ref={wrapRef} className={`pet-stage-fit is-care-film${petCareSmooth(petNo) && !hatch ? " is-smooth" : ""}`} style={glides ? { transformOrigin: "0 0", transform: petLevelTransform(artRoot, fitAge, 0) } : petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
       <PetFilm
-        src={`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`}
+        src={petLevelFilmSrc({ fromAge, variation, hatch, end, petNo })}
         videoRef={filmVideo}
         className={`pet-master-hatchling pet-hatchling-feed${expanded}${petFilmClass(petNo, `levels/${folder}`)}${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
         syncStart

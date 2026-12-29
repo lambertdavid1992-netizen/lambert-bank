@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PetAura } from "@/components/PetAura";
 import { petFinaleSound } from "@/components/PetFeedFilm";
-import { PetLevelFilm } from "@/components/PetLevelFilm";
+import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { VariationBadge } from "@/components/PetCollectionArt";
 import { PetAgeLabel } from "@/components/PetAgeLabel";
@@ -70,7 +70,11 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const stopFilmSound = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (finale) preloadEffect(petFinaleSound(pet.petNo));
+    if (finale) {
+      preloadEffect(petFinaleSound(pet.petNo));
+      const look = petLook(pet.petNo, pet.variation);
+      if (look) preloadPetLevelFilm({ variation: look.variation.name, petNo: pet.petNo, end: true });
+    }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
@@ -79,7 +83,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
       window.removeEventListener("keydown", onKey);
       stopFilmSound.current?.();
     };
-  }, [finale, onClose, pet.petNo]);
+  }, [finale, onClose, pet.petNo, pet.variation]);
 
   if (!look) return null;
 
