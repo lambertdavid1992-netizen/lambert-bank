@@ -198,18 +198,21 @@ export function variationNumber(variationId: string) {
 export const PET_PINKA_NO = 2;
 export const PET_IRON_CLAW_NO = 3;
 export const PET_VENOMAX_NO = 4;
+export const PET_GLIMMER_NO = 5;
 
 export function petArtRoot(petNo = 1) {
   if (petNo === PET_PINKA_NO) return "/pets/pinka";
   if (petNo === PET_IRON_CLAW_NO) return "/pets/ironclaw";
   if (petNo === PET_VENOMAX_NO) return "/pets/venomax";
+  if (petNo === PET_GLIMMER_NO) return "/pets/glimmer";
   return "/pets";
 }
 
-/** Iron Claw art carries a 16px margin, and Venomax art a 64px margin, around the 512 stage canvas so motion is never clipped. */
+/** Iron Claw art carries a 16px margin, Venomax art a 64px margin, and Glimmer art a 144px margin, around the 512 stage canvas so motion is never clipped. */
 export function petArtClass(petNo = 1) {
   if (petNo === PET_IRON_CLAW_NO) return " is-padded";
   if (petNo === PET_VENOMAX_NO) return " is-venomax-room";
+  if (petNo === PET_GLIMMER_NO) return " is-glimmer-room";
   return "";
 }
 
@@ -222,7 +225,7 @@ export function petFilmClass(petNo: number, film: string) {
 }
 
 export function petCareSmooth(petNo = 1) {
-  return petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO;
+  return petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO || petNo === PET_GLIMMER_NO;
 }
 
 export function petByNumber(petNo: number) {

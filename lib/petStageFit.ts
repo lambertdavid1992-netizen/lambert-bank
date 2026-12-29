@@ -105,7 +105,7 @@ export function petLevelTransform(artRoot: string, from: number, progress: numbe
   const age = Math.min(10, clampAge(from));
   let start: FilmFit;
   let end: FilmFit;
-  if (artRoot === "/pets/ironclaw" || artRoot === "/pets/pinka" || artRoot === "/pets/venomax") {
+  if (artRoot === "/pets/ironclaw" || artRoot === "/pets/pinka" || artRoot === "/pets/venomax" || artRoot === "/pets/glimmer") {
     const a = PLACE[age] ?? PLACE[0];
     const b = PLACE[age + 1] ?? PLACE[0];
     start = onStage(age, [1, 0, 0]);

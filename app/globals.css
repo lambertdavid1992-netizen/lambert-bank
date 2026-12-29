@@ -698,6 +698,14 @@ img[src*="/notoemoji/"],
   max-width: none;
 }
 
+.pet-master-hatchling.is-glimmer-room {
+  top: -28.125%;
+  left: -28.125%;
+  width: 156.25%;
+  height: 156.25%;
+  max-width: none;
+}
+
 .pet-master-hatchling.is-pinka-room {
   top: -15.625%;
   left: -15.625%;
