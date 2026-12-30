@@ -17,6 +17,7 @@ const VARIATION_BADGE: Record<string, string> = {
   Volt: "bg-slate-300 text-slate-900",
   Secret: "bg-[#fbbf24] text-[#451a03]",
   Rainbow: "bg-gradient-to-r from-red-500 via-yellow-400 to-blue-500 text-white",
+  King: "bg-red-700 text-white",
 };
 
 const VARIATION_ICON: Record<string, string> = {
@@ -28,6 +29,7 @@ const VARIATION_ICON: Record<string, string> = {
   Volt: "M13 2 4.8 13.2H12L11 22l8.2-11.2H12L13 2Z",
   Secret: "M8.2 10.6V8.4a3.8 3.8 0 0 1 7.6 0v2.2h-2.1V8.4a1.7 1.7 0 0 0-3.4 0v2.2H8.2ZM5.4 10.4h13.2c1 0 1.8.8 1.8 1.8v6.2c0 1-.8 1.8-1.8 1.8H5.4c-1 0-1.8-.8-1.8-1.8v-6.2c0-1 .8-1.8 1.8-1.8Z",
   Rainbow: "M12 3.2 13.4 8l4.8 1.4L13.4 11 12 15.8 10.6 11 5.8 9.4 10.6 8 12 3.2ZM18.2 14.2 19 17l2.6.8L19 18.6l-.8 2.6-.8-2.6-2.6-.8 2.6-.8.8-2.8Z",
+  King: "M4.5 16.5 6 8.5l3.2 3.2L12 6.5l2.8 5.2L18 8.5l1.5 8H4.5Z",
 };
 
 export function petCopyLabel(copies: number) {

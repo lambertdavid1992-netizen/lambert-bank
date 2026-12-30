@@ -4,6 +4,9 @@ export const PET_SECRET_VARIATION = 6;
 export const PET_LUNA_NO = 11;
 export const PET_OP_NO = 12;
 export const PET_OP_VARIATION = 1;
+export const PET_ROW_FIRST = 13;
+export const PET_KING_NO = 18;
+export const PET_MERGE_VARIATION = 1;
 export const CARE_CLICKS_BY_AGE = [2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8] as const;
 export const CARE_CLICKS_NEEDED = 8;
 export const PET_RAISE_CLICKS = 240;
@@ -130,6 +133,15 @@ export const OP_PET: PetKind = {
   variations: [{ id: "pet-12-1", name: "Rainbow", image: "" }],
 };
 
+export const MERGE_PETS: PetKind[] = [
+  { id: "pet-13", name: "Abygail", sex: "female", variations: [{ id: "pet-13-1", name: "Nature", image: "" }] },
+  { id: "pet-14", name: "Skye", sex: "female", variations: [{ id: "pet-14-1", name: "Aqua", image: "" }] },
+  { id: "pet-15", name: "Elysha", sex: "female", variations: [{ id: "pet-15-1", name: "Violet", image: "" }] },
+  { id: "pet-16", name: "Timmy", sex: "male", variations: [{ id: "pet-16-1", name: "Inferno", image: "" }] },
+  { id: "pet-17", name: "Darleya", sex: "female", variations: [{ id: "pet-17-1", name: "Volt", image: "" }] },
+  { id: "pet-18", name: "King David", sex: "male", variations: [{ id: "pet-18-1", name: "King", image: "" }] },
+];
+
 export const PET_TOTAL = PETS.reduce((count, pet) => count + pet.variations.length, 0);
 
 export function secretVariationFor(pet: PetKind): PetVariation {
@@ -148,11 +160,27 @@ export function isOpPet(petNo: number, variation: number) {
   return petNo === PET_OP_NO && variation === PET_OP_VARIATION;
 }
 
-export function isSpecialPet(petNo: number, variation: number) {
-  return isSecretPet(petNo, variation) || isOpPet(petNo, variation);
+export function isRowPet(petNo: number, variation: number) {
+  return petNo >= PET_ROW_FIRST && petNo < PET_KING_NO && variation === PET_MERGE_VARIATION;
 }
 
-const PET_VARIATION_LABEL = "(?:Nature|Aqua|Shadow|Violet|Inferno|Volt|Secret|Rainbow)";
+export function isKingPet(petNo: number, variation: number) {
+  return petNo === PET_KING_NO && variation === PET_MERGE_VARIATION;
+}
+
+export function isSpecialPet(petNo: number, variation: number) {
+  return isSecretPet(petNo, variation) || isOpPet(petNo, variation) || isRowPet(petNo, variation) || isKingPet(petNo, variation);
+}
+
+export function rowVariationForPet(petNo: number) {
+  return petNo >= PET_ROW_FIRST && petNo < PET_KING_NO ? petNo - PET_ROW_FIRST + 1 : 0;
+}
+
+export function rowPetNo(variation: number) {
+  return variation >= 1 && variation <= PET_VARIATION_COUNT ? PET_ROW_FIRST + variation - 1 : 0;
+}
+
+const PET_VARIATION_LABEL = "(?:Nature|Aqua|Shadow|Violet|Inferno|Volt|Secret|Rainbow|King)";
 
 export function petNameOnlyLabel(value: string) {
   return String(value || "").replace(new RegExp(`\\s-\\s${PET_VARIATION_LABEL}(?=\\s·|$)`, "g"), "");
@@ -161,7 +189,7 @@ export function petNameOnlyLabel(value: string) {
 export function petLook(petNo: number, variation: number): { pet: PetKind; variation: PetVariation } | null {
   const pet = petByNumber(petNo);
   if (!pet) return null;
-  if (isOpPet(petNo, variation)) return { pet, variation: pet.variations[0] };
+  if (isOpPet(petNo, variation) || isRowPet(petNo, variation) || isKingPet(petNo, variation)) return { pet, variation: pet.variations[0] };
   if (isSecretPet(petNo, variation)) return { pet, variation: secretVariationFor(pet) };
   const look = pet.variations[variation - 1];
   return look ? { pet, variation: look } : null;
@@ -209,11 +237,20 @@ export function petArtRoot(petNo = 1) {
 }
 
 /** Iron Claw art carries a 16px margin, Venomax art a 64px margin, and Glimmer art a 144px margin, around the 512 stage canvas so motion is never clipped. */
+export function petTintClass(petNo = 1) {
+  if (petNo === 13) return " is-tint-green";
+  if (petNo === 14) return " is-tint-blue";
+  if (petNo === 15) return " is-tint-purple";
+  if (petNo === 16 || petNo === PET_KING_NO) return " is-tint-red";
+  if (petNo === 17) return " is-tint-silver";
+  return "";
+}
+
 export function petArtClass(petNo = 1) {
   if (petNo === PET_IRON_CLAW_NO) return " is-padded";
   if (petNo === PET_VENOMAX_NO) return " is-venomax-room";
   if (petNo === PET_GLIMMER_NO) return " is-glimmer-room";
-  return "";
+  return petTintClass(petNo);
 }
 
 const PINKA_WIDE_FILMS = new Set(["trains/apocalyptic", "levels/9-10", "levels/10-11", "levels/11-end"]);
@@ -230,6 +267,7 @@ export function petCareSmooth(petNo = 1) {
 
 export function petByNumber(petNo: number) {
   if (petNo === PET_OP_NO) return OP_PET;
+  if (petNo >= PET_ROW_FIRST && petNo <= PET_KING_NO) return MERGE_PETS[petNo - PET_ROW_FIRST] ?? null;
   return PETS[petNo - 1] ?? null;
 }
 
@@ -249,21 +287,36 @@ export function petKindRaiseCostCents(petNo: number) {
   return total;
 }
 
+export function petRowRaiseCostCents(variation: number) {
+  let total = 0;
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += normalRaiseCostCents(petNo, variation);
+  return total;
+}
+
 export function petAllSecretRaiseCostCents() {
   let total = 0;
   for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petRaiseCostCents(petNo, PET_SECRET_VARIATION);
   return total;
 }
 
+export function petAllRowRaiseCostCents() {
+  let total = 0;
+  for (let petNo = PET_ROW_FIRST; petNo < PET_KING_NO; petNo += 1) total += petRaiseCostCents(petNo, PET_MERGE_VARIATION);
+  return total;
+}
+
 export function petMergeCostCents(petNo: number, variation = PET_SECRET_VARIATION) {
-  if (petNo === PET_OP_NO || isOpPet(petNo, variation)) return petAllSecretRaiseCostCents() / 2;
+  if (petNo === PET_KING_NO || isKingPet(petNo, variation)) return petAllRowRaiseCostCents();
+  if (petNo === PET_OP_NO || isOpPet(petNo, variation)) return petAllSecretRaiseCostCents();
+  if (isRowPet(petNo, variation)) return (petRowRaiseCostCents(rowVariationForPet(petNo)) * 3) / 4;
   if (isSecretPet(petNo, variation) || (petNo >= 1 && petNo <= PETS.length && variation === PET_SECRET_VARIATION)) {
-    return petKindRaiseCostCents(petNo) / 2;
+    return (petKindRaiseCostCents(petNo) * 5) / 8;
   }
   return 0;
 }
 
 export function petTrainCostCents(petNo: number, variation: number) {
+  if (isKingPet(petNo, variation) || isOpPet(petNo, variation)) return petMergeCostCents(petNo, variation);
   return isSpecialPet(petNo, variation) ? petMergeCostCents(petNo, variation) : normalRaiseCostCents(petNo, variation);
 }
 
@@ -367,15 +420,29 @@ export function petKindMultiplier(petNo: number) {
   return total;
 }
 
+export function petRowMultiplier(variation: number) {
+  let total = 0;
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += normalVariationTotal(petNo, variation);
+  return total;
+}
+
 export function petAllSecretMultiplier() {
   let total = 0;
-  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petKindMultiplier(petNo) * 1.5;
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petKindMultiplier(petNo) * 1.25;
+  return total;
+}
+
+export function petAllRowMultiplier() {
+  let total = 0;
+  for (let variation = 1; variation <= PET_VARIATION_COUNT; variation += 1) total += petRowMultiplier(variation) * 1.5;
   return total;
 }
 
 export function petVariationTotal(petNo: number, variation: number) {
+  if (isKingPet(petNo, variation)) return petAllRowMultiplier() * 2;
   if (isOpPet(petNo, variation)) return petAllSecretMultiplier() * 2;
-  if (isSecretPet(petNo, variation)) return petKindMultiplier(petNo) * 1.5;
+  if (isRowPet(petNo, variation)) return petRowMultiplier(rowVariationForPet(petNo)) * 1.5;
+  if (isSecretPet(petNo, variation)) return petKindMultiplier(petNo) * 1.25;
   return normalVariationTotal(petNo, variation);
 }
 
@@ -388,6 +455,18 @@ export function ownsSecretRecipe(collection: { pet_no: number; variation: number
 export function ownsOpRecipe(collection: { pet_no: number; variation: number; copies: number }[]) {
   return PETS.every((_, petIndex) =>
     collection.some((row) => row.pet_no === petIndex + 1 && row.variation === PET_SECRET_VARIATION && row.copies > 0)
+  );
+}
+
+export function ownsRowRecipe(collection: { pet_no: number; variation: number; copies: number }[], variation: number) {
+  return PETS.every((_, petIndex) =>
+    collection.some((row) => row.pet_no === petIndex + 1 && row.variation === variation && row.copies > 0)
+  );
+}
+
+export function ownsKingRecipe(collection: { pet_no: number; variation: number; copies: number }[]) {
+  return MERGE_PETS.slice(0, 5).every((pet) =>
+    collection.some((row) => row.pet_no === petNumber(pet.id) && row.variation === PET_MERGE_VARIATION && row.copies > 0)
   );
 }
 

@@ -110,6 +110,7 @@ const CARE_FILE: Record<string, string> = {
   Volt: "volt",
   Secret: "secret",
   Rainbow: "nature",
+  King: "nature",
 };
 
 export type PetCareFilmKind = "feed" | "water" | "play" | "train";

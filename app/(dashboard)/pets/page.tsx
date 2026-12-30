@@ -4,8 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   petCareClicksNeeded,
   petRaiseClicksDone,
+  MERGE_PETS,
   OP_PET,
   PETS,
+  PET_KING_NO,
+  PET_MERGE_VARIATION,
   PET_OP_NO,
   PET_OP_VARIATION,
   PET_SECRET_VARIATION,
@@ -13,8 +16,11 @@ import {
   isSpecialPet,
   nextPetName,
   normalizePetEconomy,
+  ownsKingRecipe,
   ownsOpRecipe,
+  ownsRowRecipe,
   ownsSecretRecipe,
+  rowPetNo,
   petCarePriceCents,
   petCollectionBonusCents,
   petLook,
@@ -363,7 +369,7 @@ export default function PetsPage() {
   const [finishOpen, setFinishOpen] = useState(false);
   const [rebirthWarn, setRebirthWarn] = useState(false);
   const [rehatchWarn, setRehatchWarn] = useState(false);
-  const [mergeAsk, setMergeAsk] = useState<{ kind: "secret"; petNo: number } | { kind: "op" } | null>(null);
+  const [mergeAsk, setMergeAsk] = useState<{ kind: "secret"; petNo: number } | { kind: "op" } | { kind: "row"; variation: number } | { kind: "king" } | null>(null);
   const [sellAsk, setSellAsk] = useState<{ petNo: number; variation: number } | null>(null);
   const [tradeAsk, setTradeAsk] = useState<{ petNo?: number; variation?: number } | null>(null);
   const [messageTo, setMessageTo] = useState("");
@@ -639,11 +645,21 @@ export default function PetsPage() {
 
   async function mergePets() {
     if (busy || !mergeAsk) return;
-    const price = mergeAsk.kind === "op" ? petMergeCostCents(PET_OP_NO, PET_OP_VARIATION) : petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION);
+    const price = mergeAsk.kind === "op"
+      ? petMergeCostCents(PET_OP_NO, PET_OP_VARIATION)
+      : mergeAsk.kind === "king"
+        ? petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION)
+        : mergeAsk.kind === "row"
+          ? petMergeCostCents(rowPetNo(mergeAsk.variation), PET_MERGE_VARIATION)
+          : petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION);
     setBusy(true);
     const { data, error } = mergeAsk.kind === "op"
       ? await supabase.rpc("deez_merge_op_pet", { p_timestamp_str: stamp() })
-      : await supabase.rpc("deez_merge_secret_pet", { p_pet_no: mergeAsk.petNo, p_timestamp_str: stamp() });
+      : mergeAsk.kind === "king"
+        ? await supabase.rpc("deez_merge_king_pet", { p_timestamp_str: stamp() })
+        : mergeAsk.kind === "row"
+          ? await supabase.rpc("deez_merge_row_pet", { p_variation: mergeAsk.variation, p_timestamp_str: stamp() })
+          : await supabase.rpc("deez_merge_secret_pet", { p_pet_no: mergeAsk.petNo, p_timestamp_str: stamp() });
     setBusy(false);
     setMergeAsk(null);
     if (error) {
@@ -701,6 +717,7 @@ export default function PetsPage() {
   const raisingNow = Boolean(raise);
   const collectionRows = economy?.collection ?? [];
   const canMergeOp = ownsOpRecipe(collectionRows);
+  const canMergeKing = ownsKingRecipe(collectionRows);
   const sentTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() === me.toLowerCase());
   const receivedTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() !== me.toLowerCase());
   const visibleTrades = tradeSide === "sent" ? sentTrades : receivedTrades;
@@ -1186,6 +1203,85 @@ export default function PetsPage() {
               </div>
             )}
           </div>
+          <div className="border-t border-gray-200 pt-4">
+            <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {MERGE_PETS.map((pet) => {
+                const petNo = petNumber(pet.id);
+                const variation = pet.variations[0];
+                const row = owned.get(`${petNo}-${PET_MERGE_VARIATION}`);
+                const copies = row?.copies ?? 0;
+                const rowVariation = petNo < PET_KING_NO ? petNo - 12 : 0;
+                const canMergeRow = rowVariation > 0 && ownsRowRecipe(collectionRows, rowVariation);
+                return (
+                  <div key={pet.id} className="min-w-0">
+                    <div data-card-menu="" className="relative overflow-visible rounded-lg border border-gray-200 bg-white shadow-xs select-none [-webkit-touch-callout:none]">
+                      <button
+                        type="button"
+                        disabled={copies < 1}
+                        onClick={() => {
+                          if (copies < 1) return;
+                          setDetail({
+                            petNo,
+                            variation: PET_MERGE_VARIATION,
+                            age: 11,
+                            copies,
+                            points: row?.points ?? 0,
+                            collection: true,
+                          });
+                        }}
+                        className={`block w-full text-left ${copies > 0 ? "cursor-pointer" : "cursor-default"}`}
+                      >
+                        <CollectionArt pet={pet} variation={variation} copies={copies} points={row?.points ?? 0} />
+                      </button>
+                      {copies > 0 && (
+                        <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
+                          <ActionMenu
+                            dock
+                            tone={variationInk(variation.name)}
+                            cardMenu
+                            choices={[
+                              {
+                                label: "Sell pet",
+                                icon: <PetPawIcon className="h-3 w-3" />,
+                                onClick: () => setSellAsk({ petNo, variation: PET_MERGE_VARIATION }),
+                              },
+                              {
+                                label: "Trade",
+                                icon: <PetTradeHandIcon className="h-3 w-3" />,
+                                onClick: () => setTradeAsk({ petNo, variation: PET_MERGE_VARIATION }),
+                              },
+                            ]}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    {canMergeRow && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setMergeAsk({ kind: "row", variation: rowVariation })}
+                        className="mt-2 w-full cursor-pointer rounded-lg bg-scarlet px-2 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
+                      >
+                        Pet merge
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {canMergeKing && (
+              <div className="mt-3 flex justify-center">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setMergeAsk({ kind: "king" })}
+                  className="cursor-pointer rounded-lg bg-scarlet px-4 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
+                >
+                  Pet merge
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </section>
       )}
@@ -1364,7 +1460,11 @@ export default function PetsPage() {
               <p className="text-xs font-medium leading-relaxed text-gray-700">
                 {mergeAsk.kind === "op"
                   ? `Merge one of every Secret pet into OP Brimstone. Extra Secret copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts OP Brimstone as a Hatchling.`
-                  : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`}
+                  : mergeAsk.kind === "king"
+                    ? `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya into King David. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts King David as a Hatchling.`
+                    : mergeAsk.kind === "row"
+                      ? `Merge one of every ${["Nature", "Aqua", "Violet", "Inferno", "Volt"][mergeAsk.variation - 1] ?? "variation"} pet into ${MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet"}. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(rowPetNo(mergeAsk.variation), PET_MERGE_VARIATION))} and starts ${MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet"} as a Hatchling.`
+                      : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`}
               </p>
               {raisingNow && (
                 <p className="text-xs font-bold leading-relaxed text-scarlet">

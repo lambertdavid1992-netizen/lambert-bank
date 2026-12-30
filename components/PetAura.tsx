@@ -20,6 +20,7 @@ const AURA_FILES: Record<string, string> = {
   Volt: "volt",
   Secret: "secret",
   Rainbow: "rainbow",
+  King: "nature",
 };
 
 function petAgeStage(age = 0) {
@@ -52,6 +53,7 @@ const PLACEHOLDER_FOLDERS: Record<string, string> = {
   Volt: "volt",
   Secret: "secret",
   Rainbow: "nature",
+  King: "nature",
 };
 
 function petAgePlaceholder(variation: string, age = 0, petNo = 1) {

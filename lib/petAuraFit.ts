@@ -13,6 +13,7 @@ const AURA_FILE: Record<string, string> = {
   Volt: "volt",
   Secret: "secret",
   Rainbow: "rainbow",
+  King: "nature",
 };
 
 const PET_BOX: Record<number, AuraBox> = {
