@@ -597,7 +597,6 @@ export function petRehatchPriceCents(used: number) {
 }
 
 export function petCollectionBonusCents(petNo: number) {
-  if (petNo === PET_LUNA_NO) return 20000000;
   return Math.max(1, petNo) * 1000000;
 }
 
