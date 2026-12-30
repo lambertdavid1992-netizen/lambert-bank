@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petAuraFit } from "@/lib/petAuraFit";
-import { ensurePetFilm, petFilmIsPhone, petFilmNeedsStack, preloadPetFilm } from "@/lib/petFilm";
+import { petFilmIsPhone, petFilmNeedsStack, peekPetFilmSrc, petMediaUrl, preloadPetFilm, syncPetLoop } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petStageFitStyle, petStageFootBetween, petStageSrc } from "@/lib/petStageFit";
 import { petArtClass, petArtRoot, petCareSmooth } from "@/lib/pets";
 
@@ -35,8 +35,8 @@ function petAuraMedia(variation: string, age = 0) {
   const stage = petAuraStage(age);
   const file = AURA_FILES[variation] ?? "nature";
   return {
-    video: `/pets/auras/${stage}/${file}.mp4`,
-    poster: `/pets/auras/${stage}/${file}.jpg`,
+    video: petMediaUrl(`/pets/auras/${stage}/${file}.mp4`),
+    poster: petMediaUrl(`/pets/auras/${stage}/${file}.jpg`),
   };
 }
 
@@ -59,7 +59,7 @@ const PLACEHOLDER_FOLDERS: Record<string, string> = {
 function petAgePlaceholder(variation: string, age = 0, petNo = 1) {
   const stage = petAgeStage(age);
   const folder = PLACEHOLDER_FOLDERS[variation] ?? "nature";
-  return `${petArtRoot(petNo)}/ages/${folder}/${stage}.png`;
+  return petMediaUrl(`${petArtRoot(petNo)}/ages/${folder}/${stage}.png`);
 }
 
 const IDLE_FOLDERS: Record<number, string> = {
@@ -81,7 +81,7 @@ function petIdleMedia(variation: string, age = 0, petNo = 1) {
   const stage = petAgeStage(age);
   const folder = IDLE_FOLDERS[stage] ?? "hatchling";
   const file = PLACEHOLDER_FOLDERS[variation] ?? "nature";
-  return `${petArtRoot(petNo)}/idles/${folder}/${file}.webm`;
+  return petMediaUrl(`${petArtRoot(petNo)}/idles/${folder}/${file}.webm`);
 }
 
 export function petAuraTone(variation: string) {
@@ -180,7 +180,7 @@ export function PetAura({
   const [reduceMotion, setReduceMotion] = useState(false);
   const phoneFilms = useSyncExternalStore(subscribePhoneFilms, petFilmIsPhone, () => true);
   const holdStill = still || (compact && phoneFilms);
-  const [auraSrc, setAuraSrc] = useState(aura.video);
+  const [auraSrc, setAuraSrc] = useState(() => peekPetFilmSrc(aura.video) ?? aura.video);
 
   useEffect(() => {
     setReduceMotion(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -191,23 +191,13 @@ export function PetAura({
   }, [holdStill]);
 
   useEffect(() => {
-    if (holdStill || compact) return;
-    preloadPetFilm(idleSrc);
-    preloadPetFilm(aura.video);
-  }, [holdStill, compact, idleSrc, aura.video]);
-
-  useEffect(() => {
     if (holdStill) return;
     const wrap = wrapRef.current;
     if (!wrap) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        const visible = Boolean(entry?.isIntersecting);
-        setPlayVideo(visible);
-        if (!visible) return;
-        preloadPetFilm(idleSrc);
-        preloadPetFilm(aura.video);
+        setPlayVideo(Boolean(entry?.isIntersecting));
       },
       { rootMargin: "240px" }
     );
@@ -217,14 +207,7 @@ export function PetAura({
 
   useEffect(() => {
     setVideoReady(false);
-    setAuraSrc(aura.video);
-    let live = true;
-    void ensurePetFilm(aura.video).then((url) => {
-      if (live) setAuraSrc(url);
-    });
-    return () => {
-      live = false;
-    };
+    setAuraSrc(peekPetFilmSrc(aura.video) ?? aura.video);
   }, [aura.video]);
 
   useEffect(() => {
@@ -235,8 +218,14 @@ export function PetAura({
     const video = videoRef.current;
     if (!video || !playVideo) return;
     if (video.readyState >= 2) setVideoReady(true);
+    if (compact) syncPetLoop(video, 0.04);
     void video.play().catch(() => {});
-  }, [playVideo, aura.video, auraSrc]);
+    if (!compact) return;
+    const tick = window.setInterval(() => {
+      if (!video.paused) syncPetLoop(video);
+    }, 400);
+    return () => window.clearInterval(tick);
+  }, [playVideo, aura.video, auraSrc, compact]);
 
   useEffect(() => {
     const video = idleRef.current;
@@ -250,8 +239,9 @@ export function PetAura({
       }, 150);
       return () => window.clearTimeout(rewind);
     }
+    if (compact) syncPetLoop(video, 0.04);
     void video.play().catch(() => {});
-  }, [playVideo, idleSrc, holdStill, hidePet, reduceMotion, petNo]);
+  }, [playVideo, idleSrc, holdStill, hidePet, reduceMotion, petNo, compact]);
 
   useEffect(() => {
     if (holdStill) return;
@@ -260,10 +250,10 @@ export function PetAura({
     const file = AURA_FILES[variation] ?? "nature";
     const nextAura = petAuraStage(next);
     const nextPoster = new Image();
-    nextPoster.src = `/pets/auras/${nextAura}/${file}.jpg`;
+    nextPoster.src = petMediaUrl(`/pets/auras/${nextAura}/${file}.jpg`);
     const nextPet = new Image();
     nextPet.src = petAgePlaceholder(variation, next, petNo);
-    preloadPetFilm(`/pets/auras/${nextAura}/${file}.mp4`);
+    preloadPetFilm(petMediaUrl(`/pets/auras/${nextAura}/${file}.mp4`));
     preloadPetFilm(petIdleMedia(variation, next, petNo));
     const nextStage = new Image();
     nextStage.src = petStageBackground(next);
@@ -421,6 +411,7 @@ export function PetAura({
               src={idleSrc}
               videoRef={idleRef}
               loop
+              syncLoop={compact}
               className={`${hatchClass} pet-master-idle${idleReady ? " is-ready" : ""}`}
               onReady={() => {
                 setIdleReady(true);

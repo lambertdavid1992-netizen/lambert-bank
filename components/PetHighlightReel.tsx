@@ -8,7 +8,7 @@ import { petHighlightClips, type PetHighlightClip } from "@/lib/petHighlight";
 import { preloadPetFilm } from "@/lib/petFilm";
 import { petStageSrc } from "@/lib/petStageFit";
 import { petLook } from "@/lib/pets";
-import { armSounds, followEffect } from "@/lib/sfx";
+import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 
 function ReelClip({
   clip,
@@ -118,9 +118,15 @@ export function PetHighlightReel({
     nextReady.current = false;
     waiting.current = false;
     setLevelVideo(null);
-    for (let step = 0; step <= 6; step += 1) {
+    const currentSound = clips[index]?.sound;
+    const nextSound = clips[index + 1]?.sound;
+    if (currentSound) preloadEffect(currentSound);
+    if (nextSound) preloadEffect(nextSound);
+    for (let step = 2; step <= 6; step += 1) {
       const ahead = clips[index + step];
-      if (ahead) preloadPetFilm(ahead.src);
+      if (!ahead) continue;
+      preloadPetFilm(ahead.src);
+      if (ahead.sound) preloadEffect(ahead.sound);
     }
   }, [index, petNo, variationName]);
 

@@ -44,7 +44,6 @@ import { formatMoney } from "@/lib/money";
 import { utcStamp } from "@/lib/utc";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
-import { preloadPetFilm } from "@/lib/petFilm";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
 import { ActionMenu } from "@/components/ActionMenu";
@@ -57,7 +56,7 @@ import { PetAura } from "@/components/PetAura";
 import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
 import { HatchFilm } from "@/components/PetHatchFilm";
-import { hasPetCareFilm, PetFeedFilm, petCareFilmSrc, petCareSound, petFinaleSound, petHatchSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
+import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petHatchSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
 import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { PetAgeLabel } from "@/components/PetAgeLabel";
@@ -213,13 +212,6 @@ function RaiseArt({
     : null;
   const sceneAge = advance ? advance.from + 1 : age;
   const petNo = petNumber(pet.id);
-  useEffect(() => {
-    (["water", "feed", "play", "train"] as const).forEach((kind) => {
-      if (hasPetCareFilm(kind, age)) preloadPetFilm(petCareFilmSrc(kind, age, variation.name, petNo));
-    });
-    if (age < 11) preloadPetLevelFilm({ fromAge: age, variation: variation.name, petNo });
-    if (age >= 10 || ready) preloadPetLevelFilm({ variation: variation.name, petNo, end: true });
-  }, [age, petNo, ready, variation.name]);
   return (
     <div className="bg-white text-center">
       <PetRaiseBar name={pet.name} variation={variation.name} age={age} inset={ageSkip} />

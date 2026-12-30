@@ -1,3 +1,5 @@
+import { petMediaUrl } from "@/lib/petFilm";
+
 export const PET_VARIATION_COUNT = 5;
 export const PET_SHADOW_VARIATION = 3;
 export const PET_SECRET_VARIATION = 6;
@@ -110,7 +112,7 @@ function variationsFor(petId: string): PetVariation[] {
     return {
       id: `${petId}-${number}`,
       name,
-      image: `/pets/${petId}/${number}.png`,
+      image: petMediaUrl(`/pets/${petId}/${number}.png`),
     };
   });
 }
@@ -206,7 +208,7 @@ export function petAgeName(age: number): PetAgeName {
 export function petRaiseStill(petNo: number, variation: number, age: number) {
   if (petNo !== 1 || variation !== 1) return "";
   const stage = Math.max(0, Math.min(PET_AGES.length - 1, Math.floor(age)));
-  return `/pets/pet-01/nature/${stage}.png`;
+  return petMediaUrl(`/pets/pet-01/nature/${stage}.png`);
 }
 
 export function isMaxPetAge(age: number) {

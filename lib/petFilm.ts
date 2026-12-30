@@ -1,6 +1,25 @@
+export const PET_MEDIA_VERSION = "20261230";
+
+export function petMediaUrl(src: string) {
+  if (!src || src.startsWith("blob:") || src.startsWith("data:")) return src;
+  if (/[?&]v=/.test(src)) return src;
+  return `${src}${src.includes("?") ? "&" : "?"}v=${PET_MEDIA_VERSION}`;
+}
+
+function filmPath(src: string) {
+  return src.split("?")[0] ?? src;
+}
+
 /** Safari and iPhone playback uses a stacked H.264 copy of each transparent pet film. */
 export function petStackSrc(webmSrc: string) {
-  return webmSrc.replace(/\.webm$/i, ".mp4");
+  const queryAt = webmSrc.indexOf("?");
+  const path = queryAt >= 0 ? webmSrc.slice(0, queryAt) : webmSrc;
+  const query = queryAt >= 0 ? webmSrc.slice(queryAt) : "";
+  return `${path.replace(/\.webm$/i, ".mp4")}${query}`;
+}
+
+export function petFilmIsWebm(src: string) {
+  return /\.webm$/i.test(filmPath(src));
 }
 
 let stackMemo: boolean | null = null;
@@ -25,12 +44,15 @@ export function petFilmIsPhone() {
   return window.matchMedia("(max-width: 767.98px)").matches || window.matchMedia("(pointer: coarse)").matches;
 }
 
-const MAX_WARMED_FILMS = 20;
+const MAX_WARMED_FILMS = 36;
+const MAX_WARM_JOBS = 2;
 const warmedFilms = new Map<string, { url: string; blob: boolean }>();
 const warmingFilms = new Map<string, Promise<string>>();
+const warmQueue: Array<() => void> = [];
+let activeWarms = 0;
 
 export function petFilmPlaySrc(src: string) {
-  return /\.webm$/i.test(src) && petFilmNeedsStack() ? petStackSrc(src) : src;
+  return petFilmIsWebm(src) && petFilmNeedsStack() ? petStackSrc(src) : src;
 }
 
 function rememberFilm(src: string, url: string, blob: boolean) {
@@ -55,6 +77,13 @@ export function peekPetFilmSrc(filmSrc: string) {
   return hit.url;
 }
 
+function pumpWarmQueue() {
+  while (activeWarms < MAX_WARM_JOBS && warmQueue.length) {
+    const next = warmQueue.shift();
+    next?.();
+  }
+}
+
 /** Fetch a pet film into memory so the next play can start from a local copy. */
 export function ensurePetFilm(filmSrc: string) {
   if (typeof window === "undefined" || !filmSrc) return Promise.resolve(filmSrc);
@@ -63,27 +92,55 @@ export function ensurePetFilm(filmSrc: string) {
   if (hit) return Promise.resolve(hit);
   const pending = warmingFilms.get(src);
   if (pending) return pending;
-  const job = fetch(src)
-    .then((response) => {
-      if (!response.ok) throw new Error("film");
-      return response.blob();
-    })
-    .then((blob) => {
-      const url = URL.createObjectURL(blob);
-      rememberFilm(src, url, true);
-      return url;
-    })
-    .catch(() => {
-      rememberFilm(src, src, false);
-      return src;
-    })
-    .finally(() => {
-      warmingFilms.delete(src);
-    });
+  const job = new Promise<string>((resolve) => {
+    const start = () => {
+      activeWarms += 1;
+      void fetch(src)
+        .then((response) => {
+          if (!response.ok) throw new Error("film");
+          return response.blob();
+        })
+        .then((blob) => {
+          const url = URL.createObjectURL(blob);
+          rememberFilm(src, url, true);
+          resolve(url);
+        })
+        .catch(() => {
+          rememberFilm(src, src, false);
+          resolve(src);
+        })
+        .finally(() => {
+          warmingFilms.delete(src);
+          activeWarms -= 1;
+          pumpWarmQueue();
+        });
+    };
+    if (activeWarms < MAX_WARM_JOBS) start();
+    else warmQueue.push(start);
+  });
   warmingFilms.set(src, job);
   return job;
 }
 
 export function preloadPetFilm(filmSrc: string) {
   void ensurePetFilm(filmSrc);
+}
+
+/** Shared loop clock so collection idles and auras move together. */
+export function petLoopTime(duration: number) {
+  if (!(duration > 0) || !Number.isFinite(duration)) return 0;
+  return (performance.now() / 1000) % duration;
+}
+
+export function syncPetLoop(video: HTMLVideoElement | null, slack = 0.08) {
+  if (!video || video.readyState < 1) return;
+  const next = petLoopTime(video.duration);
+  const drift = Math.abs(video.currentTime - next);
+  const wrapped = Math.min(drift, Math.abs(video.duration - drift));
+  if (wrapped <= slack) return;
+  try {
+    video.currentTime = next;
+  } catch {
+    /* metadata may not be ready yet */
+  }
 }

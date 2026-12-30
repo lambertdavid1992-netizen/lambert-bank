@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
-import { petFilmNeedsStack } from "@/lib/petFilm";
+import { petFilmNeedsStack, petMediaUrl } from "@/lib/petFilm";
 import { petStageFitStyle } from "@/lib/petStageFit";
 import { PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
 
@@ -123,12 +123,12 @@ const CARE_ROOT: Record<PetCareFilmKind, string> = {
 };
 
 function petSfx(path: string, petNo = 1) {
-  if (petNo === PET_PINKA_NO) return path.replace("/sfx/", "/sfx/pinka/");
-  if (petNo === PET_IRON_CLAW_NO) return path.replace("/sfx/", "/sfx/ironclaw/");
-  if (petNo === PET_VENOMAX_NO) return path.replace("/sfx/", "/sfx/venomax/");
-  if (petNo === PET_GLIMMER_NO) return path.replace("/sfx/", "/sfx/glimmer/");
-  if (petNo === PET_SCOUTER_NO) return path.replace("/sfx/", "/sfx/scouter/");
-  return path;
+  if (petNo === PET_PINKA_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/pinka/"));
+  if (petNo === PET_IRON_CLAW_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/ironclaw/"));
+  if (petNo === PET_VENOMAX_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/venomax/"));
+  if (petNo === PET_GLIMMER_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/glimmer/"));
+  if (petNo === PET_SCOUTER_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/scouter/"));
+  return petMediaUrl(path);
 }
 
 export function petFeedSound(age: number, petNo = 1) {
@@ -190,7 +190,7 @@ export function petCareFilmSrc(kind: PetCareFilmKind, age: number, variation: st
   const folder = CARE_FOLDER[age] ?? CARE_FOLDER[0];
   const file = CARE_FILE[variation] ?? "nature";
   const root = CARE_ROOT[kind] ?? "feeds";
-  return `${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`;
+  return petMediaUrl(`${petArtRoot(petNo)}/${root}/${folder}/${file}.webm`);
 }
 
 export function PetFeedFilm({

@@ -179,16 +179,8 @@ function CollectionFace({
     if (!node) return;
     const src = petLevelFilmSrc({ variation: variation.name, petNo, end: true });
     const warm = () => preloadPetFilm(src);
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) warm();
-      },
-      { rootMargin: "120px" }
-    );
-    observer.observe(node);
     node.addEventListener("pointerdown", warm);
     return () => {
-      observer.disconnect();
       node.removeEventListener("pointerdown", warm);
     };
   }, [stack, petNo, variation.name]);

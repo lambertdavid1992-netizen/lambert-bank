@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
-import { petFilmNeedsStack, preloadPetFilm } from "@/lib/petFilm";
+import { petFilmNeedsStack, petMediaUrl, preloadPetFilm } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petLevelTransform, petStageFitStyle } from "@/lib/petStageFit";
 import { PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
 
@@ -29,7 +29,7 @@ export function petLevelFilmSrc({
 }) {
   const file = petCareFile(variation);
   const folder = hatch ? "hatch" : end ? "11-end" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
-  return `${petArtRoot(petNo)}/levels/${folder}/${file}.webm`;
+  return petMediaUrl(`${petArtRoot(petNo)}/levels/${folder}/${file}.webm`);
 }
 
 export function preloadPetLevelFilm(options: {

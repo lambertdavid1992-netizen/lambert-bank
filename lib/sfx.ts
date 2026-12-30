@@ -143,13 +143,18 @@ function loadBuffer(url: string, ctx: AudioContext) {
   return job;
 }
 
-export type Playing = { ok: boolean; stop: () => void; pause: () => void; resume: () => void };
+export type Playing = { ok: boolean; stop: () => void; pause: () => void; resume: (at?: number) => void };
 
 function silentPlay(): Playing {
   return { ok: false, stop: () => undefined, pause: () => undefined, resume: () => undefined };
 }
 
-function playElement(url: string, volume: number, rate: number, maxMs: number | undefined, onEnded: (() => void) | undefined): Promise<Playing> {
+function soundOffset(offset: number | (() => number) | undefined) {
+  const value = typeof offset === "function" ? offset() : offset ?? 0;
+  return Math.max(0, value);
+}
+
+function playElement(url: string, volume: number, rate: number, maxMs: number | undefined, onEnded: (() => void) | undefined, offset: number | (() => number) | undefined): Promise<Playing> {
   if (!soundAllowed()) return Promise.resolve(silentPlay());
   try {
     const audio = takeClip();
@@ -162,8 +167,9 @@ function playElement(url: string, volume: number, rate: number, maxMs: number | 
     } catch {
       /* Edge rejects this on some builds */
     }
+    const startAt = soundOffset(offset);
     try {
-      audio.currentTime = 0;
+      audio.currentTime = startAt;
     } catch {
       /* src may not be loaded yet */
     }
@@ -189,9 +195,16 @@ function playElement(url: string, volume: number, rate: number, maxMs: number | 
         /* ignore */
       }
     };
-    const resume = () => {
+    const resume = (at?: number) => {
       if (stopped || !paused) return;
       paused = false;
+      if (at != null) {
+        try {
+          audio.currentTime = Math.max(0, at);
+        } catch {
+          /* ignore */
+        }
+      }
       void audio.play().catch(() => {});
     };
     audio.onended = stop;
@@ -214,7 +227,8 @@ function startBuffer(
   volume: number,
   rate: number,
   maxMs: number | undefined,
-  onEnded: (() => void) | undefined
+  onEnded: (() => void) | undefined,
+  startOffset = 0
 ): Playing {
   const gain = ctx.createGain();
   gain.gain.value = volume;
@@ -226,7 +240,7 @@ function startBuffer(
   let stopped = false;
   let paused = false;
   let startedAt = ctx.currentTime;
-  let offset = 0;
+  let offset = Math.min(Math.max(0, startOffset), Math.max(0, buffer.duration - 0.01));
   const halt = () => {
     node.onended = null;
     try {
@@ -248,9 +262,10 @@ function startBuffer(
     offset += Math.max(0, ctx.currentTime - startedAt) * rate;
     halt();
   };
-  const resume = () => {
+  const resume = (at?: number) => {
     if (stopped || !paused) return;
     paused = false;
+    if (at != null) offset = Math.max(0, at);
     const next = ctx.createBufferSource();
     next.buffer = buffer;
     next.playbackRate.value = rate;
@@ -262,7 +277,7 @@ function startBuffer(
     next.start(0, startAt);
   };
   node.onended = stop;
-  node.start();
+  node.start(0, offset);
   if (maxMs) window.setTimeout(stop, maxMs);
   return { ok: true, stop, pause, resume };
 }
@@ -283,7 +298,7 @@ export function followEffect(
   const start = () => {
     if (stopped || started) return;
     started = true;
-    void playEffect(url, options).then((played) => {
+    void playEffect(url, { ...options, offset: () => Math.max(0, video.currentTime || 0) }).then((played) => {
       if (stopped) {
         played.stop();
         return;
@@ -295,7 +310,7 @@ export function followEffect(
 
   const onPlaying = () => {
     if (!started) start();
-    else handle?.resume();
+    else handle?.resume(video.currentTime);
   };
   const onWaiting = () => handle?.pause();
   const onEnded = () => handle?.stop();
@@ -325,22 +340,23 @@ function soundAllowed() {
 
 export function playEffect(
   url: string,
-  options?: { volume?: number; rate?: number; maxMs?: number; onEnded?: () => void }
+  options?: { volume?: number; rate?: number; maxMs?: number; onEnded?: () => void; offset?: number | (() => number) }
 ): Promise<Playing> {
   const volume = options?.volume ?? 0.95;
   const rate = options?.rate ?? 1;
   const maxMs = options?.maxMs;
   const onEnded = options?.onEnded;
+  const offset = options?.offset;
   if (!soundAllowed()) return Promise.resolve(silentPlay());
   armSounds();
   const ctx = context();
-  if (!ctx) return playElement(url, volume, rate, maxMs, onEnded);
+  if (!ctx) return playElement(url, volume, rate, maxMs, onEnded, offset);
   const cached = decoded.get(url);
-  if (cached && ctx.state === "running") return Promise.resolve(startBuffer(ctx, cached, volume, rate, maxMs, onEnded));
+  if (cached && ctx.state === "running") return Promise.resolve(startBuffer(ctx, cached, volume, rate, maxMs, onEnded, soundOffset(offset)));
   const ready = ctx.state === "suspended" ? ctx.resume().then(() => ctx).catch(() => ctx) : Promise.resolve(ctx);
   return ready.then(() => loadBuffer(url, ctx)).then((buffer) => {
-    if (!buffer || ctx.state !== "running") return playElement(url, volume, rate, maxMs, onEnded);
-    return startBuffer(ctx, buffer, volume, rate, maxMs, onEnded);
+    if (!buffer || ctx.state !== "running") return playElement(url, volume, rate, maxMs, onEnded, offset);
+    return startBuffer(ctx, buffer, volume, rate, maxMs, onEnded, soundOffset(offset));
   });
 }
 
