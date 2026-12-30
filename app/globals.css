@@ -706,6 +706,14 @@ img[src*="/notoemoji/"],
   max-width: none;
 }
 
+.pet-master-hatchling.is-scouter-room {
+  top: -18.75%;
+  left: -18.75%;
+  width: 137.5%;
+  height: 137.5%;
+  max-width: none;
+}
+
 .pet-master-hatchling.is-pinka-room {
   top: -15.625%;
   left: -15.625%;
