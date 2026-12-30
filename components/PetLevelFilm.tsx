@@ -48,16 +48,24 @@ export function PetLevelFilm({
   hatch = false,
   end = false,
   petNo = 1,
+  armed = true,
+  freeze = false,
+  holdEnd = false,
   onReady,
   onDone,
+  onFail,
 }: {
   fromAge?: number;
   variation: string;
   hatch?: boolean;
   end?: boolean;
   petNo?: number;
+  armed?: boolean;
+  freeze?: boolean;
+  holdEnd?: boolean;
   onReady?: (video: HTMLVideoElement | null) => void;
   onDone: () => void;
+  onFail?: () => void;
 }) {
   const done = useRef(false);
   const ready = useRef(false);
@@ -73,8 +81,10 @@ export function PetLevelFilm({
   const longPinka = petNo === PET_PINKA_NO && (folder === "9-10" || folder === "11-end");
   const holdMs = longPinka ? 4040 : end ? (petNo === PET_PINKA_NO || petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO || petNo === PET_GLIMMER_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
 
+  const armedNow = useRef(armed);
+  armedNow.current = armed;
   const close = () => {
-    if (done.current) return;
+    if (!armedNow.current || done.current) return;
     done.current = true;
     finish.current();
   };
@@ -93,18 +103,23 @@ export function PetLevelFilm({
   };
 
   useEffect(() => {
+    if (!armed) {
+      done.current = false;
+      return;
+    }
+    if (ready.current) show.current?.(filmVideo.current);
     const fallback = window.setTimeout(close, holdMs + 4000);
     return () => {
       window.clearTimeout(fallback);
       window.cancelAnimationFrame(hideIdle.current);
     };
-  }, []);
+  }, [armed, holdMs]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !armed) return;
     const timer = window.setTimeout(close, holdMs + 600);
     return () => window.clearTimeout(timer);
-  }, [visible, holdMs]);
+  }, [visible, holdMs, armed]);
 
   const fitAge = hatch ? 0 : end ? 11 : (fromAge ?? 0);
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -119,13 +134,13 @@ export function PetLevelFilm({
       const video = filmVideo.current;
       if (wrap && video) {
         wrap.style.transform = petLevelTransform(artRoot, fitAge, petLevelProgress(video));
-        wrap.style.opacity = String(1 - petLevelHandoff(video));
+        wrap.style.opacity = holdEnd ? "1" : String(1 - petLevelHandoff(video));
       }
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
-  }, [glides, visible, fitAge, artRoot]);
+  }, [glides, visible, fitAge, artRoot, holdEnd]);
 
   // These Zumi films are larger than 512 so the glow and aura are not clipped.
   const zumi = !hatch && petArtRoot(petNo) === "/pets";
@@ -135,11 +150,16 @@ export function PetLevelFilm({
       <PetFilm
         src={petLevelFilmSrc({ fromAge, variation, hatch, end, petNo })}
         videoRef={filmVideo}
-        className={`pet-master-hatchling pet-hatchling-feed${expanded}${petFilmClass(petNo, `levels/${folder}`)}${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        className={`pet-master-hatchling pet-hatchling-feed${expanded}${petFilmClass(petNo, `levels/${folder}`)}${visible && (armed || freeze) ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
         syncStart
+        hold={!armed && !freeze}
+        freeze={freeze}
         onReady={markReady}
         onEnded={close}
-        onError={close}
+        onError={() => {
+          close();
+          if (!armedNow.current) onFail?.();
+        }}
       />
     </span>
   );

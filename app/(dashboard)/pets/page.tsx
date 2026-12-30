@@ -61,6 +61,7 @@ import { hasPetCareFilm, PetFeedFilm, petCareFilmSrc, petCareSound, petFinaleSou
 import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { PetAgeLabel } from "@/components/PetAgeLabel";
+import { PetHighlightReel, PetReelButton } from "@/components/PetHighlightReel";
 
 function ShamrockIcon({ className }: { className?: string }) {
   return (
@@ -224,18 +225,45 @@ function RaiseArt({
       <PetRaiseBar name={pet.name} variation={variation.name} age={age} inset={ageSkip} />
       <div className="relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
         <PetAura variation={variation.name} age={sceneAge} stageAge={sceneAge} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} advance={advance} />
-        {feeding && onFeedDone && levelFrom == null && !finaleFilm && (
-          <PetFeedFilm
-            key={`${careFilm}-${age}`}
-            age={age}
+        {onFeedDone &&
+          (["water", "feed", "play", "train"] as const).map((kind) =>
+            hasPetCareFilm(kind, age) ? (
+              <PetFeedFilm
+                key={`${kind}-${age}-${variation.name}-${petNumber(pet.id)}`}
+                age={age}
+                variation={variation.name}
+                petNo={petNumber(pet.id)}
+                kind={kind}
+                armed={feeding && levelFrom == null && !finaleFilm && careFilm === kind}
+                onReady={(video) => {
+                  if (!(feeding && levelFrom == null && !finaleFilm && careFilm === kind)) return;
+                  setReadyFilm(filmKey);
+                  armSounds();
+                  stopFilmSound.current?.();
+                  stopFilmSound.current = followEffect(video, petCareSound(kind, age, petNumber(pet.id)), { volume: 0.95 });
+                }}
+                onDone={() => {
+                  stopFilmSound.current?.();
+                  stopFilmSound.current = null;
+                  onFeedDone?.();
+                }}
+              />
+            ) : null
+          )}
+        {onFeedDone && age < 11 && (
+          <PetLevelFilm
+            key={`level-${age}-${variation.name}-${petNumber(pet.id)}`}
+            fromAge={age}
             variation={variation.name}
             petNo={petNumber(pet.id)}
-            kind={careFilm}
+            armed={feeding && levelFrom != null && !finaleFilm}
             onReady={(video) => {
+              if (!(feeding && levelFrom != null && !finaleFilm)) return;
+              setLevelVideo(video);
               setReadyFilm(filmKey);
               armSounds();
               stopFilmSound.current?.();
-              stopFilmSound.current = followEffect(video, petCareSound(careFilm, age, petNumber(pet.id)), { volume: 0.95 });
+              stopFilmSound.current = followEffect(video, petLevelSound(levelFrom ?? 0, petNumber(pet.id)), { volume: 0.95 });
             }}
             onDone={() => {
               stopFilmSound.current?.();
@@ -244,19 +272,20 @@ function RaiseArt({
             }}
           />
         )}
-        {feeding && onFeedDone && (finaleFilm || levelFrom != null) && (
+        {onFeedDone && (ready || age >= 10 || finaleFilm) && (
           <PetLevelFilm
-            key={finaleFilm ? "finale" : `level-${levelFrom}`}
-            fromAge={levelFrom ?? undefined}
+            key={`finale-${variation.name}-${petNumber(pet.id)}`}
             variation={variation.name}
             petNo={petNumber(pet.id)}
-            end={finaleFilm}
+            end
+            armed={feeding && finaleFilm}
             onReady={(video) => {
+              if (!(feeding && finaleFilm)) return;
               setLevelVideo(video);
               setReadyFilm(filmKey);
               armSounds();
               stopFilmSound.current?.();
-              stopFilmSound.current = followEffect(video, finaleFilm ? petFinaleSound(petNumber(pet.id)) : petLevelSound(levelFrom ?? 0, petNumber(pet.id)), { volume: 0.95 });
+              stopFilmSound.current = followEffect(video, petFinaleSound(petNumber(pet.id)), { volume: 0.95 });
             }}
             onDone={() => {
               stopFilmSound.current?.();
@@ -279,6 +308,10 @@ function RaiseArt({
       </div>
     </div>
   );
+}
+
+function mergeResultName(copies: number, name: string) {
+  return copies > 0 ? name : "a new pet";
 }
 
 function CollectionArt({
@@ -377,6 +410,7 @@ export default function PetsPage() {
   const [tradeSide, setTradeSide] = useState<TradeSide>("sent");
   const petsTabReady = useRef(false);
   const [detail, setDetail] = useState<PetDetailView | null>(null);
+  const [reel, setReel] = useState<{ petNo: number; variation: number } | null>(null);
   const [egg, setEgg] = useState<{ variation: string; petNo: number; data: unknown } | null>(null);
   const eggRef = useRef(egg);
   const eggOpen = useRef(false);
@@ -721,6 +755,17 @@ export default function PetsPage() {
   const sentTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() === me.toLowerCase());
   const receivedTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() !== me.toLowerCase());
   const visibleTrades = tradeSide === "sent" ? sentTrades : receivedTrades;
+  const mergePopupText = !mergeAsk
+    ? ""
+    : mergeAsk.kind === "op"
+      ? `Merge one of every Secret pet into OP Brimstone. Extra Secret copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts OP Brimstone as a Hatchling.`
+      : mergeAsk.kind === "king"
+        ? (owned.get(`${PET_KING_NO}-${PET_MERGE_VARIATION}`)?.copies ?? 0) > 0
+          ? `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya into King David. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts King David as a Hatchling.`
+          : `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts a new pet as a Hatchling.`
+        : mergeAsk.kind === "row"
+          ? `Merge one of every ${["Nature", "Aqua", "Violet", "Inferno", "Volt"][mergeAsk.variation - 1] ?? "variation"} pet into ${mergeResultName(owned.get(`${rowPetNo(mergeAsk.variation)}-${PET_MERGE_VARIATION}`)?.copies ?? 0, MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet")}. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(rowPetNo(mergeAsk.variation), PET_MERGE_VARIATION))} and starts ${mergeResultName(owned.get(`${rowPetNo(mergeAsk.variation)}-${PET_MERGE_VARIATION}`)?.copies ?? 0, MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet")} as a Hatchling.`
+          : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`;
 
   return (
     <div className="space-y-4">
@@ -1082,6 +1127,11 @@ export default function PetsPage() {
                           </div>
                         </button>
                         {copies > 0 && (
+                          <div className="absolute bottom-0 left-0 z-20 h-[1.625rem] w-6">
+                            <PetReelButton onClick={() => setReel({ petNo, variation: variationNo })} />
+                          </div>
+                        )}
+                        {copies > 0 && (
                           <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
                             <ActionMenu
                               dock
@@ -1168,6 +1218,11 @@ export default function PetsPage() {
                   />
                 </button>
                 {(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 && (
+                  <div className="absolute bottom-0 left-0 z-20 h-[1.625rem] w-6">
+                    <PetReelButton onClick={() => setReel({ petNo: PET_OP_NO, variation: PET_OP_VARIATION })} />
+                  </div>
+                )}
+                {(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 && (
                   <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
                     <ActionMenu
                       dock
@@ -1231,8 +1286,18 @@ export default function PetsPage() {
                         }}
                         className={`block w-full text-left ${copies > 0 ? "cursor-pointer" : "cursor-default"}`}
                       >
-                        <CollectionArt pet={pet} variation={variation} copies={copies} points={row?.points ?? 0} />
+                        <CollectionArt
+                          pet={pet}
+                          variation={variation}
+                          copies={copies}
+                          points={row?.points ?? 0}
+                        />
                       </button>
+                      {copies > 0 && (
+                        <div className="absolute bottom-0 left-0 z-20 h-[1.625rem] w-6">
+                          <PetReelButton onClick={() => setReel({ petNo, variation: PET_MERGE_VARIATION })} />
+                        </div>
+                      )}
                       {copies > 0 && (
                         <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
                           <ActionMenu
@@ -1458,13 +1523,7 @@ export default function PetsPage() {
             <div className="h-1 bg-brand" />
             <div className="space-y-3 p-5">
               <p className="text-xs font-medium leading-relaxed text-gray-700">
-                {mergeAsk.kind === "op"
-                  ? `Merge one of every Secret pet into OP Brimstone. Extra Secret copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts OP Brimstone as a Hatchling.`
-                  : mergeAsk.kind === "king"
-                    ? `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya into King David. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts King David as a Hatchling.`
-                    : mergeAsk.kind === "row"
-                      ? `Merge one of every ${["Nature", "Aqua", "Violet", "Inferno", "Volt"][mergeAsk.variation - 1] ?? "variation"} pet into ${MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet"}. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(rowPetNo(mergeAsk.variation), PET_MERGE_VARIATION))} and starts ${MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet"} as a Hatchling.`
-                      : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`}
+                {mergePopupText}
               </p>
               {raisingNow && (
                 <p className="text-xs font-bold leading-relaxed text-scarlet">
@@ -1490,6 +1549,10 @@ export default function PetsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {reel && (owned.get(`${reel.petNo}-${reel.variation}`)?.copies ?? 0) > 0 && (
+        <PetHighlightReel petNo={reel.petNo} variation={reel.variation} onClose={() => setReel(null)} />
       )}
 
       {messageTo && me && <MiniMessenger viewer={me} username={messageTo} onClose={() => setMessageTo("")} />}

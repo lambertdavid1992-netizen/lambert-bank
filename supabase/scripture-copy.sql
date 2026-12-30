@@ -1,4 +1,6 @@
--- Copying a scripture pays the next cent on today's ladder: $0.01, then $0.02, up to $0.50.
+-- Copying a scripture pays the next step on today's ladder: $0.01, then $0.02, up to $0.50.
+-- Sapphire, Emerald, and Ruby each double that step. Tanzanite, Diamond, and Jade each raise it by 10.
+-- A full day is $12.75, then $25.50, $51, $102, $1,020, $10,200, and $102,000.
 -- The bar plays the whole pool. The order changes with the UTC day.
 -- Each verse pays once that day. Skipping one does not reset the ladder.
 -- The day rolls over at midnight UTC.
@@ -26,14 +28,36 @@ create table if not exists public.scripture_copies (
   day date not null,
   scripture_index smallint not null check (scripture_index >= 0),
   copy_number smallint not null check (copy_number between 1 and 50),
-  cents smallint not null,
+  cents integer not null,
   created_at timestamptz not null default now(),
   primary key (user_id, day, scripture_index),
   unique (user_id, day, copy_number)
 );
 
+alter table public.scripture_copies
+  alter column cents type integer
+  using cents::integer;
+
 alter table public.scripture_copies enable row level security;
 revoke all on table public.scripture_copies from public, anon, authenticated;
+
+create or replace function public.scripture_gem_multiplier(p_balance bigint)
+returns integer
+language sql
+immutable
+as $$
+  select case
+    when coalesce(p_balance, 0) >= 100000000000 then 8000
+    when coalesce(p_balance, 0) >= 10000000000 then 800
+    when coalesce(p_balance, 0) >= 1000000000 then 80
+    when coalesce(p_balance, 0) >= 100000000 then 8
+    when coalesce(p_balance, 0) >= 10000000 then 4
+    when coalesce(p_balance, 0) >= 1000000 then 2
+    else 1
+  end;
+$$;
+
+revoke all on function public.scripture_gem_multiplier(bigint) from public, anon, authenticated;
 
 create or replace function public.claim_scripture_copy(p_index integer, p_timestamp_str text default '')
 returns jsonb
@@ -45,6 +69,7 @@ declare
   v_me record;
   v_day date;
   v_count integer;
+  v_copy integer;
   v_cents integer;
   v_balance bigint;
   v_cite text;
@@ -297,13 +322,14 @@ begin
     return jsonb_build_object('paid', false, 'reason', 'limit');
   end if;
 
-  v_cents := v_count + 1;
+  v_copy := v_count + 1;
+  v_cents := v_copy * public.scripture_gem_multiplier(v_me.me_balance);
   if v_me.me_balance + v_cents > 9007199254740991 then
     return jsonb_build_object('paid', false, 'reason', 'full');
   end if;
 
   insert into public.scripture_copies (user_id, day, scripture_index, copy_number, cents)
-  values (v_me.me_id, v_day, p_index, v_cents, v_cents);
+  values (v_me.me_id, v_day, p_index, v_copy, v_cents);
 
   update public.profiles
   set balance_cents = balance_cents + v_cents
@@ -319,7 +345,7 @@ begin
   insert into public.transactions (id, username, date_time, title, category, type, cents_amount, balance_after_cents, recipient_name)
   values (v_id, v_me.me_name, v_stamp, 'Scripture · ' || v_cite, 'Credit', 'CREDIT', v_cents, v_balance, v_me.me_name);
 
-  return jsonb_build_object('paid', true, 'cents', v_cents, 'balance', v_balance, 'copy', v_cents, 'cite', v_cite);
+  return jsonb_build_object('paid', true, 'cents', v_cents, 'balance', v_balance, 'copy', v_copy, 'cite', v_cite);
 end;
 $$;
 

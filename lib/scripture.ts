@@ -3461,6 +3461,17 @@ export const SCRIPTURES: ScripturePassage[] = [
   },
 ];
 
+/** Gem rank at click time. Sapphire, Emerald, and Ruby double the verse; Tanzanite, Diamond, and Jade raise it by 10. */
+export function scriptureGemMultiplier(balanceCents: number) {
+  if (balanceCents >= 100_000_000_000) return 8000;
+  if (balanceCents >= 10_000_000_000) return 800;
+  if (balanceCents >= 1_000_000_000) return 80;
+  if (balanceCents >= 100_000_000) return 8;
+  if (balanceCents >= 10_000_000) return 4;
+  if (balanceCents >= 1_000_000) return 2;
+  return 1;
+}
+
 /** Calendar day in the same zone the server uses for scripture claims. */
 export function brokenHillDay(now = new Date()) {
   return utcDay(now);

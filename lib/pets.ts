@@ -95,7 +95,7 @@ const PET_SEX = [
   "female",
   "female",
   "male",
-  "female",
+  "male",
   "male",
   "female",
   "male",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type Ref } from "react";
-import { petFilmNeedsStack, petStackSrc } from "@/lib/petFilm";
+import { ensurePetFilm, petFilmNeedsStack, petStackSrc, peekPetFilmSrc } from "@/lib/petFilm";
 
 function subscribePetFilm() {
   return () => {};
@@ -153,6 +153,8 @@ function StackedPetFilm({
   className,
   loop,
   syncStart = false,
+  hold = false,
+  freeze = false,
   videoRef,
   onReady,
   onEnded,
@@ -162,6 +164,8 @@ function StackedPetFilm({
   className: string;
   loop: boolean;
   syncStart?: boolean;
+  hold?: boolean;
+  freeze?: boolean;
   videoRef?: Ref<HTMLVideoElement>;
   onReady?: () => void;
   onEnded?: () => void;
@@ -170,12 +174,17 @@ function StackedPetFilm({
   const videoEl = useRef<HTMLVideoElement>(null);
   const canvasEl = useRef<HTMLCanvasElement>(null);
   const ready = useRef(false);
+  const holdRef = useRef(hold);
+  const freezeRef = useRef(freeze);
   const readyFn = useRef(onReady);
   const endedFn = useRef(onEnded);
   const errorFn = useRef(onError);
+  holdRef.current = hold;
+  freezeRef.current = freeze;
   readyFn.current = onReady;
   endedFn.current = onEnded;
   errorFn.current = onError;
+  useHoldPlay(hold, freeze, videoEl, src);
 
   useEffect(() => {
     const video = videoEl.current;
@@ -231,6 +240,10 @@ function StackedPetFilm({
       if (stopped || ready.current) return;
       if (syncStart && !painter.draw(video)) return;
       if (!syncStart) painter.draw(video);
+      if (holdRef.current || freezeRef.current) {
+        markReady();
+        return;
+      }
       void video.play().catch(() => {});
     };
 
@@ -280,7 +293,7 @@ function StackedPetFilm({
 
     const onVisibility = () => {
       if (document.hidden) video.pause();
-      else if (ready.current) void video.play().catch(() => {});
+      else if (ready.current && !holdRef.current && !freezeRef.current) void video.play().catch(() => {});
       else begin();
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -313,7 +326,7 @@ function StackedPetFilm({
         muted
         loop={loop}
         playsInline
-        autoPlay={!syncStart}
+        autoPlay={!syncStart && !hold && !freeze}
         preload="auto"
         disablePictureInPicture
       />
@@ -322,11 +335,75 @@ function StackedPetFilm({
   );
 }
 
+function useHoldPlay(hold: boolean, freeze: boolean, videoRef: { current: HTMLVideoElement | null }, mediaKey?: string | null) {
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (freeze) {
+      video.pause();
+      return;
+    }
+    if (hold) {
+      video.pause();
+      if (video.ended || video.currentTime > 0.001) {
+        try {
+          video.currentTime = 0;
+        } catch {
+          /* metadata may not be ready yet */
+        }
+      }
+      return;
+    }
+    const start = () => {
+      void video.play().catch(() => {});
+    };
+    if (video.ended || video.currentTime > 0.001) {
+      const onSeeked = () => {
+        video.removeEventListener("seeked", onSeeked);
+        start();
+      };
+      video.addEventListener("seeked", onSeeked);
+      try {
+        video.currentTime = 0;
+      } catch {
+        start();
+      }
+      return () => video.removeEventListener("seeked", onSeeked);
+    }
+    start();
+  }, [hold, freeze, videoRef, mediaKey]);
+}
+
+function useResolvedFilmSrc(src: string, stacked: boolean) {
+  const playSrc = stacked && /\.webm$/i.test(src) ? petStackSrc(src) : src;
+  const [resolved, setResolved] = useState<string | null>(() => peekPetFilmSrc(playSrc));
+
+  useEffect(() => {
+    let live = true;
+    const cached = peekPetFilmSrc(playSrc);
+    if (cached) {
+      setResolved(cached);
+      return;
+    }
+    setResolved(null);
+    void ensurePetFilm(playSrc).then((url) => {
+      if (live) setResolved(url);
+    });
+    return () => {
+      live = false;
+    };
+  }, [playSrc]);
+
+  return resolved;
+}
+
 export function PetFilm({
   src,
   className,
   loop = false,
   syncStart = false,
+  hold = false,
+  freeze = false,
   videoRef,
   onReady,
   onEnded,
@@ -336,6 +413,8 @@ export function PetFilm({
   className: string;
   loop?: boolean;
   syncStart?: boolean;
+  hold?: boolean;
+  freeze?: boolean;
   videoRef?: Ref<HTMLVideoElement>;
   onReady?: () => void;
   onEnded?: () => void;
@@ -343,28 +422,40 @@ export function PetFilm({
 }) {
   const client = useSyncExternalStore(subscribePetFilm, clientReady, serverPending);
   const stacked = useSyncExternalStore(subscribePetFilm, petFilmNeedsStack, () => false);
-  const [fallback, setFallback] = useState(false);
+  const [stackFailed, setStackFailed] = useState(false);
+  const [nativeFailed, setNativeFailed] = useState(false);
   const started = useRef(false);
+  const nativeVideo = useRef<HTMLVideoElement>(null);
+  const useStack = nativeFailed || (stacked && !stackFailed);
+  const playSrc = useResolvedFilmSrc(src, useStack);
 
   useEffect(() => {
-    setFallback(false);
+    setStackFailed(false);
+    setNativeFailed(false);
     started.current = false;
   }, [src]);
 
-  if (!client) return null;
+  useHoldPlay(hold, freeze, nativeVideo, playSrc);
 
-  if (stacked && !fallback) {
+  if (!client || !playSrc) return null;
+
+  if (useStack) {
     return (
       <StackedPetFilm
-        key={src}
-        src={petStackSrc(src)}
+        key={playSrc}
+        src={playSrc}
         className={className}
         loop={loop}
         syncStart={syncStart}
+        hold={hold}
+        freeze={freeze}
         videoRef={videoRef}
         onReady={onReady}
         onEnded={onEnded}
-        onError={() => setFallback(true)}
+        onError={() => {
+          if (!stackFailed) setStackFailed(true);
+          else onError?.();
+        }}
       />
     );
   }
@@ -373,6 +464,10 @@ export function PetFilm({
     if (!syncStart || started.current) return;
     started.current = true;
     const begin = () => {
+      if (hold || freeze) {
+        onReady?.();
+        return;
+      }
       void video.play().catch(() => {});
     };
     if (video.currentTime > 0.001) {
@@ -393,28 +488,35 @@ export function PetFilm({
 
   return (
     <video
-      key={src}
-      ref={videoRef}
+      key={playSrc}
+      ref={(node) => {
+        nativeVideo.current = node;
+        assignVideoRef(videoRef, node);
+      }}
       className={className}
       muted
       loop={loop}
       playsInline
-      autoPlay={!syncStart}
+      autoPlay={!syncStart && !hold && !freeze}
       preload="auto"
       onPlaying={() => {
         onReady?.();
       }}
       onLoadedData={(event) => {
         if (syncStart) startSynced(event.currentTarget);
+        else if (hold || freeze) onReady?.();
         else if (!event.currentTarget.paused) onReady?.();
       }}
       onCanPlay={(event) => {
         if (syncStart) startSynced(event.currentTarget);
       }}
       onEnded={onEnded}
-      onError={onError}
+      onError={() => {
+        if (!nativeFailed) setNativeFailed(true);
+        else onError?.();
+      }}
     >
-      <source src={src} type="video/webm" />
+      <source src={playSrc} type={/\.mp4($|\?)/i.test(playSrc) ? "video/mp4" : playSrc.startsWith("blob:") ? undefined : "video/webm"} />
     </video>
   );
 }

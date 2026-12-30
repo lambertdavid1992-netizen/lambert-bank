@@ -205,7 +205,9 @@ function CollectionFace({
           {value}
         </span>
       </div>
-      <p className={`px-1.5 py-1 text-[10px] font-black ${menu ? VARIATION_BADGE[variation.name] ?? "bg-gray-700 text-white" : "text-gray-900"}`}>{petCopyLabel(copies)}</p>
+      <p className={`relative px-1.5 py-1 text-[10px] font-black ${menu && copies > 0 ? "pl-6" : ""} ${menu ? VARIATION_BADGE[variation.name] ?? "bg-gray-700 text-white" : "text-gray-900"}`}>
+        {petCopyLabel(copies)}
+      </p>
     </div>
   );
 }

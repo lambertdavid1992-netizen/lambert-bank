@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petAuraFit } from "@/lib/petAuraFit";
-import { petFilmNeedsStack, preloadPetFilm } from "@/lib/petFilm";
+import { ensurePetFilm, petFilmIsPhone, petFilmNeedsStack, preloadPetFilm } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petStageFitStyle, petStageFootBetween, petStageSrc } from "@/lib/petStageFit";
 import { petArtClass, petArtRoot, petCareSmooth } from "@/lib/pets";
 
@@ -143,6 +143,7 @@ export function PetAura({
   hidePet = false,
   petNo = 1,
   eggScene = false,
+  instantScene = false,
   advance = null,
 }: {
   variation?: string;
@@ -153,6 +154,7 @@ export function PetAura({
   hidePet?: boolean;
   petNo?: number;
   eggScene?: boolean;
+  instantScene?: boolean;
   advance?: { from: number; video: HTMLVideoElement | null } | null;
 }) {
   const stage = petAgeStage(age);
@@ -165,9 +167,10 @@ export function PetAura({
   const petSrc = petAgePlaceholder(variation, age, petNo);
   const idleSrc = petIdleMedia(variation, age, petNo);
   const advancing = Boolean(advance);
-  const poster = useFadingImage(aura.poster, false, true, advancing);
-  const pet = useFadingImage(petSrc, false, false, advancing);
-  const stagePic = useFadingImage(petStageBackground(backdrop), false, true, advancing);
+  const snapScene = advancing || instantScene;
+  const poster = useFadingImage(aura.poster, false, true, snapScene);
+  const pet = useFadingImage(petSrc, false, false, snapScene);
+  const stagePic = useFadingImage(petStageBackground(backdrop), false, true, snapScene);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const idleRef = useRef<HTMLVideoElement>(null);
@@ -175,8 +178,9 @@ export function PetAura({
   const [videoReady, setVideoReady] = useState(false);
   const [idleReady, setIdleReady] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
-  const phoneFilms = useSyncExternalStore(subscribePhoneFilms, petFilmNeedsStack, () => true);
+  const phoneFilms = useSyncExternalStore(subscribePhoneFilms, petFilmIsPhone, () => true);
   const holdStill = still || (compact && phoneFilms);
+  const [auraSrc, setAuraSrc] = useState(aura.video);
 
   useEffect(() => {
     setReduceMotion(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -213,6 +217,14 @@ export function PetAura({
 
   useEffect(() => {
     setVideoReady(false);
+    setAuraSrc(aura.video);
+    let live = true;
+    void ensurePetFilm(aura.video).then((url) => {
+      if (live) setAuraSrc(url);
+    });
+    return () => {
+      live = false;
+    };
   }, [aura.video]);
 
   useEffect(() => {
@@ -224,7 +236,7 @@ export function PetAura({
     if (!video || !playVideo) return;
     if (video.readyState >= 2) setVideoReady(true);
     void video.play().catch(() => {});
-  }, [playVideo, aura.video]);
+  }, [playVideo, aura.video, auraSrc]);
 
   useEffect(() => {
     const video = idleRef.current;
@@ -386,7 +398,7 @@ export function PetAura({
             key={aura.video}
             ref={videoRef}
             className={`pet-master-aura-video${videoReady ? " is-ready" : ""}`}
-            src={aura.video}
+            src={auraSrc}
             poster={poster.current}
             muted
             loop

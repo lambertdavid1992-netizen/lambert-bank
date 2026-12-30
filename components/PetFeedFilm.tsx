@@ -197,15 +197,21 @@ export function PetFeedFilm({
   variation,
   kind = "feed",
   petNo = 1,
+  armed = true,
+  freeze = false,
   onReady,
   onDone,
+  onFail,
 }: {
   age: number;
   variation: string;
   kind?: PetCareFilmKind;
   petNo?: number;
+  armed?: boolean;
+  freeze?: boolean;
   onReady?: (video: HTMLVideoElement | null) => void;
   onDone: () => void;
+  onFail?: () => void;
 }) {
   const done = useRef(false);
   const ready = useRef(false);
@@ -223,8 +229,10 @@ export function PetFeedFilm({
   const tallFilm = (root === "plays" || root === "trains") && petArtRoot(petNo) === "/pets";
   const tallClass = !tallFilm ? "" : folder === "legendary" ? (root === "plays" ? " is-higher" : " is-tall") : folder === "apocalyptic" ? " is-taller" : root === "plays" && folder === "infant" ? " is-lower" : root === "plays" && folder === "archaic" ? " is-wide" : "";
 
+  const armedNow = useRef(armed);
+  armedNow.current = armed;
   const close = () => {
-    if (done.current) return;
+    if (!armedNow.current || done.current) return;
     done.current = true;
     finish.current();
   };
@@ -243,29 +251,39 @@ export function PetFeedFilm({
   };
 
   useEffect(() => {
+    if (!armed) {
+      done.current = false;
+      return;
+    }
+    if (ready.current) show.current?.(filmVideo.current);
     const fallback = window.setTimeout(close, CARE_MS + 4000);
     return () => {
       window.clearTimeout(fallback);
       window.cancelAnimationFrame(hideIdle.current);
     };
-  }, []);
+  }, [armed]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !armed) return;
     const timer = window.setTimeout(close, CARE_MS + 600);
     return () => window.clearTimeout(timer);
-  }, [visible]);
+  }, [visible, armed]);
 
   return (
     <span className={`pet-stage-fit is-care-film${petCareSmooth(petNo) ? " is-smooth" : ""}`} style={petStageFitStyle(age)}>
       <PetFilm
         src={petCareFilmSrc(kind, age, variation, petNo)}
         videoRef={filmVideo}
-        className={`pet-master-hatchling pet-hatchling-feed${tallClass}${petFilmClass(petNo, `${root}/${folder}`)}${visible ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        className={`pet-master-hatchling pet-hatchling-feed${tallClass}${petFilmClass(petNo, `${root}/${folder}`)}${visible && (armed || freeze) ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
         syncStart
+        hold={!armed && !freeze}
+        freeze={freeze}
         onReady={markReady}
         onEnded={close}
-        onError={close}
+        onError={() => {
+          close();
+          if (!armedNow.current) onFail?.();
+        }}
       />
     </span>
   );
