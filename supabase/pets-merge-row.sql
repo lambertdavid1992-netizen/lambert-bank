@@ -438,7 +438,7 @@ begin
       and points > public.deez_pet_total(pet_no, variation)
   ) then
     update public.pet_collection
-    set points = points * 5 / 6
+    set points = copies * public.deez_pet_total(pet_no, variation)
     where (pet_no between 1 and 11 and variation = 6)
        or (pet_no = 12 and variation = 1);
 
