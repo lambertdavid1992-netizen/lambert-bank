@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
 import { petFilmNeedsStack, petMediaUrl } from "@/lib/petFilm";
 import { petStageFitStyle } from "@/lib/petStageFit";
-import { PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
+import { PET_EMBER_NO, PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
 
 function subscribePhoneFilm() {
   return () => {};
@@ -128,6 +128,7 @@ function petSfx(path: string, petNo = 1) {
   if (petNo === PET_VENOMAX_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/venomax/"));
   if (petNo === PET_GLIMMER_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/glimmer/"));
   if (petNo === PET_SCOUTER_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/scouter/"));
+  if (petNo === PET_EMBER_NO) return petMediaUrl(path.replace("/sfx/", "/sfx/ember/"));
   return petMediaUrl(path);
 }
 

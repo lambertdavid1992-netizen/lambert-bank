@@ -158,6 +158,7 @@ export function PetHighlightReel({
   const level = clip.kind === "level";
   const auraAge = hatch ? 0 : level ? (clip.fromAge ?? 0) + 1 : clip.age;
   const advance = level && levelVideo ? { from: clip.fromAge ?? 0, video: levelVideo } : null;
+  const sceneAge = hatch ? 0 : level && !advance ? (clip.fromAge ?? 0) : auraAge;
 
   return (
     <div
@@ -180,7 +181,7 @@ export function PetHighlightReel({
           <PetAura
             variation={look.variation.name}
             age={auraAge}
-            stageAge={auraAge}
+            stageAge={sceneAge}
             petNo={petNo}
             hidePet
             eggScene={hatch}

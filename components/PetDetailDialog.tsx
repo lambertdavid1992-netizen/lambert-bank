@@ -73,7 +73,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
     if (finale) {
       preloadEffect(petFinaleSound(pet.petNo));
       const look = petLook(pet.petNo, pet.variation);
-      if (look) preloadPetLevelFilm({ variation: look.variation.name, petNo: pet.petNo, end: true });
+      if (look) preloadPetLevelFilm({ variation: look.variation.name, petNo: pet.petNo, end: true, urgent: true });
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();

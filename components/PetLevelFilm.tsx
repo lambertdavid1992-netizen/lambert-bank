@@ -5,7 +5,7 @@ import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
 import { petFilmNeedsStack, petMediaUrl, preloadPetFilm } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petLevelTransform, petStageFitStyle } from "@/lib/petStageFit";
-import { PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
+import { PET_EMBER_NO, PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
 
 function subscribePhoneFilm() {
   return () => {};
@@ -38,8 +38,9 @@ export function preloadPetLevelFilm(options: {
   hatch?: boolean;
   end?: boolean;
   petNo?: number;
+  urgent?: boolean;
 }) {
-  preloadPetFilm(petLevelFilmSrc(options));
+  preloadPetFilm(petLevelFilmSrc(options), options.urgent);
 }
 
 export function PetLevelFilm({
@@ -79,7 +80,7 @@ export function PetLevelFilm({
   const hideIdle = useRef(0);
   const folder = hatch ? "hatch" : end ? "11-end" : `${fromAge ?? 0}-${(fromAge ?? 0) + 1}`;
   const longPinka = petNo === PET_PINKA_NO && (folder === "9-10" || folder === "11-end");
-  const holdMs = longPinka ? 4040 : end ? (petNo === PET_PINKA_NO || petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO || petNo === PET_GLIMMER_NO || petNo === PET_SCOUTER_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
+  const holdMs = longPinka ? 4040 : end ? (petNo === PET_PINKA_NO || petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO || petNo === PET_GLIMMER_NO || petNo === PET_SCOUTER_NO || petNo === PET_EMBER_NO ? LEVEL_MS : END_MS) : LEVEL_MS;
 
   const armedNow = useRef(armed);
   armedNow.current = armed;

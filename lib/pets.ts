@@ -230,6 +230,7 @@ export const PET_IRON_CLAW_NO = 3;
 export const PET_VENOMAX_NO = 4;
 export const PET_GLIMMER_NO = 5;
 export const PET_SCOUTER_NO = 6;
+export const PET_EMBER_NO = 7;
 
 export function petArtRoot(petNo = 1) {
   if (petNo === PET_PINKA_NO) return "/pets/pinka";
@@ -237,10 +238,11 @@ export function petArtRoot(petNo = 1) {
   if (petNo === PET_VENOMAX_NO) return "/pets/venomax";
   if (petNo === PET_GLIMMER_NO) return "/pets/glimmer";
   if (petNo === PET_SCOUTER_NO) return "/pets/scouter";
+  if (petNo === PET_EMBER_NO) return "/pets/ember";
   return "/pets";
 }
 
-/** Iron Claw art carries a 16px margin, Venomax art a 64px margin, Glimmer art a 144px margin, and Scouter art a 96px margin, around the 512 stage canvas so motion is never clipped. */
+/** Iron Claw art carries a 16px margin, Venomax art a 64px margin, Glimmer art a 144px margin, and Scouter and Ember art a 96px margin, around the 512 stage canvas so motion is never clipped. */
 export function petTintClass(petNo = 1) {
   if (petNo === 13) return " is-tint-green";
   if (petNo === 14) return " is-tint-blue";
@@ -255,6 +257,7 @@ export function petArtClass(petNo = 1) {
   if (petNo === PET_VENOMAX_NO) return " is-venomax-room";
   if (petNo === PET_GLIMMER_NO) return " is-glimmer-room";
   if (petNo === PET_SCOUTER_NO) return " is-scouter-room";
+  if (petNo === PET_EMBER_NO) return " is-ember-room";
   return petTintClass(petNo);
 }
 
@@ -267,7 +270,7 @@ export function petFilmClass(petNo: number, film: string) {
 }
 
 export function petCareSmooth(petNo = 1) {
-  return petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO || petNo === PET_GLIMMER_NO || petNo === PET_SCOUTER_NO;
+  return petNo === PET_IRON_CLAW_NO || petNo === PET_VENOMAX_NO || petNo === PET_GLIMMER_NO || petNo === PET_SCOUTER_NO || petNo === PET_EMBER_NO;
 }
 
 export function petByNumber(petNo: number) {
