@@ -1,4 +1,4 @@
-export const PET_MEDIA_VERSION = "20261230";
+export const PET_MEDIA_VERSION = "20261231";
 
 export function petMediaUrl(src: string) {
   if (!src || src.startsWith("blob:") || src.startsWith("data:")) return src;
@@ -77,6 +77,11 @@ export function peekPetFilmSrc(filmSrc: string) {
   return hit.url;
 }
 
+export function petFilmWarming(filmSrc: string) {
+  if (typeof window === "undefined" || !filmSrc) return false;
+  return warmingFilms.has(petFilmPlaySrc(filmSrc));
+}
+
 function pumpWarmQueue() {
   while (activeWarms < MAX_WARM_JOBS && warmQueue.length) {
     const next = warmQueue.shift();
@@ -85,7 +90,7 @@ function pumpWarmQueue() {
 }
 
 /** Fetch a pet film into memory so the next play can start from a local copy. */
-export function ensurePetFilm(filmSrc: string) {
+export function ensurePetFilm(filmSrc: string, urgent = false) {
   if (typeof window === "undefined" || !filmSrc) return Promise.resolve(filmSrc);
   const src = petFilmPlaySrc(filmSrc);
   const hit = peekPetFilmSrc(src);
@@ -116,14 +121,15 @@ export function ensurePetFilm(filmSrc: string) {
         });
     };
     if (activeWarms < MAX_WARM_JOBS) start();
+    else if (urgent) warmQueue.unshift(start);
     else warmQueue.push(start);
   });
   warmingFilms.set(src, job);
   return job;
 }
 
-export function preloadPetFilm(filmSrc: string) {
-  void ensurePetFilm(filmSrc);
+export function preloadPetFilm(filmSrc: string, urgent = false) {
+  void ensurePetFilm(filmSrc, urgent);
 }
 
 /** Shared loop clock so collection idles and auras move together. */

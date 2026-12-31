@@ -189,7 +189,7 @@ function CollectionFace({
     <div ref={faceRef} className="bg-white text-center">
       {menu ? <CollectionBar name={pet.name} variation={variation.name} /> : <PetCardTitle name={pet.name} variation={variation.name} large={large} />}
       <div className={`relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black px-2 ${menu ? "" : "mt-0.5"}`}>
-        <PetAura variation={variation.name} age={11} compact={!large} petNo={petNo} />
+        <PetAura variation={variation.name} age={11} compact={!large} petNo={petNo} collection={menu} />
         <span className={`absolute bottom-1.5 left-1.5 z-10 rounded bg-white/85 px-1 py-0.5 font-black leading-none text-blue-600 ${large ? "text-xs" : "text-[10px]"}`}>
           x{formatCarePoints(points)}
         </span>

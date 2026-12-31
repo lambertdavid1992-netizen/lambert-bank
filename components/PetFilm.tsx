@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type Ref } from "react";
-import { petFilmIsWebm, petFilmNeedsStack, petStackSrc, peekPetFilmSrc, syncPetLoop } from "@/lib/petFilm";
+import { ensurePetFilm, petFilmIsWebm, petFilmNeedsStack, petFilmWarming, petStackSrc, peekPetFilmSrc, syncPetLoop } from "@/lib/petFilm";
 
 function subscribePetFilm() {
   return () => {};
@@ -156,6 +156,7 @@ function StackedPetFilm({
   hold = false,
   freeze = false,
   syncLoop = false,
+  preload = "auto",
   videoRef,
   onReady,
   onEnded,
@@ -168,6 +169,7 @@ function StackedPetFilm({
   hold?: boolean;
   freeze?: boolean;
   syncLoop?: boolean;
+  preload?: "auto" | "metadata" | "none";
   videoRef?: Ref<HTMLVideoElement>;
   onReady?: () => void;
   onEnded?: () => void;
@@ -329,7 +331,7 @@ function StackedPetFilm({
         loop={loop}
         playsInline
         autoPlay={!syncStart && !hold && !freeze}
-        preload="auto"
+        preload={preload}
         disablePictureInPicture
       />
       <canvas ref={canvasEl} className={className} aria-hidden="true" />
@@ -395,10 +397,26 @@ function useHoldPlay(hold: boolean, freeze: boolean, videoRef: { current: HTMLVi
 
 function useResolvedFilmSrc(src: string, stacked: boolean) {
   const playSrc = stacked && petFilmIsWebm(src) ? petStackSrc(src) : src;
-  const [resolved, setResolved] = useState(() => peekPetFilmSrc(playSrc) ?? playSrc);
+  const [resolved, setResolved] = useState(() => peekPetFilmSrc(playSrc) ?? (petFilmWarming(playSrc) ? "" : playSrc));
 
   useEffect(() => {
-    setResolved(peekPetFilmSrc(playSrc) ?? playSrc);
+    const warmed = peekPetFilmSrc(playSrc);
+    if (warmed) {
+      setResolved(warmed);
+      return;
+    }
+    if (!petFilmWarming(playSrc)) {
+      setResolved(playSrc);
+      return;
+    }
+    let cancel = false;
+    setResolved("");
+    void ensurePetFilm(playSrc).then((url) => {
+      if (!cancel) setResolved(url);
+    });
+    return () => {
+      cancel = true;
+    };
   }, [playSrc]);
 
   return resolved;
@@ -412,6 +430,7 @@ export function PetFilm({
   hold = false,
   freeze = false,
   syncLoop = false,
+  preload = "auto",
   videoRef,
   onReady,
   onEnded,
@@ -424,6 +443,7 @@ export function PetFilm({
   hold?: boolean;
   freeze?: boolean;
   syncLoop?: boolean;
+  preload?: "auto" | "metadata" | "none";
   videoRef?: Ref<HTMLVideoElement>;
   onReady?: () => void;
   onEnded?: () => void;
@@ -446,7 +466,7 @@ export function PetFilm({
 
   useHoldPlay(hold, freeze, nativeVideo, playSrc, syncLoop);
 
-  if (!client) return null;
+  if (!client || !playSrc) return null;
 
   if (useStack) {
     return (
@@ -459,6 +479,7 @@ export function PetFilm({
         hold={hold}
         freeze={freeze}
         syncLoop={syncLoop}
+        preload={preload}
         videoRef={videoRef}
         onReady={onReady}
         onEnded={onEnded}
@@ -508,7 +529,7 @@ export function PetFilm({
       loop={loop}
       playsInline
       autoPlay={!syncStart && !hold && !freeze}
-      preload="auto"
+      preload={preload}
       onPlaying={() => {
         onReady?.();
       }}

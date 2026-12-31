@@ -539,6 +539,11 @@ img[src*="/notoemoji/"],
   }
 }
 
+.pet-collection-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28rem;
+}
+
 .pet-master-aura {
   position: absolute;
   inset: 0;
@@ -707,6 +712,14 @@ img[src*="/notoemoji/"],
 }
 
 .pet-master-hatchling.is-scouter-room {
+  top: -18.75%;
+  left: -18.75%;
+  width: 137.5%;
+  height: 137.5%;
+  max-width: none;
+}
+
+.pet-master-hatchling.is-ember-room {
   top: -18.75%;
   left: -18.75%;
   width: 137.5%;

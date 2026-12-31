@@ -61,6 +61,7 @@ import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { PetAgeLabel } from "@/components/PetAgeLabel";
 import { PetHighlightReel, PetReelButton } from "@/components/PetHighlightReel";
+import { petStageSrc } from "@/lib/petStageFit";
 
 function ShamrockIcon({ className }: { className?: string }) {
   return (
@@ -435,6 +436,13 @@ export default function PetsPage() {
     if (!petsTabReady.current) return;
     writePetsTab(petsTab, tradeSide);
   }, [petsTab, tradeSide]);
+
+  useEffect(() => {
+    if (petsTab !== "collections") return;
+    const stage = new Image();
+    stage.fetchPriority = "high";
+    stage.src = petStageSrc(11);
+  }, [petsTab]);
 
   useEffect(() => {
     let alive = true;
@@ -1085,7 +1093,7 @@ export default function PetsPage() {
             const canMergeSecret = ownsSecretRecipe(collectionRows, petNo);
             const cards = [...pet.variations, secret];
             return (
-              <div key={pet.id} className="border-t border-gray-200 pt-4">
+              <div key={pet.id} className="pet-collection-row border-t border-gray-200 pt-4">
                 <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                   {cards.map((variation, variationIndex) => {
                     const variationNo = variationIndex < pet.variations.length ? variationIndex + 1 : PET_SECRET_VARIATION;
@@ -1182,7 +1190,7 @@ export default function PetsPage() {
               </div>
             );
           })}
-          <div className="border-t border-gray-200 pt-4">
+          <div className="pet-collection-row border-t border-gray-200 pt-4">
             <div className="mx-auto max-w-[12rem] overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
               <div data-card-menu="" className="relative select-none [-webkit-touch-callout:none]">
                 <button
@@ -1250,7 +1258,7 @@ export default function PetsPage() {
               </div>
             )}
           </div>
-          <div className="border-t border-gray-200 pt-4">
+          <div className="pet-collection-row border-t border-gray-200 pt-4">
             <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {MERGE_PETS.map((pet) => {
                 const petNo = petNumber(pet.id);
