@@ -11,25 +11,34 @@ export const PET_CARE_LABEL: Record<PetCareAction, string> = {
   train: "Train",
 };
 
-function CareGlyph({ className, children }: { className?: string; children: ReactNode }) {
+// Centres each glyph and gives them the same visual size: [scale, centre x, centre y].
+const EVEN: Record<PetCareAction, [number, number, number]> = {
+  water: [0.98, 12, 11.05],
+  feed: [0.77, 11.51, 12],
+  play: [0.9, 12, 12],
+  train: [1.23, 12, 12],
+};
+
+function CareGlyph({ className, fit, children }: { className?: string; fit?: [number, number, number]; children: ReactNode }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {children}
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={fit ? 2 / fit[0] : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {fit ? <g transform={`translate(12 12) scale(${fit[0]}) translate(${-fit[1]} ${-fit[2]})`}>{children}</g> : children}
     </svg>
   );
 }
 
-export function PetCareGlyph({ action, className = "h-4 w-4" }: { action: PetCareAction; className?: string }) {
+export function PetCareGlyph({ action, className = "h-4 w-4", even = false }: { action: PetCareAction; className?: string; even?: boolean }) {
+  const fit = even ? EVEN[action] : undefined;
   if (action === "water") {
     return (
-      <CareGlyph className={className}>
+      <CareGlyph className={className} fit={fit}>
         <path d="M12 3.2S6.5 9.4 6.5 13.4a5.5 5.5 0 0 0 11 0C17.5 9.4 12 3.2 12 3.2Z" />
       </CareGlyph>
     );
   }
   if (action === "feed") {
     return (
-      <CareGlyph className={className}>
+      <CareGlyph className={className} fit={fit}>
         <path d="M16.4 13.7A6.5 6.5 0 1 0 6.28 6.6c-1.1 3.13-.78 3.9-3.18 6.08A3 3 0 0 0 5 18c4 0 8.4-1.8 11.4-4.3" />
         <path d="m18.5 6 2.19 4.5a6.48 6.48 0 0 1-2.29 7.2C15.4 20.2 11 22 7 22a3 3 0 0 1-2.68-1.66L2.4 16.5" />
         <circle cx="12.5" cy="8.5" r="2.5" />
@@ -38,7 +47,7 @@ export function PetCareGlyph({ action, className = "h-4 w-4" }: { action: PetCar
   }
   if (action === "play") {
     return (
-      <CareGlyph className={className}>
+      <CareGlyph className={className} fit={fit}>
         <line x1="6" x2="10" y1="11" y2="11" />
         <line x1="8" x2="8" y1="9" y2="13" />
         <line x1="15" x2="15.01" y1="12" y2="12" />
@@ -48,7 +57,7 @@ export function PetCareGlyph({ action, className = "h-4 w-4" }: { action: PetCar
     );
   }
   return (
-    <CareGlyph className={className}>
+    <CareGlyph className={className} fit={fit}>
       <path d="M4.5 9.5v5" />
       <path d="M7 8v8" />
       <path d="M17 8v8" />

@@ -1,7 +1,9 @@
 "use client";
 
+import { Multiplier } from "@/components/Multiplier";
 import { useEffect, useMemo, useRef, useState } from "react";
 import RecipientLookup from "@/components/RecipientLookup";
+import { CARD_WINDOW_MAIN, PetCardWindow } from "@/components/PetCardWindow";
 import { PetTradeFace } from "@/components/PetCollectionArt";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { openSiteNotice } from "@/components/SiteNotice";
@@ -74,6 +76,7 @@ export function PetTradeDialog({
   const [qty, setQty] = useState<Record<string, number>>({});
   const [step, setStep] = useState<"pets" | "price">("pets");
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [belowRetail, setBelowRetail] = useState(false);
   const [detail, setDetail] = useState<PetDetailView | null>(null);
   const social = Boolean(roomId);
@@ -93,6 +96,7 @@ export function PetTradeDialog({
         .map((row) => ({ petNo: row.pet_no, variation: row.variation, copies: row.copies, points: row.points }))
         .sort((a, b) => a.petNo - b.petNo || a.variation - b.variation);
       setOwned(rows);
+      setLoaded(true);
       if (petNo && variation) setQty({ [`${petNo}-${variation}`]: 1 });
     })();
     return () => {
@@ -149,11 +153,100 @@ export function PetTradeDialog({
     onClose();
   };
 
+  const priceForm = (
+    <>
+      {!social && !recipient && <RecipientLookup value={to} onChange={setTo} currentUsername={viewer} />}
+      {social && (
+        <p className="text-xs font-medium leading-relaxed text-gray-700">
+          This sale is posted in the room. The first person to accept it buys the pets.
+        </p>
+      )}
+      <label className="block text-xs font-bold text-gray-800">
+        Trading price
+        <div className="relative mt-1">
+          <span className="absolute left-3 top-2 font-semibold text-gray-500">$</span>
+          <input
+            ref={priceRef}
+            type="number"
+            step="0.01"
+            min="0.01"
+            value={salePrice}
+            onChange={(event) => {
+              event.target.setCustomValidity("");
+              setSalePrice(event.target.value);
+            }}
+            placeholder="0.00"
+            className="w-full rounded border border-gray-300 py-2 pl-7 pr-3 font-mono text-sm text-black focus:border-brand focus:outline-none"
+          />
+        </div>
+      </label>
+    </>
+  );
+  const belowRetailWarning = belowRetail && (
+        <div className="fixed inset-0 z-[100002] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+            <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
+              <h3 className="text-base font-bold text-white">Below value</h3>
+              <button type="button" onClick={() => setBelowRetail(false)} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
+                ✕
+              </button>
+            </div>
+            <div className="h-1 bg-brand" />
+            <div className="space-y-3 p-5">
+              <p className="text-xs font-medium leading-relaxed text-gray-700">
+                These pets have a total value of {formatRetail(retailCents)}. Your trading price is below that value.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setBelowRetail(false);
+                  void send(true);
+                }}
+                className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
+              >
+                Send trade anyway
+              </button>
+              <button type="button" onClick={() => setBelowRetail(false)} className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800">
+                Change trading price
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+
+  if (petNo && variation) {
+    const one = owned[0];
+    return (
+      <PetCardWindow
+        title={step === "pets" ? "Trade pet" : "Trading price"}
+        petNo={petNo}
+        variation={variation}
+        copies={one?.copies ?? 0}
+        take={selectedCount}
+        loaded={loaded}
+        valueLabel="Retail value"
+        busy={busy}
+        onTake={step === "pets" && one ? (next) => setTake(one, next) : undefined}
+        onClose={onClose}
+        onBack={step === "price" ? () => setStep("pets") : undefined}
+        action={step === "pets" ? (
+          <button type="button" disabled={selectedCount < 1} onClick={() => setStep("price")} className={CARD_WINDOW_MAIN}>Proceed</button>
+        ) : (
+          <button type="button" disabled={busy} onClick={() => void send()} className={CARD_WINDOW_MAIN}>Send trade</button>
+        )}
+        extra={belowRetailWarning}
+      >
+        {step === "price" && priceForm}
+      </PetCardWindow>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
       <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
         <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
-          <h3 className="text-base font-bold text-white">{step === "pets" ? (onlyOne ? "Trade pet" : "Trade pets") : "Selling price"}</h3>
+          <h3 className="text-base font-bold text-white">{step === "pets" ? (onlyOne ? "Trade pet" : "Trade pets") : "Trading price"}</h3>
           <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
             ✕
           </button>
@@ -165,15 +258,16 @@ export function PetTradeDialog({
               <p className="text-xs font-medium leading-relaxed text-gray-700">
                 {onlyOne ? "Choose how many to trade." : "Choose the pets and how many to trade."} {selectedCount} selected.
               </p>
-              <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(9rem,45%),12rem))] gap-3">
                 {owned.map((row) => {
                   const take = qty[`${row.petNo}-${row.variation}`] || 0;
                   return (
-                    <div key={`${row.petNo}-${row.variation}`} className={`overflow-hidden rounded-lg border bg-white shadow-xs ${take > 0 ? "border-brand" : "border-gray-200"}`}>
+                    <div key={`${row.petNo}-${row.variation}`} className={`min-w-0 rounded-xl border-2 bg-white p-1 ${take > 0 ? "border-brand" : "border-transparent"}`}>
                       <button
                         type="button"
                         className="block w-full cursor-pointer text-left"
                         onClick={() => setDetail({
+                          trade: true,
                           petNo: row.petNo,
                           variation: row.variation,
                           age: 11,
@@ -196,13 +290,14 @@ export function PetTradeDialog({
             </>
           ) : (
             <>
-              <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(9rem,45%),12rem))] gap-3">
                 {selected.map((row) => (
-                  <div key={`${row.petNo}-${row.variation}`} className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
+                  <div key={`${row.petNo}-${row.variation}`} className="min-w-0">
                     <button
                       type="button"
                       className="block w-full cursor-pointer text-left"
                       onClick={() => setDetail({
+                          trade: true,
                         petNo: row.petNo,
                         variation: row.variation,
                         age: 11,
@@ -222,33 +317,9 @@ export function PetTradeDialog({
               </div>
               <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-800">
                 <p className="text-money">Value: {formatRetail(retailCents)}</p>
-                <p className="text-blue-600">Multiplier: x{formatCarePoints(retailMultiplier)}</p>
+                <p className="text-blue-600">Multiplier: <Multiplier value={formatCarePoints(retailMultiplier)} /></p>
               </div>
-              {!social && !recipient && <RecipientLookup value={to} onChange={setTo} currentUsername={viewer} />}
-              {social && (
-                <p className="text-xs font-medium leading-relaxed text-gray-700">
-                  This sale is posted in the room. The first person to accept it buys the pets.
-                </p>
-              )}
-              <label className="block text-xs font-bold text-gray-800">
-                Selling price
-                <div className="relative mt-1">
-                  <span className="absolute left-3 top-2 font-semibold text-gray-500">$</span>
-                  <input
-                    ref={priceRef}
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={salePrice}
-                    onChange={(event) => {
-                      event.target.setCustomValidity("");
-                      setSalePrice(event.target.value);
-                    }}
-                    placeholder="0.00"
-                    className="w-full rounded border border-gray-300 py-2 pl-7 pr-3 font-mono text-sm text-black focus:border-brand focus:outline-none"
-                  />
-                </div>
-              </label>
+              {priceForm}
             </>
           )}
         </div>
@@ -283,38 +354,7 @@ export function PetTradeDialog({
         </div>
       </div>
       {detail && <PetDetailDialog pet={detail} onClose={() => setDetail(null)} />}
-      {belowRetail && (
-        <div className="fixed inset-0 z-[100002] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
-            <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
-              <h3 className="text-base font-bold text-white">Below value</h3>
-              <button type="button" onClick={() => setBelowRetail(false)} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
-                ✕
-              </button>
-            </div>
-            <div className="h-1 bg-brand" />
-            <div className="space-y-3 p-5">
-              <p className="text-xs font-medium leading-relaxed text-gray-700">
-                These pets have a total value of {formatRetail(retailCents)}. Your selling price is below that value.
-              </p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setBelowRetail(false);
-                  void send(true);
-                }}
-                className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
-              >
-                Send trade anyway
-              </button>
-              <button type="button" onClick={() => setBelowRetail(false)} className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800">
-                Change selling price
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {belowRetailWarning}
     </div>
   );
 }

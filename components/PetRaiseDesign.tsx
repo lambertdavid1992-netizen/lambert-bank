@@ -51,7 +51,7 @@ export function PetRaiseXp({
       className="pointer-events-none absolute left-1/2 z-10 flex w-[42%] -translate-x-1/2 flex-col whitespace-nowrap"
       style={{ top: xpTop(petStageFootTop(from ?? stage)) }}
     >
-      <CareXpBar count={count} total={total} className="w-full shadow-sm" />
+      <CareXpBar count={count} total={total} className="pet-raise-xp w-full shadow-sm" />
     </span>
   );
 }

@@ -545,21 +545,27 @@ img[src*="/notoemoji/"],
 }
 
 .pet-fan-deck {
+  --deck-col: min(12rem, calc((100% - 1.5rem) / 3 - 0.01px));
   display: grid;
-  grid-template-columns: repeat(auto-fill, 12rem);
+  grid-template-columns: repeat(auto-fill, var(--deck-col));
   justify-content: start;
   align-items: start;
-  column-gap: 0.1875rem;
-  row-gap: 0.1875rem;
+  column-gap: 0.75rem;
+  row-gap: 0.75rem;
   width: 100%;
   min-width: 0;
   padding: 0.15rem 0.15rem 0.35rem;
 }
 
+.pet-fan-deck > * {
+  width: 100%;
+  min-width: 0;
+}
+
 .pet-fan-card {
   position: relative;
-  width: 12rem;
-  height: 16rem;
+  width: 100%;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
   border: 1px solid #000;
   border-radius: 0.55rem;
@@ -593,11 +599,38 @@ img[src*="/notoemoji/"],
 
 .pet-fan-card > button:first-child {
   display: block;
-  width: 12rem;
-  min-width: 12rem;
-  height: 16rem;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
   padding: 0;
   line-height: 0;
+}
+
+/* Wide enough for the card at full height, once the header and details are taken out. */
+.pet-detail-window {
+  max-width: max(28rem, calc((100dvh - 15rem) * 0.75 + 2rem));
+}
+
+.pet-detail-stage {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  container-type: size;
+}
+
+.pet-fan-card.pet-detail-card {
+  flex: none;
+  width: min(100cqw, 75cqh);
+  height: auto;
+  margin-inline: auto;
+  touch-action: auto;
+}
+
+.pet-collectible-action:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 .pet-fan-card.is-dragging {
@@ -606,6 +639,61 @@ img[src*="/notoemoji/"],
 
 .pet-fan-card.is-drop-target > button {
   opacity: 0.35;
+}
+
+.pet-fan-card.is-flipping > button:first-child {
+  animation: pet-card-flip-out 0.3s ease-in forwards;
+}
+
+.pet-fan-card.is-revealing > button:first-child {
+  animation: pet-card-flip-in 0.35s ease-out backwards;
+}
+
+.pet-fan-card.is-revealing > .pet-collectible-action {
+  animation: pet-card-actions-in 0.2s ease-out 0.25s backwards;
+}
+
+@keyframes pet-card-flip-out {
+  from { transform: perspective(900px) rotateY(0deg); }
+  to { transform: perspective(900px) rotateY(90deg) scale(1.06); }
+}
+
+@keyframes pet-card-flip-in {
+  from { transform: perspective(900px) rotateY(-90deg) scale(1.06); }
+  to { transform: perspective(900px) rotateY(0deg); }
+}
+
+@keyframes pet-card-actions-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-fan-card.is-flipping > button:first-child,
+  .pet-fan-card.is-revealing > button:first-child,
+  .pet-fan-card.is-revealing > .pet-collectible-action {
+    animation: none;
+  }
+}
+
+.pet-drop-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--color-brand);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+.pet-drop-line.is-before {
+  left: -8px;
+}
+
+.pet-drop-line.is-after {
+  right: -8px;
 }
 
 .pet-drop-preview {
@@ -621,7 +709,7 @@ img[src*="/notoemoji/"],
 .pet-drag-card {
   position: fixed;
   z-index: 100002;
-  width: 12rem;
+  width: min(12rem, calc((100vw - 5rem) / 3));
   pointer-events: none;
   overflow: hidden;
   border: 1px solid #000;
@@ -637,6 +725,12 @@ img[src*="/notoemoji/"],
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+
+@media (max-width: 639.98px) {
+  .pet-fan-deck {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .pet-collectible {
@@ -675,141 +769,141 @@ img[src*="/notoemoji/"],
 .pet-collectible,
 .pet-fan-card:has(.pet-collectible) {
   --art-l: 9.64%; --art-t: 15.04%; --art-w: 80.86%; --art-h: 56.05%;
-  --age-l: 8.33%; --age-t: 4.69%; --age-w: 13.93%; --age-h: 10.16%;
-  --name-l: 25.33%; --name-t: 6.93%; --name-w: 65.42%; --name-h: 6.74%;
-  --mult-l: 5.60%; --mult-t: 72.12%; --mult-w: 40.76%; --mult-h: 8.25%;
-  --value-l: 53.65%; --value-t: 72.12%; --value-w: 40.76%; --value-h: 8.25%;
-  --var-l: 43.88%; --var-t: 77.73%; --var-w: 12.37%; --var-h: 8.98%;
-  --b1-l: 6.38%; --b1-t: 84.45%; --b1-w: 17.84%; --b1-h: 8.04%;
-  --b2-l: 25.91%; --b2-t: 84.45%; --b2-w: 17.45%; --b2-h: 8.04%;
-  --b3-l: 56.77%; --b3-t: 84.45%; --b3-w: 17.45%; --b3-h: 8.04%;
-  --b4-l: 75.91%; --b4-t: 84.45%; --b4-w: 17.58%; --b4-h: 8.04%;
+  --age-l: 8.33%; --age-t: 4.79%; --age-w: 13.93%; --age-h: 10.06%;
+  --name-l: 27.43%; --name-t: 7.03%; --name-w: 61.82%; --name-h: 6.74%;
+  --mult-l: 9.70%; --mult-t: 72.27%; --mult-w: 31.55%; --mult-h: 8.20%;
+  --value-l: 58.75%; --value-t: 72.27%; --value-w: 31.55%; --value-h: 8.20%;
+  --var-l: 43.75%; --var-t: 77.93%; --var-w: 12.63%; --var-h: 8.79%;
+  --b1-l: 6.96%; --b1-t: 83.89%; --b1-w: 17.60%; --b1-h: 8.89%;
+  --b2-l: 26.04%; --b2-t: 83.89%; --b2-w: 17.45%; --b2-h: 8.89%;
+  --b3-l: 56.63%; --b3-t: 83.89%; --b3-w: 17.47%; --b3-h: 8.89%;
+  --b4-l: 75.65%; --b4-t: 83.89%; --b4-w: 17.45%; --b4-h: 8.89%;
 }
 
 .pet-collectible[data-frame="aqua"],
 .pet-fan-card:has(.pet-collectible[data-frame="aqua"]) {
   --art-l: 7.68%; --art-t: 14.16%; --art-w: 84.77%; --art-h: 57.52%;
-  --age-l: 5.60%; --age-t: 3.71%; --age-w: 14.45%; --age-h: 10.55%;
-  --name-l: 23.38%; --name-t: 5.47%; --name-w: 67.90%; --name-h: 7.23%;
-  --mult-l: 4.43%; --mult-t: 73.09%; --mult-w: 42.84%; --mult-h: 7.91%;
-  --value-l: 52.60%; --value-t: 73.09%; --value-w: 42.71%; --value-h: 7.91%;
-  --var-l: 44.66%; --var-t: 78.91%; --var-w: 10.68%; --var-h: 8.01%;
-  --b1-l: 4.43%; --b1-t: 85.06%; --b1-w: 19.40%; --b1-h: 8.54%;
-  --b2-l: 25.91%; --b2-t: 85.06%; --b2-w: 18.88%; --b2-h: 8.54%;
-  --b3-l: 55.08%; --b3-t: 85.06%; --b3-w: 19.27%; --b3-h: 8.54%;
-  --b4-l: 76.56%; --b4-t: 85.06%; --b4-w: 18.88%; --b4-h: 8.54%;
+  --age-l: 5.21%; --age-t: 3.52%; --age-w: 15.18%; --age-h: 10.74%;
+  --name-l: 25.37%; --name-t: 4.98%; --name-w: 65.40%; --name-h: 7.81%;
+  --mult-l: 7.96%; --mult-t: 72.85%; --mult-w: 35.46%; --mult-h: 8.30%;
+  --value-l: 56.53%; --value-t: 72.85%; --value-w: 35.48%; --value-h: 8.30%;
+  --var-l: 44.11%; --var-t: 78.52%; --var-w: 11.74%; --var-h: 8.69%;
+  --b1-l: 5.05%; --b1-t: 84.72%; --b1-w: 19.53%; --b1-h: 9.23%;
+  --b2-l: 24.97%; --b2-t: 84.72%; --b2-w: 19.53%; --b2-h: 9.23%;
+  --b3-l: 55.64%; --b3-t: 84.72%; --b3-w: 19.53%; --b3-h: 9.23%;
+  --b4-l: 75.61%; --b4-t: 84.72%; --b4-w: 19.53%; --b4-h: 9.23%;
 }
 
 .pet-collectible[data-frame="shadow"],
 .pet-fan-card:has(.pet-collectible[data-frame="shadow"]) {
   --art-l: 7.81%; --art-t: 13.18%; --art-w: 84.38%; --art-h: 57.91%;
-  --age-l: 5.86%; --age-t: 3.03%; --age-w: 15.23%; --age-h: 10.94%;
-  --name-l: 24.29%; --name-t: 5.66%; --name-w: 67.90%; --name-h: 6.35%;
-  --mult-l: 2.34%; --mult-t: 71.92%; --mult-w: 46.22%; --mult-h: 8.74%;
-  --value-l: 51.56%; --value-t: 71.92%; --value-w: 46.09%; --value-h: 8.74%;
-  --var-l: 42.58%; --var-t: 82.03%; --var-w: 14.97%; --var-h: 10.74%;
-  --b1-l: 2.60%; --b1-t: 84.36%; --b1-w: 18.23%; --b1-h: 8.13%;
-  --b2-l: 23.44%; --b2-t: 84.36%; --b2-w: 20.18%; --b2-h: 8.13%;
-  --b3-l: 56.40%; --b3-t: 84.36%; --b3-w: 20.20%; --b3-h: 8.13%;
-  --b4-l: 79.17%; --b4-t: 84.36%; --b4-w: 17.84%; --b4-h: 8.13%;
+  --age-l: 5.08%; --age-t: 2.83%; --age-w: 16.22%; --age-h: 11.28%;
+  --name-l: 25.98%; --name-t: 5.57%; --name-w: 64.96%; --name-h: 6.45%;
+  --mult-l: 7.34%; --mult-t: 71.88%; --mult-w: 36.37%; --mult-h: 8.79%;
+  --value-l: 56.43%; --value-t: 71.88%; --value-w: 35.86%; --value-h: 8.79%;
+  --var-l: 42.40%; --var-t: 81.93%; --var-w: 15.20%; --var-h: 10.74%;
+  --b1-l: 3.28%; --b1-t: 84.08%; --b1-w: 18.40%; --b1-h: 8.74%;
+  --b2-l: 23.01%; --b2-t: 84.08%; --b2-w: 17.00%; --b2-h: 8.74%;
+  --b3-l: 60.19%; --b3-t: 84.08%; --b3-w: 16.60%; --b3-h: 8.74%;
+  --b4-l: 78.30%; --b4-t: 84.08%; --b4-w: 18.13%; --b4-h: 8.74%;
 }
 
 .pet-collectible[data-frame="inferno"],
 .pet-fan-card:has(.pet-collectible[data-frame="inferno"]) {
   --art-l: 8.20%; --art-t: 13.67%; --art-w: 83.46%; --art-h: 57.71%;
-  --age-l: 5.86%; --age-t: 3.03%; --age-w: 15.62%; --age-h: 11.43%;
-  --name-l: 24.03%; --name-t: 5.08%; --name-w: 67.64%; --name-h: 7.52%;
-  --mult-l: 4.30%; --mult-t: 72.07%; --mult-w: 45.31%; --mult-h: 9.38%;
-  --value-l: 50.39%; --value-t: 72.07%; --value-w: 45.31%; --value-h: 9.38%;
-  --var-l: 43.36%; --var-t: 79.00%; --var-w: 13.28%; --var-h: 9.67%;
-  --b1-l: 4.17%; --b1-t: 85.11%; --b1-w: 18.23%; --b1-h: 8.40%;
-  --b2-l: 24.74%; --b2-t: 85.11%; --b2-w: 17.19%; --b2-h: 8.40%;
-  --b3-l: 58.33%; --b3-t: 85.11%; --b3-w: 16.93%; --b3-h: 8.40%;
-  --b4-l: 77.73%; --b4-t: 85.11%; --b4-w: 19.14%; --b4-h: 8.40%;
+  --age-l: 5.34%; --age-t: 2.88%; --age-w: 16.80%; --age-h: 11.67%;
+  --name-l: 26.07%; --name-t: 5.08%; --name-w: 65.05%; --name-h: 7.62%;
+  --mult-l: 7.67%; --mult-t: 71.88%; --mult-w: 35.39%; --mult-h: 9.67%;
+  --value-l: 56.81%; --value-t: 71.88%; --value-w: 35.53%; --value-h: 9.67%;
+  --var-l: 42.71%; --var-t: 78.76%; --var-w: 14.44%; --var-h: 9.91%;
+  --b1-l: 3.70%; --b1-t: 84.77%; --b1-w: 19.53%; --b1-h: 9.18%;
+  --b2-l: 24.28%; --b2-t: 84.77%; --b2-w: 17.84%; --b2-h: 9.18%;
+  --b3-l: 57.94%; --b3-t: 84.77%; --b3-w: 17.71%; --b3-h: 9.18%;
+  --b4-l: 76.96%; --b4-t: 84.77%; --b4-w: 19.43%; --b4-h: 9.18%;
 }
 
 .pet-collectible[data-frame="volt"],
 .pet-fan-card:has(.pet-collectible[data-frame="volt"]) {
   --art-l: 7.16%; --art-t: 13.87%; --art-w: 85.68%; --art-h: 58.01%;
-  --age-l: 5.08%; --age-t: 3.42%; --age-w: 14.45%; --age-h: 10.55%;
-  --name-l: 22.72%; --name-t: 4.79%; --name-w: 69.33%; --name-h: 7.91%;
-  --mult-l: 3.78%; --mult-t: 72.80%; --mult-w: 44.53%; --mult-h: 9.18%;
-  --value-l: 51.69%; --value-t: 72.80%; --value-w: 44.53%; --value-h: 9.18%;
-  --var-l: 44.66%; --var-t: 80.66%; --var-w: 10.68%; --var-h: 8.01%;
-  --b1-l: 4.17%; --b1-t: 85.11%; --b1-w: 19.14%; --b1-h: 9.23%;
-  --b2-l: 25.39%; --b2-t: 85.11%; --b2-w: 17.84%; --b2-h: 9.23%;
-  --b3-l: 57.03%; --b3-t: 85.11%; --b3-w: 17.58%; --b3-h: 9.23%;
-  --b4-l: 76.82%; --b4-t: 85.11%; --b4-w: 19.14%; --b4-h: 9.23%;
+  --age-l: 5.60%; --age-t: 4.00%; --age-w: 14.19%; --age-h: 10.06%;
+  --name-l: 24.64%; --name-t: 4.59%; --name-w: 65.16%; --name-h: 8.30%;
+  --mult-l: 8.17%; --mult-t: 72.80%; --mult-w: 35.75%; --mult-h: 9.33%;
+  --value-l: 55.95%; --value-t: 72.80%; --value-w: 35.24%; --value-h: 9.33%;
+  --var-l: 44.40%; --var-t: 80.96%; --var-w: 11.22%; --var-h: 7.91%;
+  --b1-l: 4.79%; --b1-t: 84.67%; --b1-w: 19.20%; --b1-h: 9.96%;
+  --b2-l: 25.58%; --b2-t: 84.67%; --b2-w: 17.06%; --b2-h: 9.96%;
+  --b3-l: 57.02%; --b3-t: 84.67%; --b3-w: 17.60%; --b3-h: 9.96%;
+  --b4-l: 76.01%; --b4-t: 84.67%; --b4-w: 19.10%; --b4-h: 9.96%;
 }
 
 .pet-collectible[data-frame="secret"],
 .pet-fan-card:has(.pet-collectible[data-frame="secret"]) {
   --art-l: 3.91%; --art-t: 13.77%; --art-w: 92.19%; --art-h: 58.89%;
-  --age-l: 6.51%; --age-t: 3.61%; --age-w: 13.67%; --age-h: 10.06%;
-  --name-l: 25.07%; --name-t: 5.86%; --name-w: 66.46%; --name-h: 6.45%;
-  --mult-l: 4.43%; --mult-t: 75.00%; --mult-w: 43.88%; --mult-h: 7.91%;
-  --value-l: 51.43%; --value-t: 75.00%; --value-w: 43.75%; --value-h: 7.91%;
-  --var-l: 44.27%; --var-t: 80.66%; --var-w: 11.33%; --var-h: 8.50%;
-  --b1-l: 4.82%; --b1-t: 87.97%; --b1-w: 17.97%; --b1-h: 6.89%;
-  --b2-l: 25.78%; --b2-t: 87.97%; --b2-w: 17.97%; --b2-h: 6.89%;
-  --b3-l: 56.25%; --b3-t: 87.97%; --b3-w: 17.71%; --b3-h: 6.89%;
-  --b4-l: 76.95%; --b4-t: 87.97%; --b4-w: 17.97%; --b4-h: 6.89%;
+  --age-l: 6.25%; --age-t: 3.56%; --age-w: 14.06%; --age-h: 10.16%;
+  --name-l: 25.68%; --name-t: 5.66%; --name-w: 64.48%; --name-h: 6.45%;
+  --mult-l: 8.40%; --mult-t: 75.29%; --mult-w: 33.50%; --mult-h: 7.52%;
+  --value-l: 57.73%; --value-t: 75.29%; --value-w: 33.58%; --value-h: 7.52%;
+  --var-l: 44.01%; --var-t: 80.57%; --var-w: 11.72%; --var-h: 8.69%;
+  --b1-l: 5.31%; --b1-t: 87.60%; --b1-w: 18.23%; --b1-h: 7.62%;
+  --b2-l: 25.09%; --b2-t: 87.60%; --b2-w: 18.10%; --b2-h: 7.62%;
+  --b3-l: 56.64%; --b3-t: 87.60%; --b3-w: 18.03%; --b3-h: 7.62%;
+  --b4-l: 76.19%; --b4-t: 87.60%; --b4-w: 18.23%; --b4-h: 7.62%;
 }
 
 .pet-collectible[data-frame="op"],
 .pet-fan-card:has(.pet-collectible[data-frame="op"]) {
   --art-l: 3.65%; --art-t: 12.79%; --art-w: 92.97%; --art-h: 61.91%;
-  --age-l: 4.04%; --age-t: 2.73%; --age-w: 15.23%; --age-h: 11.33%;
-  --name-l: 23.50%; --name-t: 3.00%; --name-w: 67.50%; --name-h: 8.50%;
-  --mult-l: 2.60%; --mult-t: 76.51%; --mult-w: 45.83%; --mult-h: 8.35%;
-  --value-l: 51.56%; --value-t: 76.51%; --value-w: 45.70%; --value-h: 8.35%;
-  --var-l: 42.71%; --var-t: 86.52%; --var-w: 14.06%; --var-h: 10.64%;
-  --b1-l: 2.60%; --b1-t: 88.26%; --b1-w: 18.10%; --b1-h: 8.52%;
-  --b2-l: 23.05%; --b2-t: 88.26%; --b2-w: 16.80%; --b2-h: 8.52%;
-  --b3-l: 60.16%; --b3-t: 88.26%; --b3-w: 16.41%; --b3-h: 8.52%;
-  --b4-l: 79.17%; --b4-t: 88.26%; --b4-w: 18.23%; --b4-h: 8.52%;
+  --age-l: 4.04%; --age-t: 2.98%; --age-w: 15.23%; --age-h: 10.99%;
+  --name-l: 23.98%; --name-t: 2.64%; --name-w: 68.27%; --name-h: 8.89%;
+  --mult-l: 7.34%; --mult-t: 76.37%; --mult-w: 36.89%; --mult-h: 8.40%;
+  --value-l: 56.32%; --value-t: 76.37%; --value-w: 36.21%; --value-h: 8.40%;
+  --var-l: 42.76%; --var-t: 86.82%; --var-w: 14.01%; --var-h: 10.25%;
+  --b1-l: 3.30%; --b1-t: 88.28%; --b1-w: 17.85%; --b1-h: 8.84%;
+  --b2-l: 23.14%; --b2-t: 88.28%; --b2-w: 16.54%; --b2-h: 8.84%;
+  --b3-l: 60.17%; --b3-t: 88.28%; --b3-w: 16.41%; --b3-h: 8.84%;
+  --b4-l: 78.58%; --b4-t: 88.28%; --b4-w: 18.10%; --b4-h: 8.84%;
 }
 
 .pet-collectible[data-frame^="mystery-"],
 .pet-fan-card:has(.pet-collectible[data-frame^="mystery-"]) {
   --art-l: 8.72%; --art-t: 14.16%; --art-w: 82.42%; --art-h: 57.13%;
-  --age-l: 4.70%; --age-t: 3.40%; --age-w: 15.50%; --age-h: 11.60%;
-  --name-l: 24.50%; --name-t: 6.30%; --name-w: 65.50%; --name-h: 6.60%;
-  --mult-l: 3.65%; --mult-t: 72.02%; --mult-w: 44.79%; --mult-h: 8.35%;
-  --value-l: 52.34%; --value-t: 72.02%; --value-w: 43.88%; --value-h: 8.35%;
-  --var-l: 43.62%; --var-t: 78.22%; --var-w: 12.76%; --var-h: 9.86%;
-  --b1-l: 4.82%; --b1-t: 84.18%; --b1-w: 18.36%; --b1-h: 7.81%;
-  --b2-l: 25.13%; --b2-t: 84.18%; --b2-w: 16.28%; --b2-h: 7.81%;
-  --b3-l: 58.46%; --b3-t: 84.18%; --b3-w: 16.15%; --b3-h: 7.81%;
-  --b4-l: 76.69%; --b4-t: 84.18%; --b4-w: 18.49%; --b4-h: 7.81%;
+  --age-l: 4.63%; --age-t: 3.37%; --age-w: 15.68%; --age-h: 11.57%;
+  --name-l: 25.42%; --name-t: 6.35%; --name-w: 64.88%; --name-h: 6.45%;
+  --mult-l: 8.50%; --mult-t: 72.20%; --mult-w: 33.50%; --mult-h: 8.30%;
+  --value-l: 58.00%; --value-t: 72.20%; --value-w: 33.50%; --value-h: 8.30%;
+  --var-l: 44.01%; --var-t: 78.91%; --var-w: 12.11%; --var-h: 9.08%;
+  --b1-l: 5.53%; --b1-t: 84.28%; --b1-w: 18.27%; --b1-h: 8.11%;
+  --b2-l: 24.93%; --b2-t: 84.28%; --b2-w: 16.06%; --b2-h: 8.11%;
+  --b3-l: 58.90%; --b3-t: 84.28%; --b3-w: 16.02%; --b3-h: 8.11%;
+  --b4-l: 76.18%; --b4-t: 84.28%; --b4-w: 18.10%; --b4-h: 8.11%;
 }
 
 .pet-collectible[data-frame="king"],
 .pet-fan-card:has(.pet-collectible[data-frame="king"]) {
   --art-l: 14.58%; --art-t: 15.82%; --art-w: 70.70%; --art-h: 55.27%;
-  --age-l: 4.95%; --age-t: 3.81%; --age-w: 14.71%; --age-h: 11.23%;
-  --name-l: 23.50%; --name-t: 9.20%; --name-w: 65.50%; --name-h: 5.50%;
-  --mult-l: 8.00%; --mult-t: 72.50%; --mult-w: 34.00%; --mult-h: 9.50%;
-  --value-l: 58.00%; --value-t: 72.50%; --value-w: 34.00%; --value-h: 9.50%;
-  --var-l: 43.75%; --var-t: 77.83%; --var-w: 12.37%; --var-h: 9.38%;
-  --b1-l: 5.21%; --b1-t: 85.72%; --b1-w: 18.75%; --b1-h: 8.99%;
-  --b2-l: 26.50%; --b2-t: 85.72%; --b2-w: 18.50%; --b2-h: 8.99%;
-  --b3-l: 55.00%; --b3-t: 85.72%; --b3-w: 18.50%; --b3-h: 8.99%;
-  --b4-l: 76.04%; --b4-t: 85.72%; --b4-w: 18.49%; --b4-h: 8.99%;
+  --age-l: 4.82%; --age-t: 3.91%; --age-w: 14.97%; --age-h: 11.04%;
+  --name-l: 23.88%; --name-t: 8.90%; --name-w: 66.10%; --name-h: 5.75%;
+  --mult-l: 9.35%; --mult-t: 72.27%; --mult-w: 30.30%; --mult-h: 9.96%;
+  --value-l: 59.96%; --value-t: 72.27%; --value-w: 30.44%; --value-h: 9.96%;
+  --var-l: 43.62%; --var-t: 77.93%; --var-w: 12.63%; --var-h: 9.28%;
+  --b1-l: 5.53%; --b1-t: 85.55%; --b1-w: 18.75%; --b1-h: 9.47%;
+  --b2-l: 26.02%; --b2-t: 85.55%; --b2-w: 19.53%; --b2-h: 9.47%;
+  --b3-l: 54.40%; --b3-t: 85.55%; --b3-w: 19.53%; --b3-h: 9.47%;
+  --b4-l: 75.70%; --b4-t: 85.55%; --b4-w: 18.62%; --b4-h: 9.47%;
 }
 
 .pet-collectible-level {
   position: absolute;
   z-index: 6;
-  left: var(--age-l);
-  top: var(--age-t);
+  left: var(--var-l);
+  top: var(--var-t);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--age-w);
-  height: var(--age-h);
+  width: var(--var-w);
+  height: var(--var-h);
   color: #fff8e8;
-  font-size: 7.6cqw;
+  font-size: 6.2cqw;
   font-weight: 900;
   line-height: 1;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.7);
@@ -827,26 +921,30 @@ img[src*="/notoemoji/"],
   top: var(--name-t);
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   width: var(--name-w);
   height: var(--name-h);
   overflow: hidden;
-  padding: 0 1.5%;
+  padding: 0;
   color: var(--card-ink);
   font-size: 6cqw;
   font-weight: 900;
-  line-height: 1;
-  text-align: center;
+  line-height: 1.15;
+  text-align: left;
   white-space: nowrap;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.55);
 }
 
-.pet-collectible-name > span {
+.pet-collectible-name > span,
+.pet-collectible-stat > span {
   display: block;
-  width: 100%;
-  max-width: 100%;
+  flex: none;
+  width: max-content;
   white-space: nowrap;
-  text-align: center;
+}
+
+.pet-collectible-name > span {
+  text-align: left;
 }
 
 .pet-collectible[data-aura="Secret"] .pet-collectible-name {
@@ -856,15 +954,28 @@ img[src*="/notoemoji/"],
 .pet-collectible-variation {
   position: absolute;
   z-index: 6;
-  left: var(--var-l);
-  top: var(--var-t);
+  left: var(--age-l);
+  top: var(--age-t);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--var-w);
-  height: var(--var-h);
+  width: var(--age-w);
+  height: var(--age-h);
   color: var(--card-ink);
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.55));
+}
+
+:is(.pet-collectible-variation, .pet-collectible-level, .pet-care-info).is-openable {
+  cursor: pointer;
+}
+
+:is(.pet-collectible-variation, .pet-collectible-level, .pet-care-info).is-openable > * {
+  display: block;
+  transition: transform 0.15s ease;
+}
+
+:is(.pet-collectible-variation, .pet-collectible-level).is-openable:is(:hover, :focus-visible) > * {
+  transform: scale(1.2);
 }
 
 .pet-collectible[data-aura="Secret"] .pet-collectible-variation {
@@ -910,11 +1021,10 @@ img[src*="/notoemoji/"],
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
   color: #fff8e8;
   font-size: 5.2cqw;
   font-weight: 900;
-  line-height: 1;
+  line-height: 1.15;
   letter-spacing: -0.02em;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.65);
   white-space: nowrap;
@@ -948,7 +1058,9 @@ img[src*="/notoemoji/"],
   width: auto !important;
   height: auto !important;
   min-width: 0 !important;
+  margin: 0;
   padding: 0;
+  line-height: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -986,19 +1098,330 @@ img[src*="/notoemoji/"],
 }
 
 .pet-collectible-action svg {
-  width: auto !important;
+  display: block;
+  flex: none;
+  width: 62% !important;
   height: 62% !important;
-  max-width: 62%;
-}
-
-.pet-collectible-action span {
-  font-size: 0.78rem;
-  font-weight: 900;
-  line-height: 1;
+  margin: 0;
 }
 
 .pet-fan-card:has(.pet-collectible[data-aura="Secret"]) .pet-collectible-action {
   color: #3a2406;
+}
+
+/* Hatching and raising keep the square scene their films were made for. */
+.pet-raise-scene {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  container-type: size;
+}
+
+.pet-raise-scene > div {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: max(100cqw, 100cqh);
+  height: max(100cqw, 100cqh);
+  translate: -50% 0;
+}
+
+.pet-fan-card.pet-raise-card {
+  touch-action: auto;
+}
+
+/* The admin "-" button comes first here, so keep it out of the full-card button rule. */
+.pet-fan-card.pet-raise-card > button.absolute:first-child {
+  display: flex;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* Clearance from each frame's scene corners, in % of the card width. */
+.pet-collectible,
+.pet-fan-card:has(.pet-collectible) { --scene-x: 3; --scene-b: 4.4; --scene-t: 4.6; }
+.pet-collectible[data-frame="aqua"],
+.pet-fan-card:has(.pet-collectible[data-frame="aqua"]) { --scene-x: 3.3; --scene-b: 5; --scene-t: 4.6; }
+.pet-collectible[data-frame="shadow"],
+.pet-fan-card:has(.pet-collectible[data-frame="shadow"]) { --scene-x: 3.3; --scene-b: 5.4; --scene-t: 4.6; }
+.pet-collectible[data-frame="inferno"],
+.pet-fan-card:has(.pet-collectible[data-frame="inferno"]) { --scene-x: 3.2; --scene-b: 4.4; --scene-t: 5.4; }
+.pet-collectible[data-frame="volt"],
+.pet-fan-card:has(.pet-collectible[data-frame="volt"]) { --scene-x: 3; --scene-b: 4.6; --scene-t: 4.6; }
+.pet-collectible[data-frame^="mystery-"],
+.pet-fan-card:has(.pet-collectible[data-frame^="mystery-"]) { --scene-x: 3; --scene-b: 4.4; --scene-t: 5; }
+:is(.pet-collectible[data-frame="secret"], .pet-collectible[data-frame="op"], .pet-collectible[data-frame="king"]),
+.pet-fan-card:has(:is(.pet-collectible[data-frame="secret"], .pet-collectible[data-frame="op"], .pet-collectible[data-frame="king"])) { --scene-x: 2.8; --scene-b: 4.2; --scene-t: 4.4; }
+
+.pet-scene-luck {
+  left: calc(var(--scene-x) * 1cqw);
+  /* Centred on the 7.5cqw mute button. */
+  bottom: calc((var(--scene-b) + 3.75) * 1cqw);
+  translate: 0 50%;
+}
+
+.pet-scene-rehatches {
+  right: calc(var(--scene-x) * 1cqw);
+  bottom: calc((var(--scene-b) + 3.75) * 1cqw);
+  translate: 0 50%;
+}
+
+.pet-collectible-stat:has(> .pet-care-prices) {
+  container-type: size;
+}
+
+.pet-collectible-stat > .pet-care-prices {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  align-content: center;
+  gap: 0.45em 0.7em;
+  transition: scale 0.15s ease;
+  font-size: min(10cqw, 28cqh, calc(96cqw / (var(--chars) * 1.16 + 3.4)));
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.pet-collectible[data-frame="shadow"] .pet-care-prices { translate: -5% 0; }
+
+.pet-care-info:is(:hover, :focus-visible) > .pet-care-prices {
+  scale: 1.08;
+}
+
+.pet-care-prices > span {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+}
+
+.pet-care-prices svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  stroke-width: 2.6;
+}
+
+.pet-care-prices > .is-done {
+  opacity: 0.55;
+}
+
+.pet-age-admin {
+  top: calc(var(--var-t) + var(--var-h) / 2);
+  translate: -50% -50%;
+}
+
+.pet-age-admin.is-minus { left: var(--var-l); }
+.pet-age-admin.is-plus { left: calc(var(--var-l) + var(--var-w)); }
+
+/* These frames have their care slots close to the bottom edge. */
+.pet-fan-card.pet-raise-card:has(> .pet-care-admin):has(:is([data-frame="secret"], [data-frame="king"])) {
+  margin-bottom: 0.25rem;
+}
+
+.pet-fan-card.pet-raise-card:has(> .pet-care-admin):has([data-frame="op"]) {
+  margin-bottom: 0.75rem;
+}
+
+.pet-care-admin {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pet-care-admin button {
+  pointer-events: auto;
+}
+
+.pet-mute-button {
+  position: absolute;
+  z-index: 20;
+  right: calc(100% - var(--art-l) - var(--art-w) + var(--scene-x) * 1%);
+  top: calc(var(--art-t) + var(--art-h) - var(--scene-b) * 0.75%);
+  translate: 0 -100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 7.5%;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
+.pet-mute-button.pet-full-button {
+  top: calc(var(--art-t) + var(--scene-t) * 0.75%);
+  translate: none;
+}
+
+.pet-raise-full {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  overflow: hidden;
+  overscroll-behavior: none;
+  --x-gap: 0.75rem;
+  --x-size: 2.25rem;
+  --x-lane: calc(var(--x-size) + var(--x-gap) * 2);
+  --full-w: min(100cqw, 75cqh);
+  padding: var(--x-gap) var(--x-lane);
+  background: #08080c;
+  container-type: size;
+}
+
+.pet-raise-full > div {
+  flex: none;
+  width: var(--full-w);
+}
+
+.pet-raise-full > div:has(> div:not(.pet-raise-card)) {
+  --full-w: min(100cqw, calc((100cqh - 3rem) * 0.75));
+}
+
+.pet-raise-full > p {
+  color: #d1d5db;
+}
+
+.pet-raise-full .pet-scene-luck {
+  font-size: 3.4cqw;
+  gap: 0.6cqw;
+}
+
+.pet-raise-full .pet-scene-luck svg { width: 5cqw; height: 5cqw; }
+.pet-raise-full .pet-scene-luck span { font-size: 1em; }
+
+.pet-raise-full .pet-raise-xp { height: 4cqw; }
+.pet-raise-full .pet-raise-xp > span { font-size: 2.3cqw; }
+
+.pet-full-close {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--x-gap));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--x-size);
+  height: var(--x-size);
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  cursor: pointer;
+}
+
+.pet-full-close svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.pet-full-close:hover {
+  background: rgb(255 255 255 / 0.26);
+}
+
+/* Portrait screens use the spare left margin for the card. */
+@media (max-aspect-ratio: 1 / 1) {
+  .pet-raise-full { padding-left: var(--x-gap); }
+}
+
+.pet-mute-button:hover {
+  background: rgb(0 0 0 / 0.8);
+}
+
+.pet-mute-button svg {
+  width: 58%;
+  height: 58%;
+}
+
+.pet-care-slot {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: transparent;
+  color: #fff8e8;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.7);
+  cursor: pointer;
+}
+
+.pet-care-slot:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.pet-fan-card:has(.pet-collectible[data-aura="Secret"]) .pet-care-slot {
+  color: #3a2406;
+  text-shadow: none;
+}
+
+.pet-care-slot svg {
+  display: block;
+  width: 60%;
+  height: 60%;
+  transition: transform 0.15s ease, color 0.15s ease, filter 0.15s ease;
+}
+
+/* Each card frame gets a glow that contrasts with its own colour. */
+.pet-care-slot { --care-glow: #ff4fd8; }
+.pet-fan-card:has(.pet-collectible[data-frame="nature"]) .pet-care-slot { --care-glow: #ff4fd8; }
+.pet-fan-card:has(.pet-collectible[data-frame="aqua"]) .pet-care-slot { --care-glow: #ff5c8a; }
+.pet-fan-card:has(.pet-collectible[data-frame="shadow"]) .pet-care-slot { --care-glow: #c6ff2e; }
+.pet-fan-card:has(.pet-collectible[data-frame="inferno"]) .pet-care-slot { --care-glow: #2ee6ff; }
+.pet-fan-card:has(.pet-collectible[data-frame="volt"]) .pet-care-slot { --care-glow: #ffd21f; }
+.pet-fan-card:has(.pet-collectible[data-frame="secret"]) .pet-care-slot { --care-glow: #3b2bff; }
+.pet-fan-card:has(.pet-collectible[data-frame="op"]) .pet-care-slot { --care-glow: #ff3d9a; }
+.pet-fan-card:has(.pet-collectible[data-frame="mystery-nature"]) .pet-care-slot { --care-glow: #ff4fd8; }
+.pet-fan-card:has(.pet-collectible[data-frame="mystery-aqua"]) .pet-care-slot { --care-glow: #ff5c8a; }
+.pet-fan-card:has(.pet-collectible[data-frame="mystery-shadow"]) .pet-care-slot { --care-glow: #c6ff2e; }
+.pet-fan-card:has(.pet-collectible[data-frame="mystery-inferno"]) .pet-care-slot { --care-glow: #2ee6ff; }
+.pet-fan-card:has(.pet-collectible[data-frame="mystery-volt"]) .pet-care-slot { --care-glow: #ffd21f; }
+.pet-fan-card:has(.pet-collectible[data-frame="king"]) .pet-care-slot { --care-glow: #3df5ff; }
+
+.pet-care-slot:not(:disabled) svg {
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 0 2px var(--care-glow)) drop-shadow(0 0 4px color-mix(in srgb, var(--care-glow) 70%, transparent));
+  animation: pet-care-ready 2.4s ease-in-out infinite;
+}
+
+.pet-care-slot:nth-of-type(even):not(:disabled) svg {
+  animation-delay: 1.2s;
+}
+
+.pet-care-slot:not(:disabled):is(:hover, :focus-visible) svg {
+  color: color-mix(in srgb, var(--care-glow) 65%, #fff);
+  transform: scale(1.25);
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 0 3px var(--care-glow)) drop-shadow(0 0 6px color-mix(in srgb, var(--care-glow) 70%, transparent));
+  animation: none;
+}
+
+.pet-care-slot:not(:disabled):active svg {
+  transform: scale(0.9);
+}
+
+.pet-fan-card:has(.pet-collectible[data-aura="Secret"]) .pet-care-slot:not(:disabled) svg {
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 0 3px color-mix(in srgb, var(--care-glow) 80%, transparent));
+}
+
+.pet-fan-card:has(.pet-collectible[data-aura="Secret"]) .pet-care-slot:not(:disabled):is(:hover, :focus-visible) svg {
+  color: var(--care-glow);
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #fff) drop-shadow(0 0 5px var(--care-glow));
+}
+
+@keyframes pet-care-ready {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-care-slot:not(:disabled) svg {
+    animation: none;
+  }
 }
 
 .pet-master-aura {

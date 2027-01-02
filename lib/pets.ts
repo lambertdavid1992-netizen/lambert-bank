@@ -440,21 +440,21 @@ export function petRowMultiplier(variation: number) {
 
 export function petAllSecretMultiplier() {
   let total = 0;
-  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += petKindMultiplier(petNo) * 1.25;
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) total += Math.round(petKindMultiplier(petNo) * 1.25);
   return total;
 }
 
 export function petAllRowMultiplier() {
   let total = 0;
-  for (let variation = 1; variation <= PET_VARIATION_COUNT; variation += 1) total += petRowMultiplier(variation) * 1.5;
+  for (let variation = 1; variation <= PET_VARIATION_COUNT; variation += 1) total += Math.round(petRowMultiplier(variation) * 1.5);
   return total;
 }
 
 export function petVariationTotal(petNo: number, variation: number) {
   if (isKingPet(petNo, variation)) return petAllRowMultiplier() * 2;
   if (isOpPet(petNo, variation)) return petAllSecretMultiplier() * 2;
-  if (isRowPet(petNo, variation)) return petRowMultiplier(rowVariationForPet(petNo)) * 1.5;
-  if (isSecretPet(petNo, variation)) return petKindMultiplier(petNo) * 1.25;
+  if (isRowPet(petNo, variation)) return Math.round(petRowMultiplier(rowVariationForPet(petNo)) * 1.5);
+  if (isSecretPet(petNo, variation)) return Math.round(petKindMultiplier(petNo) * 1.25);
   return normalVariationTotal(petNo, variation);
 }
 
@@ -522,12 +522,14 @@ export function petClickPoints(petNo: number, variation: number, age: number) {
 
 export function formatCarePoints(value: number) {
   const amount = Number.isFinite(value) ? value : 0;
-  return amount.toFixed(2);
+  const text = amount.toFixed(2);
+  return text.endsWith(".00") ? text.slice(0, -3) : text;
 }
 
 export function formatLiveMultiplier(value: number) {
   const amount = Number.isFinite(value) ? value : 1;
-  return amount.toFixed(2).replace(/0$/, "");
+  // Earnings still use the fractional value; the display only shows completed whole points.
+  return String(Math.floor(amount + 1e-9));
 }
 
 export type PetRaiseState = {

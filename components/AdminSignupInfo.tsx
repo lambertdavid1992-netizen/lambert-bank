@@ -1,11 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
-import Handle from "@/components/AdminBadge";
+import { useEffect, useRef, useState } from "react";
+import Handle, { isAdminUsername } from "@/components/AdminBadge";
 import { gemBorderStyle } from "@/components/ProfileRanks";
 import { TrashMenuIcon } from "@/components/ActionMenu";
 import { compressImageFile } from "@/lib/imageUtils";
 import { retireReplacedAvatar, saveProfilePhoto } from "@/lib/profilePhoto";
+import { COUNTRIES } from "@/lib/countries";
+import { EMPLOYMENT_STATUSES, RELIGIONS } from "@/lib/profileSetup";
 import { utcDateTime } from "@/lib/utc";
 
 function ageFromDob(dobString: string) {
@@ -16,6 +18,23 @@ function ageFromDob(dobString: string) {
   return Math.abs(new Date(diff).getUTCFullYear() - 1970);
 }
 
+type Field = { key: string; label: string; type?: string; options?: readonly string[]; wide?: boolean; secret?: string };
+
+const FIELDS: Field[] = [
+  { key: "first_name", label: "First Name" },
+  { key: "last_name", label: "Last Name" },
+  { key: "email", label: "Email", type: "email", wide: true },
+  { key: "dob", label: "Date of Birth", type: "date" },
+  { key: "gender", label: "Gender", options: ["Male", "Female"] },
+  { key: "religion", label: "Religion", options: RELIGIONS },
+  { key: "employment_status", label: "Employment", options: EMPLOYMENT_STATUSES },
+  { key: "city", label: "City" },
+  { key: "country", label: "Country", options: COUNTRIES },
+  { key: "address", label: "Residential Address", wide: true },
+  { key: "password", label: "Password", secret: "New password, at least 6 characters" },
+  { key: "pin", label: "2FA PIN", secret: "New 6-digit PIN" },
+];
+
 export default function AdminSignupInfo({
   profile,
   supabase,
@@ -23,6 +42,7 @@ export default function AdminSignupInfo({
   onClose,
   onDelete,
   onPhotoSaved,
+  onSaved,
 }: {
   profile: any;
   supabase: any;
@@ -30,13 +50,84 @@ export default function AdminSignupInfo({
   onClose: () => void;
   onDelete: () => void;
   onPhotoSaved?: (photoUrl: string) => void;
+  onSaved?: (changes: Record<string, any>) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [photoUrl, setPhotoUrl] = useState(profile.photo_url || "");
-  const [password, setPassword] = useState("");
-  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
+  const [info, setInfo] = useState<Record<string, any>>(profile);
+  const [editing, setEditing] = useState("");
+  const [draft, setDraft] = useState("");
+  const [fieldError, setFieldError] = useState("");
+  const [confirmPhoto, setConfirmPhoto] = useState(false);
+  const adminTarget = isAdminUsername(profile.username);
+
+  useEffect(() => {
+    // Some lists load only part of the profile.
+    let alive = true;
+    void supabase.from("profiles").select("first_name, last_name, dob, gender, religion, employment_status, city, country").eq("id", profile.id).maybeSingle()
+      .then(({ data }: { data: Record<string, any> | null }) => { if (alive && data) setInfo((current) => ({ ...current, ...data })); });
+    return () => { alive = false; };
+  }, [supabase, profile.id]);
+
+  const startEdit = (key: string) => {
+    setEditing(key);
+    setDraft(String(info[key] || ""));
+    setFieldError("");
+  };
+
+  const saveField = async (field: Field) => {
+    if (field.secret) {
+      const clean = draft.trim();
+      const isPin = field.key === "pin";
+      if (isPin ? !/^\d{6}$/.test(clean) : clean.length < 6) {
+        setFieldError(isPin ? "PIN must be exactly 6 digits." : "Password must be at least 6 characters.");
+        return;
+      }
+      setBusy(field.key);
+      setFieldError("");
+      const { error } = isPin
+        ? await supabase.rpc("deez_admin_set_pin", { p_user_id: profile.user_id, p_pin: clean })
+        : await supabase.rpc("deez_admin_set_password", { p_user_id: profile.user_id, p_password: clean });
+      setBusy("");
+      if (error) {
+        setFieldError(error.message);
+        return;
+      }
+      setDraft("");
+      setEditing("");
+      setNotice(`${field.label} updated.`);
+      return;
+    }
+    setBusy(field.key);
+    setFieldError("");
+    const { data, error } = await supabase.rpc("deez_admin_edit_member", { p_profile_id: profile.id, p_field: field.key, p_value: draft });
+    setBusy("");
+    if (error) {
+      setFieldError(error.message);
+      return;
+    }
+    setInfo((current) => ({ ...current, ...data }));
+    onSaved?.(data);
+    setEditing("");
+    setNotice(`${field.label} updated.`);
+  };
+
+  const deletePhoto = async () => {
+    setBusy("delete-photo");
+    setNotice("");
+    const { data, error } = await supabase.rpc("deez_admin_delete_photo", { p_profile_id: profile.id });
+    if (!error) {
+      await retireReplacedAvatar(supabase, data || photoUrl, "").catch(() => {});
+      setPhotoUrl("");
+      onPhotoSaved?.("");
+      onSaved?.({ photo_url: null });
+    }
+    setBusy("");
+    setConfirmPhoto(false);
+    setNotice(error ? error.message : "Profile picture deleted.");
+  };
 
   const changePhoto = async (file: File | undefined) => {
     if (!file) return;
@@ -69,52 +160,12 @@ export default function AdminSignupInfo({
     }
   };
 
-  const savePassword = async () => {
-    if (password.trim().length < 6) {
-      setNotice("Password must be at least 6 characters.");
-      return;
-    }
-    setBusy("password");
-    setNotice("");
-    const { error } = await supabase.rpc("deez_admin_set_password", {
-      p_user_id: profile.user_id,
-      p_password: password.trim(),
-    });
-    setBusy("");
-    if (error) {
-      setNotice(error.message);
-      return;
-    }
-    setPassword("");
-    setNotice("Password updated.");
-  };
-
-  const savePin = async () => {
-    if (!/^\d{6}$/.test(pin.trim())) {
-      setNotice("PIN must be exactly 6 digits.");
-      return;
-    }
-    setBusy("pin");
-    setNotice("");
-    const { error } = await supabase.rpc("deez_admin_set_pin", {
-      p_user_id: profile.user_id,
-      p_pin: pin.trim(),
-    });
-    setBusy("");
-    if (error) {
-      setNotice(error.message);
-      return;
-    }
-    setPin("");
-    setNotice("2FA PIN updated.");
-  };
-
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-[200]">
       <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-lg overflow-hidden transition-all text-left">
         <div className="bg-[#000000] text-white p-4 flex justify-between items-center font-bold">
           <h3 className="text-base font-bold text-white">
-            Signup Info: {profile.first_name} {profile.last_name}
+            Signup Info: {info.first_name} {info.last_name}
           </h3>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-white text-lg leading-none cursor-pointer">
             ✕
@@ -132,73 +183,107 @@ export default function AdminSignupInfo({
               )}
             </div>
             <div className="space-y-1 text-xs">
-              <p><span className="font-bold text-gray-400 uppercase text-[10px]">Full Name:</span> {profile.first_name} {profile.last_name}</p>
               <p><span className="font-bold text-gray-400 uppercase text-[10px]">Username:</span> <Handle name={profile.username} /></p>
-              <p><span className="font-bold text-gray-400 uppercase text-[10px]">Email:</span> {profile.email}</p>
+              {showJoined && (
+                <p><span className="font-bold text-gray-400 uppercase text-[10px]">Joined:</span> {profile.created_at ? utcDateTime(profile.created_at) : "Unknown"}</p>
+              )}
               <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(event) => void changePhoto(event.target.files?.[0])} />
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() => fileRef.current?.click()}
-                className="mt-1 rounded bg-brand px-2 py-1 text-[10px] font-bold uppercase text-gray-900 disabled:opacity-50"
-              >
-                {busy === "photo" ? "Saving photo..." : "Change picture"}
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 text-xs text-gray-700">
-            <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Date of Birth:</span> {profile.dob} ({ageFromDob(profile.dob)})</div>
-            <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Gender:</span> {profile.gender || "N/A"}</div>
-            <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Religion:</span> {profile.religion || "N/A"}</div>
-            <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Employment:</span> {profile.employment_status || "N/A"}</div>
-            {showJoined && (
-              <div><span className="font-bold text-gray-400 uppercase text-[10px] block">Joined:</span> {profile.created_at ? utcDateTime(profile.created_at) : "Unknown"}</div>
-            )}
-          </div>
-
-          <div className="text-xs text-gray-700 pt-2 border-t border-gray-100">
-            <span className="font-bold text-gray-400 uppercase text-[10px] block">Residential Address:</span>
-            <span className="font-medium text-gray-900">{profile.address}</span>
-          </div>
-
-          <div className="space-y-3 border-t border-gray-100 pt-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Login details</p>
-            <p className="text-[11px] text-gray-500">Passwords and 2FA PINs are stored hashed, so the current values cannot be shown. You can set a new password or PIN here.</p>
-            <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase text-gray-400">New password</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1.5 text-xs"
-                  placeholder="At least 6 characters"
-                />
-                <button type="button" disabled={Boolean(busy)} onClick={() => void savePassword()} className="rounded bg-gray-900 px-3 py-1.5 text-[10px] font-bold uppercase text-white disabled:opacity-50">
-                  {busy === "password" ? "Saving..." : "Save"}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onClick={() => fileRef.current?.click()}
+                  className="cursor-pointer rounded bg-brand px-2 py-1 text-[10px] font-bold uppercase text-gray-900 disabled:opacity-50"
+                >
+                  {busy === "photo" ? "Saving photo..." : "Change picture"}
                 </button>
+                {photoUrl && !confirmPhoto && (
+                  <button
+                    type="button"
+                    disabled={Boolean(busy)}
+                    onClick={() => setConfirmPhoto(true)}
+                    className="cursor-pointer rounded bg-scarlet px-2 py-1 text-[10px] font-bold uppercase text-white hover:bg-scarlet-dark disabled:opacity-50"
+                  >
+                    Delete picture
+                  </button>
+                )}
               </div>
+              {confirmPhoto && (
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[11px] font-bold text-gray-700">
+                    Delete this picture from the profile and gallery?{adminTarget ? "" : " The member will be asked to upload a new one."}
+                  </p>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={Boolean(busy)} onClick={() => void deletePhoto()} className="cursor-pointer rounded bg-scarlet px-2 py-1 text-[10px] font-bold uppercase text-white hover:bg-scarlet-dark disabled:opacity-50">
+                      {busy === "delete-photo" ? "Deleting..." : "Yes, delete"}
+                    </button>
+                    <button type="button" disabled={Boolean(busy)} onClick={() => setConfirmPhoto(false)} className="cursor-pointer rounded border border-gray-300 px-2 py-1 text-[10px] font-bold uppercase text-gray-700 disabled:opacity-50">
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase text-gray-400">New 2FA PIN</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={pin}
-                  onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                  className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1.5 text-xs"
-                  placeholder="6 digits"
-                />
-                <button type="button" disabled={Boolean(busy)} onClick={() => void savePin()} className="rounded bg-gray-900 px-3 py-1.5 text-[10px] font-bold uppercase text-white disabled:opacity-50">
-                  {busy === "pin" ? "Saving..." : "Save"}
-                </button>
-              </div>
-            </div>
-            {notice && <p className="text-[11px] font-bold text-gray-700">{notice}</p>}
           </div>
+
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs text-gray-700">
+            {FIELDS.map((field) => {
+              const value = String(info[field.key] || "");
+              const open = editing === field.key;
+              const locked = field.key === "email" && adminTarget;
+              const input = "min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900";
+              return (
+                <div key={field.key} className={field.wide || open ? "col-span-2" : "min-w-0"}>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-gray-400 uppercase text-[10px]">{field.label}:</span>
+                    {!open && !locked && (
+                      <button type="button" disabled={Boolean(busy)} onClick={() => startEdit(field.key)} aria-label={`Edit ${field.label}`} className="cursor-pointer text-[10px] font-bold text-blue-600 hover:underline disabled:opacity-50">
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                  {open ? (
+                    <form className="mt-1" onSubmit={(event) => { event.preventDefault(); void saveField(field); }} onKeyDown={(event) => { if (event.key === "Escape") setEditing(""); }}>
+                      <div className="flex gap-2">
+                        {field.options ? (
+                          <select autoFocus required aria-label={field.label} value={draft} onChange={(event) => setDraft(event.target.value)} className={input}>
+                            <option value="" disabled>Choose...</option>
+                            {value && !field.options.includes(value) && <option value={value}>{value}</option>}
+                            {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                          </select>
+                        ) : (
+                          <input
+                            autoFocus
+                            required
+                            type={field.type ?? "text"}
+                            aria-label={field.label}
+                            placeholder={field.secret}
+                            autoComplete="off"
+                            inputMode={field.key === "pin" ? "numeric" : undefined}
+                            maxLength={field.key === "pin" ? 6 : undefined}
+                            value={draft}
+                            onChange={(event) => setDraft(field.key === "pin" ? event.target.value.replace(/\D/g, "").slice(0, 6) : event.target.value)}
+                            className={input}
+                          />
+                        )}
+                        <button type="submit" disabled={Boolean(busy)} className="cursor-pointer rounded bg-gray-900 px-3 py-1 text-[10px] font-bold uppercase text-white disabled:opacity-50">
+                          {busy === field.key ? "Saving..." : "Save"}
+                        </button>
+                        <button type="button" disabled={Boolean(busy)} onClick={() => setEditing("")} className="cursor-pointer rounded border border-gray-300 px-2 py-1 text-[10px] font-bold uppercase text-gray-700 disabled:opacity-50">
+                          Cancel
+                        </button>
+                      </div>
+                      {fieldError && <p role="alert" className="mt-1 text-[11px] font-bold text-scarlet">{fieldError}</p>}
+                    </form>
+                  ) : (
+                    <span className="font-medium break-words text-gray-900">{field.secret ? "••••••" : value ? (field.key === "dob" ? `${value} (${ageFromDob(value)})` : value) : "N/A"}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {notice && <p role="status" className="text-[11px] font-bold text-gray-700">{notice}</p>}
 
           <div className="flex justify-between items-center pt-3 border-t border-gray-100 gap-2">
             <button

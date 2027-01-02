@@ -1,0 +1,103 @@
+// One origin story for each pet and variation. Regular pets list Nature, Aqua, Shadow, Inferno, Volt, Secret.
+
+const ORIGINS: Record<number, string[]> = {
+  1: [
+    "Zumi hatched inside the hollow of the oldest oak in the valley. The golden spikes on his back grew from the acorns that fell around his egg, and every spring the forest wakes a day early to greet him.",
+    "A river carried Zumi's egg over seven waterfalls before it cracked open on a bed of smooth stones. He learned to swim before he could walk, and he still naps wherever the current is strongest.",
+    "Zumi was born on the night of a new moon, deep in a cave where no torch would stay lit. He found his way out by following echoes, and now he guards the dark paths that others fear.",
+    "When a volcano sneezed, one glowing egg tumbled down its slope and burst open as Zumi. He cooled his first steps in a pool of lava and has been warming cold campsites ever since.",
+    "Lightning struck the same hilltop three times in one storm, and on the third strike Zumi climbed out of the sparks. His spikes hum whenever thunder is near, usually because he called it.",
+    "Five Zumis met at the heart of the world and each gave up a single spike. Where the five spikes touched, a golden egg formed, and Secret Zumi rose from it carrying all of their strength.",
+  ],
+  2: [
+    "Pinka sprouted from a blossom that refused to close for winter. When the petals finally opened in spring, she stretched her feathered wings and scattered seeds across the whole meadow.",
+    "In a lagoon of pink coral, a single pearl drifted up to the surface and unfolded into Pinka. The frills on her head still sway with the tide, even when she is far from the sea.",
+    "Pinka first appeared in a garden that blooms only at midnight. Her wings drank in the dusk, and the flowers there now glow faintly so that lost travelers can find their way home.",
+    "A field of fire lilies burned bright for a hundred days, and from the last flame stepped Pinka. Her feathers leave a trail of warm sparks that never scorch a single leaf.",
+    "High above the clouds, a flock of storm birds found a crackling egg and kept it safe. Pinka hatched mid-flight and raced the lightning down to earth, winning by a feather.",
+    "Pinka gathered one feather from each of her five selves and wove them into a nest of light. Secret Pinka emerged at dawn, with wings that shimmer in every color she once wore.",
+  ],
+  3: [
+    "Iron Claw was raised by the ancient trees of the Emerald Wilds, who forged his armor from living bark and jade. His first roar shook ripe fruit from every branch for miles.",
+    "Sailors once saw a lion's mane in the crest of a giant wave. That was Iron Claw, born in a sunken palace, swimming ashore to protect the coast from anything the deep sent after him.",
+    "In the ruins of a forgotten kingdom, a stone lion stood watch for a thousand years. One moonless night the stone cracked, and Iron Claw stepped down to finish the watch himself.",
+    "The blacksmiths of the Cinder Peaks left their greatest forge burning overnight. By morning Iron Claw sat beside it, his armor still glowing and his mane made of living flame.",
+    "Iron Claw was born inside a thunderhead that circled the plains for a year. When it finally broke, he landed on all four paws, and the grass stood on end wherever he walked.",
+    "Five armored lions laid down their claws at the same altar. The metal melted into gold, and Secret Iron Claw rose wearing the courage of every one of them.",
+  ],
+  4: [
+    "Venomax hatched coiled around the roots of a jungle temple. The emeralds in her hood grew from the moss that covered her egg, and the vines part politely whenever she passes.",
+    "Far below the reef, Venomax slept in a spiral shell until the tide sang her awake. She glides through water without a ripple and leaves a faint blue glow behind her.",
+    "Venomax slipped out of the shadow cast by an eclipse. She moves so quietly that even owls lose track of her, though she has never once startled a friend.",
+    "A crack in the desert floor breathed out smoke for nine days. On the tenth, Venomax uncoiled from it, her scales patterned like cooling lava and her crystal tail burning bright.",
+    "During a dry storm over the dunes, a bolt of lightning curled into a spiral and became Venomax. When she spreads her hood, the air crackles and compasses spin.",
+    "Five serpents shed their skins in the same hidden chamber. The skins turned to gold dust, swirled together, and formed Secret Venomax, crowned with a jewel no mine has ever held.",
+  ],
+  5: [
+    "Glimmer hatched in a greenhouse at the top of the world, where one sunbeam lands each century. Every eye on her tail holds the memory of a flower she helped to bloom.",
+    "Glimmer was born from sea foam on a morning when the ocean lay perfectly still. She fans her tail to paint ripples of color across the water for sailors to follow.",
+    "In a cave of black mirrors, one reflection stepped free and became Glimmer. The eyes on her feathers can see in total darkness, and they wink at anyone who is kind.",
+    "Glimmer rose from the sparks of a festival bonfire that burned until dawn. Each feather in her tail is a tiny flame, and together they light up the longest winter night.",
+    "A rainbow and a lightning bolt crossed above a crystal lake, and Glimmer fluttered out of the flash. When she shakes her tail, a hundred tiny sparks dance in time.",
+    "Glimmer collected a single shining plume from each of her five forms. Fanned together, they opened a golden door, and Secret Glimmer stepped through in full display.",
+  ],
+  6: [
+    "Scouter dug his way up from a burrow beneath the Great Orchard and was mapping the tunnels before breakfast. The curved blades he carries were carved from the thorns of an elder tree.",
+    "Scouter grew up on a sandbar that vanished twice a day. He learned every channel and current by heart, and now river captains trade their best fish for one of his maps.",
+    "Scouter was the lookout for a town that lived underground. Born in its deepest tunnel, he can spot a moving shadow from a mile away and has never raised a false alarm.",
+    "On the rim of a sleeping volcano, Scouter kept watch from the day he hatched. His blades were tempered in its heat, and he can read tomorrow's weather in the drifting ash.",
+    "Scouter hatched at the top of a copper spire in the middle of a storm. He was the first to see the lightning coming, and he has been one step ahead of it ever since.",
+    "Five scouts followed five different maps and arrived at the same spot. Where their paths crossed, Secret Scouter appeared, already knowing every road in the world.",
+  ],
+  7: [
+    "Ember tumbled out of a giant pinecone high in the redwood canopy. He landed on his feet, flexed, and carried the fallen branch home, which is how the forest found its strongest helper.",
+    "Ember was born on a drifting log in the middle of a mountain lake. He paddled it to shore against the current and has been challenging otters to races ever since.",
+    "In a bamboo grove where the sun never reaches, Ember grew up wrestling shadows. He got so strong that one evening his own shadow tapped out and asked to be friends.",
+    "Ember rolled out of a hearth fire as a ball of warm fluff. The villagers expected a blaze, but he only wanted a snack and someone to arm wrestle.",
+    "A stray spark landed in a nest of copper wire and puffed up into Ember. His striped tail stores a charge all day, so his hugs come with a surprising tingle.",
+    "Five Embers joined paws for one mighty lift and raised a boulder no one could move. Beneath it lay a golden light that leapt up and became Secret Ember.",
+  ],
+  8: [
+    "Nimble was born chasing the wind through a field of tall grass. Nobody saw where the chase began, only that the grass was laughing and Nimble was already ahead.",
+    "Nimble hatched on a lily pad just as it broke loose downstream. He hopped from pad to stone to shore without getting wet once, and he has been showing off ever since.",
+    "Nimble first appeared between two flickers of a candle. By the time anyone looked twice he was on the other side of the room, holding the candle.",
+    "Nimble sprang from a skipping spark in a field of dry brush. He outran his own smoke on the first day and spent the second teaching the wind to keep up.",
+    "Nimble arrived on the front edge of a summer storm. He touched down, circled the village nine times, and was napping on a rooftop before the first thunderclap.",
+    "Five Nimbles raced each other around the world and crossed the finish line in a perfect tie. Their finish ribbon turned to gold, and Secret Nimble dashed out of it.",
+  ],
+  9: [
+    "Bramble grew from a stubborn seed in the middle of a thorn thicket. The thorns bent away to cradle her, and she has protected that tangled corner of the woods ever since.",
+    "Bramble took root in a mangrove where the river meets the sea. Crabs sheltered beside her egg, and she repaid them by guarding the shallows from every storm.",
+    "Under a hedge so old it had forgotten the sun, Bramble quietly hatched. She tends the night garden there, where silver berries ripen only by starlight.",
+    "After a wildfire swept the hills, one thorny bush bloomed red among the ashes. Bramble climbed out of its branches and led the green back to the valley.",
+    "Bramble hatched inside a thicket that had caught a lightning bolt in its branches. The charge never left, and her thicket still buzzes a warning when strangers come too close.",
+    "Five briars twisted into a single golden wreath around one small seed. Secret Bramble bloomed from it, gentle to her friends and impossible to push past.",
+  ],
+  10: [
+    "Roku was found sitting calmly on a mossy boulder at the edge of an ancient forest. The boulder had been his egg, and the forest elders say he waited a hundred years for the right morning.",
+    "Where two rivers meet, the water once stood still for an entire day. Roku rose from the meeting point, and both rivers have run clear and steady since.",
+    "Roku came out of the long shadow of a mountain at dusk. He walks the boundary between day and night, making sure each gets its fair share of the sky.",
+    "Roku meditated inside a volcano before he ever hatched. When he finally opened his eyes the eruption stopped, and the mountain has been peaceful ever since.",
+    "Monks on a high peak watched a ball of lightning rest on their temple steps for seven nights. On the eighth it faded, and Roku was sitting in its place.",
+    "Roku's five selves sat together in silence until their thoughts became one. A golden calm settled over them, and Secret Roku opened his eyes at its center.",
+  ],
+  11: [
+    "Once in a hundred years the moon turns green above the Elder Grove. On that night a beam of moonlight touched a closed bud, and Luna blossomed out of it.",
+    "Luna was born from the moon's reflection on a hidden lake. A single drop fell from the sky, the reflection rippled, and she rose with the tide following her.",
+    "During the longest eclipse ever recorded, Luna slipped out from behind the darkened moon. She carries a sliver of its silver light so the night is never completely dark.",
+    "When a harvest moon hung huge and red, a spark fell from its edge into the desert. Luna stepped from the glowing crater, trailing stardust and warm embers.",
+    "Luna rode to earth on a falling star that split the night sky in two. The crater still crackles, and on clear nights she hums along with the stars.",
+    "Five moons, one for each of Luna's forms, lined up in the same sky. Their light met in a single golden point, and Secret Luna descended from it.",
+  ],
+  12: ["When all eleven secrets were brought together, the sky went quiet and every color poured into one blazing egg. OP Brimstone burst from it, scattering rainbows that have never faded."],
+  13: ["Every creature of the forest planted one seed in the same clearing. Overnight the seeds grew into a great tree, and Abygail stepped from its trunk as guardian of all that grows."],
+  14: ["Eleven currents from eleven seas met in a single whirlpool. From its calm center Skye rose on a column of water, and the oceans have answered her call ever since."],
+  15: ["At midnight, eleven shadows stretched toward one another and joined. Elysha emerged from that meeting, wearing twilight like a cloak and knowing every secret whispered after dark."],
+  16: ["Eleven flames were carried from every corner of the world and dropped into one crater. The eruption that followed lit the sky for a week, and Timmy walked out grinning."],
+  17: ["Eleven storms gathered over the same peak and struck at the same instant. When the flash cleared, Darleya stood there, holding the thunder like a lantern."],
+  18: ["The guardians of forest, sea, night, flame and storm each laid a jewel on an empty throne. The five jewels blazed as one, and King David rose to rule over every pet in harmony."],
+};
+
+export function petOrigin(petNo: number, variation: number) {
+  return ORIGINS[petNo]?.[variation - 1] ?? "";
+}

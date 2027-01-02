@@ -69,7 +69,7 @@ export function PetOpenShow({ items, onDone }: { items: PetTradeItem[]; onDone: 
         <div className="p-4">
           <div
             key={`${current.pet_no}-${current.variation}-${index}`}
-            className="mx-auto w-full max-w-[16rem] overflow-hidden rounded-lg border border-gray-200"
+            className="mx-auto w-full max-w-[min(16rem,45dvh)]"
             style={{ animation: "pet-open-pop 900ms ease-out both" }}
           >
             <PetTradeFace petNo={current.pet_no} variation={current.variation} copies={current.copies} points={current.points} large />

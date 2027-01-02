@@ -1,17 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Multiplier } from "@/components/Multiplier";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PetAura } from "@/components/PetAura";
 import { petFinaleSound } from "@/components/PetFeedFilm";
 import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { holdPetOverlayPlay, holdPetPagePlay } from "@/lib/petPlayHold";
-import { VariationBadge } from "@/components/PetCollectionArt";
+import { CollectionCard, VariationBadge, collectionCardTier } from "@/components/PetCollectionArt";
 import { PetAgeLabel, PetSceneAge } from "@/components/PetAgeLabel";
 import { PetRaiseBar, PetRaiseXp } from "@/components/PetRaiseDesign";
-import { PET_CARE_LABEL } from "@/components/PetCareIcon";
 import { formatRetail } from "@/lib/money";
+import { lockPageScroll } from "@/lib/scrollLock";
 import {
+  petAgeName,
+  petVariationLabel,
   petCareClicksNeeded,
   formatCarePoints,
   formatHatchChance,
@@ -28,6 +31,8 @@ export type PetDetailView = {
   copies: number;
   points: number;
   collection?: boolean;
+  /** Opened from a trade: same card window, with the number of copies. */
+  trade?: boolean;
   raising?: {
     points: number;
     rebirths: number;
@@ -49,7 +54,7 @@ function ShamrockIcon({ className }: { className?: string }) {
   );
 }
 
-function StatRow({ label, value, valueClass = "text-gray-900" }: { label: string; value: string; valueClass?: string }) {
+function StatRow({ label, value, valueClass = "text-gray-900" }: { label: string; value: ReactNode; valueClass?: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-gray-100 py-1.5">
       <span className="text-[11px] font-bold text-gray-500">{label}</span>
@@ -58,7 +63,7 @@ function StatRow({ label, value, valueClass = "text-gray-900" }: { label: string
   );
 }
 
-export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose: () => void }) {
+export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView; onClose: () => void; actions?: ReactNode }) {
   const look = petLook(pet.petNo, pet.variation);
   const special = isSpecialPet(pet.petNo, pet.variation);
   const each = petRaiseCostCents(pet.petNo, pet.variation);
@@ -69,6 +74,8 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const [filmReady, setFilmReady] = useState(false);
   const [filmDone, setFilmDone] = useState(!finale);
   const stopFilmSound = useRef<(() => void) | null>(null);
+
+  useEffect(() => lockPageScroll(), []);
 
   useEffect(() => {
     const releasePage = holdPetPagePlay();
@@ -100,50 +107,80 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const needed = petCareClicksNeeded(pet.age);
   const levelClicks = needed * 4;
   const raiseDesign = Boolean(raising) || Boolean(pet.collection);
+  const cardView = Boolean(pet.collection || pet.trade || raising);
   const levelDone = !raising
     ? 0
     : raising.ready
       ? levelClicks
       : [raising.water, raising.feed, raising.play, raising.train].reduce((sum, count) => sum + Math.min(count, needed), 0);
 
+  const finaleFilm = finale && !filmDone && (
+      <PetLevelFilm
+        variation={look.variation.name}
+        petNo={pet.petNo}
+        end
+        onReady={(video) => {
+          setFilmReady(true);
+          armSounds();
+          stopFilmSound.current?.();
+          stopFilmSound.current = followEffect(video, petFinaleSound(pet.petNo), { volume: 0.95 });
+        }}
+        onDone={() => {
+          stopFilmSound.current?.();
+          stopFilmSound.current = null;
+          setFilmDone(true);
+        }}
+      />
+    );
+
   return (
     <div
-      className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className={`fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 backdrop-blur-xs ${cardView ? "px-4 py-2" : "p-4"}`}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
-        <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
-          <h3 className="text-base font-bold text-white">{unnamed ? look.variation.name : look.pet.name}</h3>
+      <div className={`flex w-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl ${cardView ? "pet-detail-window h-full" : "max-h-[90dvh] max-w-md"}`}>
+        <div className={`flex shrink-0 items-center justify-between bg-black font-bold text-white ${cardView ? "px-4 py-3" : "p-4"}`}>
+          <h3 className="text-base font-bold text-white">{cardView ? `${petAgeName(pet.age)} ${petVariationLabel(look.variation.name)} ${look.pet.name}` : unnamed ? look.variation.name : look.pet.name}</h3>
           <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
             ✕
           </button>
         </div>
-        <div className="h-1 bg-brand" />
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+        <div className="h-1 shrink-0 bg-brand" />
+        <div className={cardView ? "flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3" : "min-h-0 flex-1 space-y-3 overflow-y-auto p-5"}>
+          {cardView ? (
+          <div className="pet-detail-stage">
+          <div className="pet-fan-card pet-detail-card">
+            <CollectionCard
+              petNo={pet.petNo}
+              variationNo={pet.variation}
+              variation={look.variation.name}
+              name={look.pet.name}
+              age={pet.age}
+              tier={collectionCardTier(pet.petNo, pet.variation, look.variation.name)}
+              focus
+              mult={formatCarePoints(pet.trade && pet.copies > 0 ? multiplier / pet.copies : multiplier)}
+              value={raising ? undefined : formatRetail(each)}
+              care={raising && !raising.ready ? { age: pet.age, counts: raising } : undefined}
+            >
+              <div className={raising ? "pet-raise-scene" : "contents"}>
+              <div className={raising ? undefined : "contents"}>
+              <PetAura variation={look.variation.name} age={pet.age} petNo={pet.petNo} hidePet={finale && filmReady && !filmDone} playLayer="front" />
+              {finaleFilm}
+              {raising && <PetRaiseXp stage={pet.age} count={levelDone} total={levelClicks} />}
+              </div>
+              </div>
+            </CollectionCard>
+            {actions}
+          </div>
+          </div>
+          ) : (
           <div className="mx-auto w-full max-w-[20rem] overflow-hidden rounded-lg border border-gray-200">
             {raiseDesign && <PetRaiseBar name={look.pet.name} variation={look.variation.name} age={pet.age} />}
             <div className="relative isolate aspect-square overflow-hidden bg-black">
               <PetAura variation={look.variation.name} age={pet.age} petNo={pet.petNo} hidePet={finale && filmReady && !filmDone} playLayer="front" />
-              {finale && !filmDone && (
-                <PetLevelFilm
-                  variation={look.variation.name}
-                  petNo={pet.petNo}
-                  end
-                  onReady={(video) => {
-                    setFilmReady(true);
-                    armSounds();
-                    stopFilmSound.current?.();
-                    stopFilmSound.current = followEffect(video, petFinaleSound(pet.petNo), { volume: 0.95 });
-                  }}
-                  onDone={() => {
-                    stopFilmSound.current?.();
-                    stopFilmSound.current = null;
-                    setFilmDone(true);
-                  }}
-                />
-              )}
+              {finaleFilm}
               {raising && <PetRaiseXp stage={pet.age} count={levelDone} total={levelClicks} />}
               {raiseDesign && <PetSceneAge age={pet.age} named />}
               {!raiseDesign && (
@@ -152,13 +189,13 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                 </span>
               )}
               {raising && !special && (
-                <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
+                <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-money-bright">
                   <ShamrockIcon className="h-4 w-4" />
                   <span className="text-[10px] font-black">{raising.luck}%</span>
                 </span>
               )}
               <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
-                x{formatCarePoints(multiplier)}
+                <Multiplier value={formatCarePoints(multiplier)} />
               </span>
               {raising && !special && (
                 <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{raising.rebirths}</span>
@@ -170,21 +207,19 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
               </p>
             )}
           </div>
-          <div>
+          )}
+          <div className={cardView ? `mx-auto w-full max-w-md shrink-0 ${raising ? "grid grid-cols-2 gap-x-4" : ""}` : undefined}>
             <StatRow label="Sex" value={look.pet.sex === "female" ? "Female" : "Male"} />
-            <StatRow label="Money multiplier" value={`x${formatCarePoints(multiplier)}`} valueClass="text-blue-600" />
-            {!raising && <StatRow label="In collections" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />}
-            {!raising && <StatRow label="Retail value" value={formatRetail(each)} valueClass="text-money" />}
+            <StatRow label="Money multiplier" value={<Multiplier value={formatCarePoints(multiplier)} />} valueClass="text-blue-600" />
+            {pet.trade && <StatRow label="Cards" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />}
+            {!raising && !pet.collection && !pet.trade && <StatRow label="In collections" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />}
+            {!raising && <StatRow label="Retail value" value={formatRetail(pet.trade ? each * Math.max(1, pet.copies) : each)} valueClass="text-money" />}
             {!special && <StatRow label="Chance to hatch" value={formatHatchChance(petHatchChance(pet.petNo, pet.variation))} />}
             {raising && (
               <>
-                {!special && <StatRow label="Rebirths" value={String(raising.rebirths)} />}
-                {!special && <StatRow label="Rebirth/Rehatch luck" value={`${raising.luck}%`} valueClass="text-brand" />}
-                <StatRow label={PET_CARE_LABEL.water} value={`${Math.min(raising.water, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
-                <StatRow label={PET_CARE_LABEL.feed} value={`${Math.min(raising.feed, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
-                <StatRow label={PET_CARE_LABEL.play} value={`${Math.min(raising.play, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
-                <StatRow label={PET_CARE_LABEL.train} value={`${Math.min(raising.train, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
-                <StatRow label="Retail value" value={formatRetail(each)} valueClass="text-money" />
+                {!special && <StatRow label="Rehatches" value={String(raising.rebirths)} />}
+                {!special && <StatRow label="Rehatch luck" value={`${raising.luck}%`} valueClass="text-money" />}
+                <StatRow label="Retail value" value={raising ? undefined : formatRetail(each)} valueClass="text-money" />
               </>
             )}
           </div>

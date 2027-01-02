@@ -63,7 +63,8 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
 
   const totalSeconds = Math.floor(accumulatedMs / 1000);
   const totalDays = Math.floor(totalSeconds / 86400);
-  const membershipMultiplier = 1 + totalDays * 0.1;
+  // Grows by 1 per day in steps of 0.00001; must match deez_membership_multiplier in the database.
+  const membershipMultiplier = 1 + Math.floor((totalSeconds * 100000) / 86400) / 100000;
   const multiplier = membershipMultiplier + petCarePoints;
 
   // Membership days still reprice the whole clock. Pet care points earn only from the click onward.

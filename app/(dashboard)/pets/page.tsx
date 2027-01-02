@@ -1,6 +1,8 @@
 "use client";
 
+import { Multiplier } from "@/components/Multiplier";
 import { use, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   petCareClicksNeeded,
@@ -31,6 +33,11 @@ import {
   type CareActionId,
   type PetEconomyState,
   petRaiseCostCents,
+  petHatchChance,
+  isSecretPet,
+  isRowPet,
+  isOpPet,
+  petVariationLabel,
   type PetKind,
   type PetRaiseState,
   type PetVariation,
@@ -38,25 +45,29 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { readSession } from "@/lib/authSession";
 import { formatMoney } from "@/lib/money";
+import { cleanTextFilterInput, startsWithText } from "@/lib/search";
 import { utcStamp } from "@/lib/utc";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
-import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
+import { armSounds, preloadEffect } from "@/lib/sfx";
+import { PetFullScreenButton, PetFullScreenClose, usePetFullScreen } from "@/components/PetFullScreen";
+import { PetMuteButton, followPetEffect, usePetMuted } from "@/components/PetMuteButton";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
 import { MiniMessenger } from "@/components/ReplyChat";
 import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog } from "@/components/PetTradeDialog";
-import { CollectionCard, PetCollectionArt, VariationBadge } from "@/components/PetCollectionArt";
-import { CareXpBar, PetRaiseBar, PetRaiseXp } from "@/components/PetRaiseDesign";
+import { petCareSlots } from "@/lib/petCareSlots";
+import { PET_CARD_HATCH, petCollectionCardFrame } from "@/lib/petCollectionMedia";
+import { CollectionCard, PetCardBack, PetCollectionArt, VariationBadge, collectionCardTier } from "@/components/PetCollectionArt";
+import { PetRaiseXp } from "@/components/PetRaiseDesign";
 import { PetAura } from "@/components/PetAura";
-import { PetTradeHandIcon } from "@/components/PetTradeDialog";
+import { PetCardActions } from "@/components/PetCardActions";
 import { PetSellDialog } from "@/components/PetSellDialog";
 import { HatchFilm } from "@/components/PetHatchFilm";
 import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petHatchSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
 import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
-import { PetAgeLabel, PetSceneAge } from "@/components/PetAgeLabel";
-import { PetHighlightReel, PetReelButton } from "@/components/PetHighlightReel";
+import { PetHighlightReel } from "@/components/PetHighlightReel";
 import { petStageSrc } from "@/lib/petStageFit";
 
 function ShamrockIcon({ className }: { className?: string }) {
@@ -149,7 +160,6 @@ function RaiseArt({
   variation,
   age,
   points,
-  rebirths,
   luck,
   water = 0,
   feed = 0,
@@ -162,13 +172,12 @@ function RaiseArt({
   finaleFilm = false,
   stageAge,
   onFeedDone,
-  ageSkip = false,
+  variationNo,
 }: {
   pet: PetKind;
   variation: PetVariation;
   age: number;
   points: number;
-  rebirths: number;
   luck: number;
   water?: number;
   feed?: number;
@@ -181,7 +190,7 @@ function RaiseArt({
   finaleFilm?: boolean;
   stageAge?: number;
   onFeedDone?: () => void;
-  ageSkip?: boolean;
+  variationNo: number;
 }) {
   const special = variation.name === "Secret" || variation.name === "Rainbow";
   const needed = petCareClicksNeeded(age);
@@ -190,6 +199,7 @@ function RaiseArt({
     ? levelClicks
     : Math.min(water, needed) + Math.min(feed, needed) + Math.min(play, needed) + Math.min(train, needed);
   const stopFilmSound = useRef<(() => void) | null>(null);
+  const muted = usePetMuted();
   const [readyFilm, setReadyFilm] = useState("");
   const filmKey = !feeding
     ? ""
@@ -207,10 +217,20 @@ function RaiseArt({
   const sceneAge = advance ? advance.from + 1 : age;
   const petNo = petNumber(pet.id);
   return (
-    <div className="bg-white text-center">
-      <PetRaiseBar name={pet.name} variation={variation.name} age={age} inset={ageSkip} />
-      <div className="relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
-        <PetAura variation={variation.name} age={sceneAge} stageAge={sceneAge} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} advance={advance} />
+    <CollectionCard
+      petNo={petNo}
+      variationNo={variationNo}
+      variation={variation.name}
+      name={pet.name}
+      age={age}
+      tier={collectionCardTier(petNo, variationNo, variation.name)}
+      focus
+      mult={formatCarePoints(points)}
+      care={ready ? undefined : { age: stageAge ?? age, counts: { water, feed, play, train } }}
+    >
+      <div className="pet-raise-scene">
+      <div>
+        <PetAura variation={variation.name} age={sceneAge} stageAge={sceneAge} petNo={petNumber(pet.id)} hidePet={feeding && filmReady} advance={advance} idleSound={!muted} />
         {onFeedDone &&
           (["water", "feed", "play", "train"] as const).map((kind) =>
             hasPetCareFilm(kind, age) ? (
@@ -226,7 +246,7 @@ function RaiseArt({
                   setReadyFilm(filmKey);
                   armSounds();
                   stopFilmSound.current?.();
-                  stopFilmSound.current = followEffect(video, petCareSound(kind, age, petNumber(pet.id)), { volume: 0.95 });
+                  stopFilmSound.current = followPetEffect(video, petCareSound(kind, age, petNumber(pet.id)));
                 }}
                 onDone={() => {
                   stopFilmSound.current?.();
@@ -249,7 +269,7 @@ function RaiseArt({
               setReadyFilm(filmKey);
               armSounds();
               stopFilmSound.current?.();
-              stopFilmSound.current = followEffect(video, petLevelSound(levelFrom ?? 0, petNumber(pet.id)), { volume: 0.95 });
+              stopFilmSound.current = followPetEffect(video, petLevelSound(levelFrom ?? 0, petNumber(pet.id)));
             }}
             onDone={() => {
               stopFilmSound.current?.();
@@ -271,7 +291,7 @@ function RaiseArt({
               setReadyFilm(filmKey);
               armSounds();
               stopFilmSound.current?.();
-              stopFilmSound.current = followEffect(video, petFinaleSound(petNumber(pet.id)), { volume: 0.95 });
+              stopFilmSound.current = followPetEffect(video, petFinaleSound(petNumber(pet.id)));
             }}
             onDone={() => {
               stopFilmSound.current?.();
@@ -281,19 +301,15 @@ function RaiseArt({
           />
         )}
         <PetRaiseXp stage={sceneAge} count={levelDone} total={levelClicks} advance={advance} />
-        <PetSceneAge age={sceneAge} named />
+      </div>
         {!special && (
-          <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
+          <span className="pet-scene-luck absolute z-10 flex items-center gap-0.5 text-money-bright [filter:drop-shadow(0_1px_1px_#000)]">
             <ShamrockIcon className="h-4 w-4" />
             <span className="text-[10px] font-black">{luck}%</span>
           </span>
         )}
-        <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
-          x{formatCarePoints(points)}
-        </span>
-        {!special && <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{rebirths}</span>}
       </div>
-    </div>
+    </CollectionCard>
   );
 }
 
@@ -376,22 +392,52 @@ function readDeckOrder(username: string) {
   }
 }
 
-function moveDeckCard(order: string[], fromId: string, toId: string | null) {
+type DeckDrop = "swap" | "before" | "after";
+
+function moveDeckCard(order: string[], fromId: string, toId: string | null, mode: DeckDrop = "swap") {
   if (!fromId || fromId === toId) return order;
-  const next = order.filter((id) => id !== fromId);
-  if (!toId) {
-    next.push(fromId);
-    return next;
+  const from = order.indexOf(fromId);
+  const to = toId ? order.indexOf(toId) : -1;
+  if (from < 0 || to < 0) return [...order.filter((id) => id !== fromId), fromId];
+  if (mode !== "swap") {
+    const rest = order.filter((id) => id !== fromId);
+    rest.splice(rest.indexOf(order[to]) + (mode === "after" ? 1 : 0), 0, fromId);
+    return rest;
   }
-  const at = next.indexOf(toId);
-  if (at < 0) next.push(fromId);
-  else next.splice(at, 0, fromId);
+  // Dropping on another card swaps the two.
+  const next = [...order];
+  next[from] = order[to];
+  next[to] = fromId;
   return next;
 }
 
 function writeDeckOrder(username: string, order: string[]) {
   if (typeof window === "undefined" || !username) return;
   window.localStorage.setItem(`${DECK_ORDER_KEY}:${username.toLowerCase()}`, JSON.stringify(order));
+}
+
+/** Collected cards still face down, newest first. */
+function readUnseenCards(username: string): string[] {
+  if (typeof window === "undefined" || !username) return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(`${DECK_ORDER_KEY}:${username.toLowerCase()}:unseen`) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeUnseenCards(username: string, ids: string[]) {
+  if (typeof window === "undefined" || !username) return;
+  window.localStorage.setItem(`${DECK_ORDER_KEY}:${username.toLowerCase()}:unseen`, JSON.stringify(ids));
+}
+
+/** Face-down cards stay in the newest slots until they are flipped. */
+function unseenFirst(order: string[], unseen: string[]) {
+  if (unseen.length < 1) return order;
+  const have = new Set(order);
+  const hidden = new Set(unseen);
+  return [...unseen.filter((id) => have.has(id)), ...order.filter((id) => !hidden.has(id))];
 }
 
 function reconcileDeckOrder(order: string[], collection: { pet_no: number; variation: number; copies: number }[]) {
@@ -435,6 +481,87 @@ function deckCardFromId(id: string, owned: Map<string, { copies: number; points:
   };
 }
 
+/** One of every card type, plus two spares. */
+const DECK_PAGE_SIZE = PETS.length * (PET_VARIATION_COUNT + 1) + 1 + MERGE_PETS.length + 2;
+
+const DECK_SORTS = [
+  { id: "rank", label: "Variation" },
+  { id: "colour", label: "Colour" },
+  { id: "cost-desc", label: "Value" },
+  { id: "rare-desc", label: "Rarity" },
+] as const;
+
+type DeckSort = (typeof DECK_SORTS)[number]["id"];
+
+function deckCost(card: CollectionDeckCard) {
+  return petRaiseCostCents(card.petNo, card.variationNo);
+}
+
+/** OP Brimstone is numbered before the row merge pets but ranks above them. */
+function deckPetRank(petNo: number) {
+  return petNo === PET_OP_NO ? PET_KING_NO - 0.5 : petNo;
+}
+
+function compareDeckRank(a: CollectionDeckCard, b: CollectionDeckCard) {
+  return deckPetRank(a.petNo) - deckPetRank(b.petNo) || a.variationNo - b.variationNo;
+}
+
+const DECK_COLOURS = ["Nature", "Aqua", "Shadow", "Inferno", "Volt", "Secret", "Rainbow", "King"];
+
+function deckColour(card: CollectionDeckCard) {
+  return DECK_COLOURS.indexOf(petVariationLabel(card.variation.name));
+}
+
+/** Merge-only pets cannot hatch, so they rank above every hatchable pet. */
+function deckRarityTier(card: CollectionDeckCard) {
+  if (!isSpecialPet(card.petNo, card.variationNo)) return 0;
+  if (isSecretPet(card.petNo, card.variationNo)) return 1;
+  if (isRowPet(card.petNo, card.variationNo)) return 2;
+  return isOpPet(card.petNo, card.variationNo) ? 3 : 4;
+}
+
+function compareDeckRarity(a: CollectionDeckCard, b: CollectionDeckCard) {
+  const tier = deckRarityTier(a);
+  return tier - deckRarityTier(b)
+    || (tier === 0
+      ? petHatchChance(b.petNo, b.variationNo) - petHatchChance(a.petNo, a.variationNo)
+      : deckCost(a) - deckCost(b))
+    || compareDeckRank(a, b);
+}
+
+function sortDeck(cards: CollectionDeckCard[], sort: DeckSort) {
+  return [...cards].sort((a, b) => {
+    switch (sort) {
+      case "rank": return compareDeckRank(a, b);
+      case "colour": return deckColour(a) - deckColour(b) || compareDeckRank(a, b);
+      case "cost-desc": return deckCost(b) - deckCost(a) || compareDeckRank(b, a);
+      case "rare-desc": return compareDeckRarity(b, a);
+    }
+  });
+}
+
+function deckCardMatches(card: CollectionDeckCard, typed: string) {
+  return startsWithText(card.pet.name, typed) || startsWithText(`${card.variation.name} ${card.pet.name}`, typed);
+}
+
+/** Takes copies oldest first and returns card ids newest first, matching where new cards land. */
+function acquiredDeckOrder(acquired: { pet_no: number; variation: number }[], collection: { pet_no: number; variation: number; copies: number }[]) {
+  const allowed = collectionCardIds(collection);
+  const keep = new Set(allowed);
+  const seen = new Map<string, number>();
+  const order: string[] = [];
+  for (const row of acquired) {
+    const key = `${row.pet_no}:${row.variation}`;
+    const copy = seen.get(key) ?? 0;
+    const id = deckCardId(row.pet_no, row.variation, copy);
+    if (!keep.has(id)) continue;
+    seen.set(key, copy + 1);
+    order.push(id);
+  }
+  const placed = new Set(order);
+  return [...allowed.filter((id) => !placed.has(id)), ...order.reverse()];
+}
+
 function mergeRecipeCards(ask: MergeAsk): { petNo: number; variationNo: number }[] {
   if (ask.kind === "secret") {
     return Array.from({ length: PET_VARIATION_COUNT }, (_, index) => ({ petNo: ask.petNo, variationNo: index + 1 }));
@@ -448,7 +575,8 @@ function mergeRecipeCards(ask: MergeAsk): { petNo: number; variationNo: number }
   return MERGE_PETS.slice(0, 5).map((pet) => ({ petNo: petNumber(pet.id), variationNo: PET_MERGE_VARIATION }));
 }
 
-function mergeRecipeTitle(ask: MergeAsk) {
+function mergeRecipeTitle(ask: MergeAsk, owned: boolean) {
+  if (!owned && ask.kind !== "secret") return "Mystery pet";
   if (ask.kind === "secret") return `${PETS[ask.petNo - 1]?.name ?? "Pet"} Secret`;
   if (ask.kind === "row") return MERGE_PETS[ask.variation - 1]?.name ?? "Merge pet";
   if (ask.kind === "op") return "OP Brimstone";
@@ -472,10 +600,8 @@ function availableMerges(owned: Map<string, { copies: number; points: number }>)
 
 function EmptyDeckCard() {
   return (
-    <div className="w-[12rem]">
-      <CollectionCard petNo={1} variationNo={1} variation="Nature" name="" tier="common">
-        <span className="text-4xl font-black leading-none text-slate-200">?</span>
-      </CollectionCard>
+    <div className="w-[12rem]" role="img" aria-label="No pets collected yet">
+      <PetCardBack />
     </div>
   );
 }
@@ -490,8 +616,12 @@ function CollectionDeck({
   draggingId = null,
   dropTargetId = null,
   dragCard = null,
+  unseen,
+  onReveal,
 }: {
   cards: CollectionDeckCard[];
+  unseen: string[];
+  onReveal: (id: string) => void;
   onOpen: (card: CollectionDeckCard) => void;
   onReel: (card: CollectionDeckCard) => void;
   onSell: (card: CollectionDeckCard) => void;
@@ -504,25 +634,48 @@ function CollectionDeck({
   const dragFrom = useRef<{ id: string; x: number; y: number } | null>(null);
   const dragged = useRef(false);
   const activeId = cards[0]?.id ?? null;
+  const [flips, setFlips] = useState<Record<string, "out" | "in">>({});
+
+  async function reveal(id: string) {
+    if (flips[id]) return;
+    setFlips((current) => ({ ...current, [id]: "out" }));
+    await wait(300);
+    onReveal(id);
+    setFlips((current) => ({ ...current, [id]: "in" }));
+    await wait(500);
+    setFlips((current) => {
+      const rest = { ...current };
+      delete rest[id];
+      return rest;
+    });
+  }
 
   return (
     <div className="pet-fan-deck">
       {cards.length < 1 ? <EmptyDeckCard /> : cards.map((card, index) => {
             const focused = card.id === activeId;
-            const dropTarget = Boolean(dropTargetId === card.id && draggingId && draggingId !== card.id);
+            const [targetId, targetMode] = (dropTargetId ?? "").split("|");
+            const targeted = Boolean(targetId === card.id && draggingId && draggingId !== card.id);
+            const dropTarget = targeted && targetMode === "swap";
+            const hidden = unseen.includes(card.id);
+            const flip = flips[card.id];
             return (
               <div
                 key={card.id}
                 data-card-menu=""
-                data-deck-card={card.id}
-                className={`pet-fan-card select-none [-webkit-touch-callout:none]${focused ? " is-focus" : ""}${draggingId === card.id ? " is-dragging" : ""}${dropTarget ? " is-drop-target" : ""}`}
+                data-deck-card={hidden ? undefined : card.id}
+                className={`pet-fan-card select-none [-webkit-touch-callout:none]${focused ? " is-focus" : ""}${draggingId === card.id ? " is-dragging" : ""}${dropTarget ? " is-drop-target" : ""}${flip === "out" ? " is-flipping" : flip === "in" ? " is-revealing" : ""}`}
                 style={{
-                  zIndex: focused ? 100 : dropTarget ? 90 : cards.length - index,
+                  zIndex: flip ? 110 : focused ? 100 : targeted ? 90 : cards.length - index,
                 }}
               >
                 <button
                   type="button"
                   onPointerDown={(event) => {
+                    if (hidden) {
+                      dragged.current = false;
+                      return;
+                    }
                     event.currentTarget.setPointerCapture(event.pointerId);
                     dragFrom.current = { id: card.id, x: event.clientX, y: event.clientY };
                     dragged.current = false;
@@ -532,6 +685,8 @@ function CollectionDeck({
                     if (!start || start.id !== card.id || dragged.current) return;
                     if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8) return;
                     dragged.current = true;
+                    // Hold the pointer on the deck so the drag survives a page turn that removes this card.
+                    event.currentTarget.closest(".pet-fan-deck")?.setPointerCapture(event.pointerId);
                     onDragStart(card, event.clientX, event.clientY);
                   }}
                   onPointerUp={() => {
@@ -545,59 +700,16 @@ function CollectionDeck({
                       dragged.current = false;
                       return;
                     }
-                    onOpen(card);
+                    if (hidden) void reveal(card.id);
+                    else if (!flip) onOpen(card);
                   }}
                   className="block w-full cursor-pointer text-left"
-                  aria-label={`${card.variation.name} ${card.pet.name}`}
+                  aria-label={hidden ? "Flip new pet card" : `${card.variation.name} ${card.pet.name}`}
                 >
-                  <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} still={!focused} focus value />
+                  {hidden ? <PetCardBack /> : <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} still={!focused} focus value />}
                 </button>
-                <button
-                  type="button"
-                  aria-label="Open card details"
-                  title="Card details"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onOpen(card);
-                  }}
-                  className="pet-collectible-action is-search"
-                >
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <circle cx="6.6" cy="6.6" r="3.7" />
-                    <path d="M9.5 9.5 13.2 13.2" strokeLinecap="round" />
-                  </svg>
-                </button>
-                <PetReelButton className="pet-collectible-action is-play" onClick={() => onReel(card)} />
-                <button
-                  type="button"
-                  aria-label="Sell pet"
-                  title="Sell pet"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onSell(card);
-                  }}
-                  className="pet-collectible-action is-sell"
-                >
-                  <span aria-hidden="true">$</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Trade"
-                  title="Trade"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onTrade(card);
-                  }}
-                  className="pet-collectible-action is-trade"
-                >
-                  <PetTradeHandIcon />
-                </button>
+                {!hidden && <PetCardActions onOpen={() => onOpen(card)} onReel={() => onReel(card)} onSell={() => onSell(card)} onTrade={() => onTrade(card)} />}
+                {targeted && !dropTarget && <div className={`pet-drop-line is-${targetMode}`} aria-hidden="true" />}
                 {dropTarget && dragCard && (
                   <div className="pet-drop-preview" aria-hidden="true">
                     <CollectionArt pet={dragCard.pet} variation={dragCard.variation} copies={1} points={dragCard.points} still />
@@ -617,7 +729,9 @@ function RehatchArt({
   points,
   rebirths,
   luck,
+  price,
 }: {
+  price: number;
   pet: PetKind;
   variation: PetVariation;
   age: number;
@@ -625,26 +739,35 @@ function RehatchArt({
   rebirths: number;
   luck: number;
 }) {
+  const petNo = petNumber(pet.id);
+  const variationNo = variationNumber(variation.id);
+  const muted = usePetMuted();
   return (
-    <div className="bg-white text-center">
-      <div className="relative isolate flex aspect-square flex-col items-center justify-center overflow-hidden bg-black">
-        <PetAura variation={variation.name} age={age} petNo={petNumber(pet.id)} />
-        <span className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
-          <VariationBadge name={pet.name} variation={variation.name} large />
-        </span>
-        <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
+    <CollectionCard
+      petNo={petNo}
+      variationNo={variationNo}
+      variation={variation.name}
+      name={pet.name}
+      age={age}
+      tier={collectionCardTier(petNo, variationNo, variation.name)}
+      focus
+      mult={formatCarePoints(points)}
+      value={`-${formatMoney(price)}`}
+    >
+      <div className="pet-raise-scene">
+        <div>
+          <PetAura variation={variation.name} age={age} stageAge={age} petNo={petNo} idleSound={!muted} />
+        </div>
+        <span className="pet-scene-luck absolute z-10 flex items-center gap-0.5 text-money-bright [filter:drop-shadow(0_1px_1px_#000)]">
           <ShamrockIcon className="h-4 w-4" />
           <span className="text-[10px] font-black">{luck}%</span>
         </span>
-        <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
-          x{formatCarePoints(points)}
+        <span title="Total rehatches" className="pet-scene-rehatches absolute z-10 flex items-center gap-0.5 text-xs font-black text-white [filter:drop-shadow(0_1px_1px_#000)]">
+          <CrackedEggIcon className="h-4 w-4" />
+          {rebirths}
         </span>
-        <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{rebirths}</span>
       </div>
-      <p className="px-1.5 py-1 text-[11px] font-black leading-none text-gray-900">
-        <PetAgeLabel age={age} ink />
-      </p>
-    </div>
+    </CollectionCard>
   );
 }
 
@@ -674,12 +797,23 @@ export default function PetsPage({
   const pendingLevel = useRef<number | null>(null);
   const pendingFinale = useRef(false);
   const careFilmOpen = useRef(false);
+  const lastCareAt = useRef(0);
   const [hatching, setHatching] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
   const [rebirthWarn, setRebirthWarn] = useState(false);
+  const [raiseFull, setRaiseFull] = useState(false);
+  usePetFullScreen(raiseFull, setRaiseFull);
   const [rehatchWarn, setRehatchWarn] = useState(false);
   const [mergeAsk, setMergeAsk] = useState<MergeAsk | null>(null);
   const [deckOrder, setDeckOrder] = useState<string[]>([]);
+  const [unseenCards, setUnseenCards] = useState<string[]>([]);
+  const [resetDeckAsk, setResetDeckAsk] = useState(false);
+  const [deckSearch, setDeckSearch] = useState("");
+  const [deckSort, setDeckSort] = useState<DeckSort | "">("");
+  const [deckPage, setDeckPage] = useState(1);
+  const deckTop = useRef<HTMLDivElement>(null);
+  const deckView = useRef({ page: 1, pages: 1, ids: [] as string[] });
+  const [dragTurn, setDragTurn] = useState<-1 | 0 | 1>(0);
   const [dragCard, setDragCard] = useState<{ id: string; x: number; y: number } | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [sellAsk, setSellAsk] = useState<{ petNo?: number; variation?: number } | null>(null);
@@ -689,7 +823,9 @@ export default function PetsPage({
   const [tradeSide, setTradeSide] = useState<TradeSide>(query.side);
   const [detail, setDetail] = useState<PetDetailView | null>(null);
   const [reel, setReel] = useState<{ petNo: number; variation: number } | null>(null);
-  const [egg, setEgg] = useState<{ variation: string; petNo: number; data: unknown } | null>(null);
+  const [egg, setEgg] = useState<{ variation: string; petNo: number; variationNo: number; data: unknown } | null>(null);
+  const raiseGone = Boolean(economy) && !economy?.raise && !hatching && !egg;
+  if (raiseFull && raiseGone) setRaiseFull(false);
   const eggRef = useRef(egg);
   const eggOpen = useRef(false);
   eggRef.current = egg;
@@ -726,9 +862,13 @@ export default function PetsPage({
 
   useEffect(() => {
     if (!economy) return;
+    const owned = new Set(collectionCardIds(economy.collection));
+    const unseen = readUnseenCards(me).filter((id) => owned.has(id));
+    writeUnseenCards(me, unseen);
+    setUnseenCards(unseen);
     setDeckOrder((current) => {
       const stored = current.length > 0 ? current : readDeckOrder(me);
-      const next = sortDeckOnce(me, reconcileDeckOrder(stored, economy.collection));
+      const next = unseenFirst(sortDeckOnce(me, reconcileDeckOrder(stored, economy.collection)), unseen);
       writeDeckOrder(me, next);
       return next;
     });
@@ -737,21 +877,110 @@ export default function PetsPage({
   useEffect(() => {
     if (!dragCard) return;
     const dragId = dragCard.id;
+    const startPage = deckView.current.page;
+    let x = dragCard.x;
+    let y = dragCard.y;
+    let turned: -1 | 0 | 1 = 0;
+    let edge: -1 | 0 | 1 = 0;
+    let edgeSince = 0;
+    let lastTurn = 0;
+    let frame = 0;
+    const targetAt = (px: number, py: number) => {
+      const node = document.elementFromPoint(px, py);
+      let hit = node instanceof Element ? node.closest("[data-deck-card]") : null;
+      const deck = !hit && node instanceof Element ? node.closest(".pet-fan-deck") : null;
+      if (deck) {
+        // In the gap between cards, use the nearest card.
+        let best = 12;
+        for (const card of deck.querySelectorAll("[data-deck-card]")) {
+          const box = card.getBoundingClientRect();
+          const gap = Math.hypot(Math.max(box.left - px, 0, px - box.right), Math.max(box.top - py, 0, py - box.bottom));
+          if (gap <= best) {
+            best = gap;
+            hit = card;
+          }
+        }
+      }
+      const id = hit?.getAttribute("data-deck-card");
+      if (!hit || !id || id === dragId) return null;
+      // The outer quarters place the card beside this one; the middle swaps them.
+      const box = hit.getBoundingClientRect();
+      const along = (px - box.left) / box.width;
+      const mode: DeckDrop = along < 0.25 ? "before" : along > 0.75 ? "after" : "swap";
+      return `${id}|${mode}`;
+    };
+    const setEdge = (next: -1 | 0 | 1, now: number) => {
+      if (next === edge) return;
+      edge = next;
+      edgeSince = now;
+      setDragTurn(next);
+    };
+    const tick = (now: number) => {
+      frame = window.requestAnimationFrame(tick);
+      const deck = document.querySelector(".pet-fan-deck");
+      if (!deck) return;
+      const header = Math.max(0, document.querySelector(".site-header")?.getBoundingClientRect().bottom ?? 0);
+      const height = window.innerHeight;
+      const box = deck.getBoundingClientRect();
+      const zone = Math.min(90, height * 0.12);
+      const up = y < header + zone;
+      const down = y > height - zone;
+      const atTop = box.top >= header - 4 || window.scrollY <= 0;
+      const atBottom = box.bottom <= height + 4 || window.scrollY + height >= document.documentElement.scrollHeight - 2;
+      const { page, pages } = deckView.current;
+      let speed = 0;
+      if (up && !atTop) speed = -Math.min(24, 6 + (header + zone - y) / 4);
+      else if (down && !atBottom) speed = Math.min(24, 6 + (y - (height - zone)) / 4);
+      if (speed) {
+        window.scrollBy({ top: speed, behavior: "instant" });
+        setDropTargetId(targetAt(x, y));
+      }
+      const next = up && atTop && page > 1 ? -1 : down && atBottom && page < pages ? 1 : 0;
+      setEdge(next, now);
+      if (!next || now - edgeSince < 600 || now - lastTurn < 1200) return;
+      lastTurn = now;
+      turned = next;
+      setEdge(0, now);
+      setDropTargetId(null);
+      deckView.current = { ...deckView.current, page: page + next };
+      flushSync(() => setDeckPage(page + next));
+      const after = document.querySelector(".pet-fan-deck")?.getBoundingClientRect();
+      if (!after) return;
+      const shift = next < 0 ? after.bottom - height + 16 : after.top - header - 16;
+      window.scrollBy({ top: next < 0 ? Math.max(shift, after.top - header - 16) : shift, behavior: "instant" });
+    };
+    frame = window.requestAnimationFrame(tick);
     const move = (event: globalThis.PointerEvent) => {
+      x = event.clientX;
+      y = event.clientY;
       setDragCard((current) => (current ? { ...current, x: event.clientX, y: event.clientY } : current));
-      const node = document.elementFromPoint(event.clientX, event.clientY);
-      const deckCard = node instanceof Element ? node.closest("[data-deck-card]") : null;
-      const targetId = deckCard?.getAttribute("data-deck-card") ?? null;
-      setDropTargetId(targetId && targetId !== dragId ? targetId : null);
+      setDropTargetId(targetAt(x, y));
     };
     const drop = (event: globalThis.PointerEvent) => {
       const node = document.elementFromPoint(event.clientX, event.clientY);
       const deckCard = node instanceof Element ? node.closest("[data-deck-card]") : null;
       const deck = node instanceof Element ? node.closest(".pet-fan-deck") : null;
-      if (deckCard || deck) {
-        const targetId = deckCard?.getAttribute("data-deck-card") ?? null;
+      const { page, pages, ids } = deckView.current;
+      const crossed = page !== startPage;
+      const pageEnd = page * DECK_PAGE_SIZE;
+      const toEnd = !deckSearch.trim() && page === pages;
+      const [hitId, hitMode] = (targetAt(event.clientX, event.clientY) ?? "").split("|");
+      const targetId = hitId || null;
+      if (crossed || targetId || (!deckCard && deck && toEnd)) {
+        setDeckSort("");
         setDeckOrder((current) => {
-          const next = moveDeckCard(current, dragId, targetId);
+          let next: string[];
+          if (targetId && targetId !== dragId) next = moveDeckCard(current, dragId, targetId, hitMode as DeckDrop);
+          else if (crossed && turned < 0) {
+            const last = ids.slice(pageEnd - DECK_PAGE_SIZE, pageEnd).filter((id) => id !== dragId).pop();
+            next = current.filter((id) => id !== dragId);
+            next.splice(last ? next.indexOf(last) + 1 : next.length, 0, dragId);
+          } else if (crossed) {
+            const first = ids[pageEnd - DECK_PAGE_SIZE];
+            next = current.filter((id) => id !== dragId);
+            next.splice(first ? Math.max(0, next.indexOf(first)) : next.length, 0, dragId);
+          }
+          else next = moveDeckCard(current, dragId, targetId);
           writeDeckOrder(me, next);
           return next;
         });
@@ -759,13 +988,21 @@ export default function PetsPage({
       setDragCard(null);
       setDropTargetId(null);
     };
+    const cancel = () => {
+      setDragCard(null);
+      setDropTargetId(null);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", cancel);
     return () => {
+      window.cancelAnimationFrame(frame);
+      setDragTurn(0);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", drop);
+      window.removeEventListener("pointercancel", cancel);
     };
-  }, [dragCard?.id, me]);
+  }, [dragCard?.id, me, deckSearch]);
 
   useEffect(() => {
     let alive = true;
@@ -842,10 +1079,14 @@ export default function PetsPage({
       preloadEffect(petLevelSound(beforeAge, economy.raise.pet_no));
       if (beforeAge >= 10) preloadEffect(petFinaleSound(economy.raise.pet_no));
     }
+    // The server accepts one care click per second.
+    const cooldown = 1000 - (Date.now() - lastCareAt.current);
+    if (cooldown > 0) await wait(cooldown);
     const { data, error } = await supabase.rpc("deez_care_pet", {
       p_action: action,
       p_timestamp_str: stamp(),
     });
+    lastCareAt.current = Date.now();
     setBusy(false);
     if (error) {
       careFilmOpen.current = false;
@@ -925,7 +1166,11 @@ export default function PetsPage({
       openSiteNotice("Pets", error.message);
       return;
     }
-    applyState(data);
+    const next = applyState(data);
+    if (step > 0 && next.raise?.ready) {
+      setRebirthWarn(false);
+      setFinishOpen(true);
+    }
   }
 
   async function skipCare(action: CareActionId, step: -1 | 1) {
@@ -943,6 +1188,7 @@ export default function PetsPage({
   async function commit() {
     if (busy) return;
     setBusy(true);
+    const collectedRaise = economy?.raise;
     const { data, error } = await supabase.rpc("deez_commit_pet");
     setBusy(false);
     setFinishOpen(false);
@@ -950,6 +1196,15 @@ export default function PetsPage({
     if (error) {
       openSiteNotice("Pets", error.message);
       return;
+    }
+    const row = collectedRaise && normalizePetEconomy(data).collection.find(
+      (item) => item.pet_no === collectedRaise.pet_no && item.variation === collectedRaise.variation
+    );
+    if (row && row.copies > 0) {
+      const id = deckCardId(row.pet_no, row.variation, Math.floor(row.copies) - 1);
+      writeUnseenCards(me, [id, ...readUnseenCards(me).filter((item) => item !== id)]);
+      setDeckSearch("");
+      setDeckPage(1);
     }
     applyState(data);
   }
@@ -1029,6 +1284,23 @@ export default function PetsPage({
     showEgg(data);
   }
 
+  async function resetDeck() {
+    if (busy || !economy) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("deez_pet_acquired_order");
+    setBusy(false);
+    setResetDeckAsk(false);
+    if (error) {
+      openSiteNotice("Pets", "Your card order could not be reset. Please try again later.");
+      return;
+    }
+    const next = unseenFirst(acquiredDeckOrder(Array.isArray(data) ? data : [], economy.collection), unseenCards);
+    writeDeckOrder(me, next);
+    setDeckOrder(next);
+    setDeckSort("");
+    setDeckPage(1);
+  }
+
   function finishEgg() {
     if (!eggOpen.current) return;
     eggOpen.current = false;
@@ -1041,6 +1313,7 @@ export default function PetsPage({
     const state = normalizePetEconomy(data);
     const look = state.raise ? petLook(state.raise.pet_no, state.raise.variation) : null;
     if (!look || !state.raise) return;
+    new Image().src = petCollectionCardFrame(state.raise.pet_no, state.raise.variation, look.variation.name);
     preloadPetLevelFilm({ hatch: true, variation: look.variation.name, petNo: state.raise.pet_no });
   }
 
@@ -1054,7 +1327,7 @@ export default function PetsPage({
     warmEggFilm(data);
     eggOpen.current = true;
     setPetsTab("raising");
-    setEgg({ variation: look.variation.name, petNo: state.raise!.pet_no, data });
+    setEgg({ variation: look.variation.name, petNo: state.raise!.pet_no, variationNo: state.raise!.variation, data });
   }
 
   useEffect(() => {
@@ -1075,6 +1348,24 @@ export default function PetsPage({
   const deckCards = deckOrder
     .map((id) => deckCardFromId(id, owned))
     .filter((card): card is CollectionDeckCard => Boolean(card));
+  const shownDeckCards = deckCards.filter((card) => deckCardMatches(card, deckSearch));
+  const deckPages = Math.max(1, Math.ceil(shownDeckCards.length / DECK_PAGE_SIZE));
+  const shownDeckPage = Math.min(deckPage, deckPages);
+  const pageDeckCards = shownDeckCards.slice((shownDeckPage - 1) * DECK_PAGE_SIZE, shownDeckPage * DECK_PAGE_SIZE);
+  useEffect(() => {
+    deckView.current = { page: shownDeckPage, pages: deckPages, ids: shownDeckCards.map((card) => card.id) };
+  });
+  const turnDeckPage = (page: number) => {
+    setDeckPage(page);
+    deckTop.current?.scrollIntoView({ block: "start" });
+  };
+  const applyDeckSort = (sort: DeckSort) => {
+    setDeckSort(sort);
+    setDeckPage(1);
+    const next = unseenFirst(sortDeck(deckCards, sort).map((card) => card.id), unseenCards);
+    writeDeckOrder(me, next);
+    setDeckOrder(next);
+  };
   const mergeOptions = availableMerges(owned);
   const sentTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() === me.toLowerCase());
   const receivedTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() !== me.toLowerCase());
@@ -1082,7 +1373,7 @@ export default function PetsPage({
   const mergePopupText = !mergeAsk
     ? ""
     : mergeAsk.kind === "op"
-      ? `Merge one of every Secret pet into OP Brimstone. Extra Secret copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts OP Brimstone as a Hatchling.`
+      ? `Merge one of every Secret pet into ${mergeResultName(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0, "OP Brimstone")}. Extra Secret copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts ${mergeResultName(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0, "OP Brimstone")} as a Hatchling.`
       : mergeAsk.kind === "king"
         ? (owned.get(`${PET_KING_NO}-${PET_MERGE_VARIATION}`)?.copies ?? 0) > 0
           ? `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya into King David. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts King David as a Hatchling.`
@@ -1102,7 +1393,7 @@ export default function PetsPage({
           <span className="min-w-0 text-right text-xs font-mono font-extrabold text-white">
             {economy ? (
               <>
-                MULTIPLIER BONUS: <span className="text-blue-600">x{formatCarePoints(economy.care_points)}</span>
+                MULTIPLIER BONUS: <span className="text-blue-600"><Multiplier value={formatCarePoints(economy.care_points)} /></span>
               </>
             ) : (
               "Loading…"
@@ -1137,46 +1428,63 @@ export default function PetsPage({
         <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
           {egg ? (
             <div className="mx-auto max-w-[19.6rem] p-3">
-              <div className="overflow-hidden rounded-lg border border-gray-200">
-                <HatchFilm variation={egg.variation} petNo={egg.petNo} onDone={finishEgg} />
-              </div>
+              <CollectionCard
+                petNo={egg.petNo}
+                variationNo={egg.variationNo}
+                variation={egg.variation}
+                name=""
+                title="Egg Hatch"
+                age="-"
+                tier={collectionCardTier(egg.petNo, egg.variationNo, egg.variation)}
+                focus
+              >
+                <div className="pet-raise-scene">
+                  <HatchFilm variation={egg.variation} petNo={egg.petNo} onDone={finishEgg} />
+                </div>
+              </CollectionCard>
             </div>
-          ) : economy && !raise && !hatching ? (
+          ) : economy && !raise ? (
             <div className="mx-auto max-w-[19.6rem] p-3">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || hatching}
                 onClick={() => void hatch()}
-                className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg bg-brand text-gray-900 shadow-xs disabled:opacity-60"
+                aria-label="Hatch Pet"
+                className="block w-full cursor-pointer transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60"
               >
-                <CrackedEggIcon className="h-28 w-28" />
-                <span className="text-xs font-black">Hatch Pet</span>
+                <img src={PET_CARD_HATCH} alt="" width={614} height={819} draggable={false} className="block aspect-[3/4] h-auto w-full select-none" />
               </button>
             </div>
           ) : hatching || (raise && raised) ? (
             hatching || !raise || !raised ? (
               <div className="mx-auto max-w-[19.6rem] p-3">
-                <div className="aspect-square overflow-hidden rounded-lg border border-gray-200 bg-black" />
+                <PetCardBack />
               </div>
             ) : (
-              <div className="mx-auto flex max-w-[19.6rem] flex-col items-center gap-2 p-3">
-                <div className="relative w-full overflow-hidden rounded-lg border border-gray-200">
-                  {me.toLowerCase() === "kingdavid" && ([-1, 1] as const).map((step) => (
+              <div className={raiseFull ? "pet-raise-full" : "mx-auto flex max-w-[24rem] flex-col items-center gap-2 p-3"}>
+                <div className="flex w-full flex-col gap-2">
+                  <div className="pet-fan-card pet-raise-card">
+                  {me.toLowerCase() === "kingdavid" && ([-1, 1] as const).map((step) => {
+                    const label = step < 0 ? (raise.age <= 0 ? "Wipe pet" : "Previous age") : (raise.age >= 11 ? "Finish pet" : "Next age");
+                    return (
                     <button
                       key={step}
                       type="button"
-                      disabled={busy || feeding || (step < 0 ? raise.age <= 0 : raise.age >= 11)}
+                      disabled={busy || feeding}
                       onClick={() => void skipAge(step)}
-                      className={`absolute top-[0.40625rem] z-20 flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded bg-brand-dark font-sans text-[9px] leading-none font-black text-gray-900 shadow-xs transition hover:bg-brand-hover disabled:cursor-default disabled:opacity-50 ${step < 0 ? "left-1" : "right-1"}`}
-                      title={step < 0 ? "Previous age" : "Next age"}
-                      aria-label={step < 0 ? "Previous age" : "Next age"}
+                      className={`absolute z-30 flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded bg-brand-dark font-sans text-[9px] leading-none font-black text-gray-900 shadow-xs transition hover:bg-brand-hover disabled:cursor-default disabled:opacity-50 ${step < 0 ? "pet-age-admin is-minus" : "pet-age-admin is-plus"}`}
+                      title={label}
+                      aria-label={label}
                     >
                       {step < 0 ? "-" : "+"}
                     </button>
-                  ))}
+                    );
+                  })}
                   <button
+                    aria-label={`${raised.variation.name} ${raised.pet.name}`}
                     type="button"
                     onClick={() => {
+                      if (raiseFull) return;
                       const held = owned.get(`${raise.pet_no}-${raise.variation}`);
                       setDetail({
                         petNo: raise.pet_no,
@@ -1196,7 +1504,7 @@ export default function PetsPage({
                         },
                       });
                     }}
-                    className="block w-full cursor-pointer text-left"
+                    className={`block w-full text-left ${raiseFull ? "cursor-default" : "cursor-pointer"}`}
                   >
                     <RaiseArt
                       pet={raised.pet}
@@ -1204,7 +1512,6 @@ export default function PetsPage({
                       age={levelFrom ?? careFilm?.age ?? raise.age}
                       stageAge={raise.age}
                       points={raise.points}
-                      rebirths={raise.rebirth_count}
                       luck={raise.luck_bonus}
                       water={raise.water}
                       feed={raise.feed}
@@ -1215,52 +1522,19 @@ export default function PetsPage({
                       careFilm={careFilm?.kind ?? "feed"}
                       levelFrom={levelFrom}
                       finaleFilm={finaleFilm}
-                      ageSkip={me.toLowerCase() === "kingdavid"}
+                      variationNo={raise.variation}
                       onFeedDone={() => {
                         if (finaleFilm || levelFrom != null) finishLevelFilm();
                         else finishCareFilm();
                       }}
                     />
                   </button>
+                  <PetMuteButton />
                   {!raise.ready && (
-                    <div className="border-t border-gray-200 bg-gray-50 p-1.5">
-                      <div className={`grid gap-1.5 ${specialRaise ? "grid-cols-4" : "grid-cols-5"}`}>
-                        {!specialRaise && (
-                          <button
-                            type="button"
-                            disabled={busy || feeding || rehatchPrice == null}
-                            aria-label={`Rehatch ${economy?.rehatch_count ?? 0}/3`}
-                            onClick={(event) => {
-                              if (rehatchPrice == null) return;
-                              aimDebit(event.currentTarget);
-                              setRehatchWarn(true);
-                            }}
-                            className={`grid min-h-[3.15rem] grid-rows-[0.875rem_1.25rem_0.7rem] items-center justify-items-center gap-y-0.5 overflow-hidden rounded-md border px-0.5 py-1 shadow-sm ${
-                              busy || feeding || rehatchPrice == null
-                                ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
-                                : "cursor-pointer border-scarlet-dark bg-scarlet text-white hover:bg-scarlet-dark"
-                            }`}
-                          >
-                            <span className="flex h-3.5 w-full items-center justify-center">
-                              <RehatchBoxes used={economy?.rehatch_count ?? 0} muted={busy || feeding || rehatchPrice == null} />
-                            </span>
-                            <CrackedEggIcon className="h-5 w-5" />
-                            <span className="h-[0.7rem] text-[8px] font-bold leading-none whitespace-nowrap">
-                              {!(busy || feeding) && rehatchPrice != null ? formatMoney(rehatchPrice) : ""}
-                            </span>
-                          </button>
-                        )}
-                        {CARE_ACTIONS.map((action) => {
+                        CARE_ACTIONS.map((action, slot) => {
                           const count = raise[action];
                           const needed = petCareClicksNeeded(raise.age);
                           const done = count >= needed;
-                          const clickPrice = petCarePriceCents(
-                            raise.pet_no,
-                            raise.variation,
-                            raise.age,
-                            count,
-                            petRaiseClicksDone(raise.age, raise.water, raise.feed, raise.play, raise.train)
-                          );
                           return (
                             <button
                               key={action}
@@ -1268,28 +1542,22 @@ export default function PetsPage({
                               disabled={busy || feeding || done}
                               aria-label={`${PET_CARE_LABEL[action]} ${Math.min(count, needed)}/${needed}`}
                               onClick={(event) => void care(action, event.currentTarget)}
-                              className={`grid min-h-[3.15rem] grid-rows-[0.875rem_1.25rem_0.7rem] items-center justify-items-center gap-y-0.5 overflow-hidden rounded-md border px-0.5 py-1 shadow-sm ${
-                                feeding || busy || done
-                                  ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
-                                  : "cursor-pointer border-brand-dark bg-brand text-gray-900 hover:bg-brand-hover"
-                              }`}
+                              title={PET_CARE_LABEL[action]}
+                              style={petCareSlots(raise.pet_no, raise.variation, raised.variation.name)[slot]}
+                              className="pet-care-slot"
                             >
-                              <span className="flex h-3.5 w-full items-center px-0.5">
-                                <CareXpBar count={Math.min(count, needed)} total={needed} className="w-full" muted={done || feeding} />
-                              </span>
-                              <PetCareGlyph action={action} className="h-5 w-5" />
-                              <span className="h-[0.7rem] text-[8px] font-bold leading-none whitespace-nowrap">
-                                {!(busy || feeding || done) ? formatMoney(clickPrice) : ""}
-                              </span>
+                              <PetCareGlyph action={action} even />
                             </button>
                           );
-                        })}
-                      </div>
-                      {me.toLowerCase() === "kingdavid" && (
-                        <div className={`mt-1 grid gap-1.5 ${specialRaise ? "grid-cols-4" : "grid-cols-5"}`}>
-                          {!specialRaise && <span aria-hidden="true" />}
-                          {CARE_ACTIONS.map((action) => (
-                            <div key={action} className="flex items-center justify-center gap-1">
+                        })
+                  )}
+                  {raiseFull ? <PetFullScreenClose onClose={() => setRaiseFull(false)} hold={Boolean(detail) || finishOpen || rebirthWarn || rehatchWarn} /> : <PetFullScreenButton onOpen={() => setRaiseFull(true)} />}
+                      {!raise.ready && me.toLowerCase() === "kingdavid" && (
+                        <div className="pet-care-admin">
+                          {CARE_ACTIONS.map((action, slot) => {
+                            const { left, width, top, height } = petCareSlots(raise.pet_no, raise.variation, raised.variation.name)[slot];
+                            return (
+                            <div key={action} style={{ left, width, top: `calc(${top} + ${height} + 1px)` }} className="absolute flex items-center justify-center gap-1">
                               {([-1, 1] as const).map((step) => {
                                 const label = `${step < 0 ? "Remove" : "Add"} ${PET_CARE_LABEL[action]} point`;
                                 return (
@@ -1307,13 +1575,46 @@ export default function PetsPage({
                                 );
                               })}
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
+                  </div>
+                  {!raiseFull && !raise.ready && !specialRaise && (
+                    <div className="rounded-lg border border-gray-200 bg-gray-50 p-1.5">
+                        {!specialRaise && (
+                          <button
+                            type="button"
+                            disabled={busy || feeding || rehatchPrice == null}
+                            aria-label={`Rehatch ${economy?.rehatch_count ?? 0}/3, ${raise.rebirth_count} rehatches`}
+                            onClick={(event) => {
+                              if (rehatchPrice == null) return;
+                              aimDebit(event.currentTarget);
+                              setRehatchWarn(true);
+                            }}
+                            className={`grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2 overflow-hidden rounded-md border px-3 py-2 text-xs leading-none whitespace-nowrap shadow-sm ${
+                              busy || feeding || rehatchPrice == null
+                                ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
+                                : "cursor-pointer border-scarlet-dark bg-scarlet text-white hover:bg-scarlet-dark"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 justify-self-start font-bold tabular-nums">
+                              <span title="Total rehatches">{raise.rebirth_count}</span>
+                              <RehatchBoxes used={economy?.rehatch_count ?? 0} muted={busy || feeding || rehatchPrice == null} />
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <CrackedEggIcon className="h-5 w-5" />
+                              <span className="font-black">Rehatch</span>
+                            </span>
+                            <span className="flex items-center gap-2 justify-self-end font-bold">
+                              {rehatchPrice != null && <span className="tabular-nums">-{formatMoney(rehatchPrice)}</span>}
+                            </span>
+                          </button>
+                        )}
                     </div>
                   )}
                   {raise.ready && !feeding && (
-                    <div className="border-t border-gray-200 bg-gray-50 p-1.5">
+                    <div>
                       <button
                         type="button"
                         disabled={busy}
@@ -1323,13 +1624,13 @@ export default function PetsPage({
                         }}
                         className="w-full cursor-pointer rounded-md bg-brand px-4 py-2.5 text-sm font-black text-gray-900 shadow-xs disabled:cursor-default disabled:opacity-60"
                       >
-                        {specialRaise ? "Collect" : "Collect or rebirth"}
+                        {specialRaise ? "Collect" : "Collect or rehatch"}
                       </button>
                     </div>
                   )}
                 </div>
 
-                {rehatchPrice == null && !specialRaise && !raise.ready && (
+                {!raiseFull && rehatchPrice == null && !specialRaise && !raise.ready && (
                   <p className="text-center text-[11px] font-bold text-gray-500">Raise this pet fully and collect it to rehatch again.</p>
                 )}
               </div>
@@ -1378,6 +1679,7 @@ export default function PetsPage({
                   fallbackPetNo={trade.pet_no}
                   fallbackVariation={trade.variation}
                   onOpened={() => void loadPets()}
+                  wide
                 />
               ))}
             </div>
@@ -1414,8 +1716,55 @@ export default function PetsPage({
               Trade pets
             </button>
           </div>
+          {deckCards.length > 0 && (
+            <div ref={deckTop} className="flex scroll-mt-28 items-center gap-2">
+              <input
+                type="search"
+                aria-label="Search pets"
+                placeholder="Search pets"
+                value={deckSearch}
+                onChange={(event) => {
+                  setDeckSearch(cleanTextFilterInput(event.target.value));
+                  setDeckPage(1);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    setDeckSearch("");
+                    setDeckPage(1);
+                  }
+                }}
+                className="h-8 w-full min-w-0 flex-1 rounded-lg border border-gray-300 px-2.5 text-sm text-black focus:border-brand focus:outline-none sm:max-w-[14rem]"
+              />
+              <select
+                aria-label="Sort pets"
+                value={deckSort}
+                onChange={(event) => applyDeckSort(event.target.value as DeckSort)}
+                className="h-8 shrink-0 cursor-pointer rounded-lg bg-gray-100 px-1.5 text-[11px] font-black text-gray-700 hover:bg-gray-200 sm:px-2.5"
+              >
+                <option value="" disabled hidden>Sort by</option>
+                {DECK_SORTS.map((sort) => <option key={sort.id} value={sort.id}>{sort.label}</option>)}
+              </select>
+              <button
+                type="button"
+                disabled={!me || busy}
+                onClick={() => setResetDeckAsk(true)}
+                className="shrink-0 cursor-pointer whitespace-nowrap py-1.5 text-[11px] font-black text-scarlet hover:underline disabled:cursor-default disabled:opacity-60 sm:px-1.5"
+              >
+                Reset order
+              </button>
+            </div>
+          )}
+          {deckCards.length > 0 && shownDeckCards.length < 1 ? (
+            <p className="py-6 text-center text-xs font-bold text-gray-500">No pets match your search.</p>
+          ) : (
           <CollectionDeck
-            cards={deckCards}
+            cards={pageDeckCards}
+            unseen={unseenCards}
+            onReveal={(id) => {
+              const next = readUnseenCards(me).filter((item) => item !== id);
+              writeUnseenCards(me, next);
+              setUnseenCards(next);
+            }}
             onOpen={(card) => setDetail({
               petNo: card.petNo,
               variation: card.variationNo,
@@ -1432,11 +1781,46 @@ export default function PetsPage({
             dropTargetId={dropTargetId}
             dragCard={dragCard ? deckCardFromId(dragCard.id, owned) : null}
           />
+          )}
+          {deckPages > 1 && (
+            <nav aria-label="Collection pages" className="flex items-center justify-between gap-2 border-t border-gray-200 pt-3 text-xs text-gray-600">
+              <span>
+                Page <strong>{shownDeckPage}</strong> of <strong>{deckPages}</strong>
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => turnDeckPage(shownDeckPage - 1)}
+                  disabled={shownDeckPage === 1}
+                  className="cursor-pointer rounded border border-gray-300 bg-white px-3 py-1.5 font-semibold transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  onClick={() => turnDeckPage(shownDeckPage + 1)}
+                  disabled={shownDeckPage === deckPages}
+                  className="cursor-pointer rounded border border-gray-300 bg-white px-3 py-1.5 font-semibold transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </nav>
+          )}
+          {dragCard && dragTurn !== 0 && (
+            <div
+              role="status"
+              className="pointer-events-none fixed left-1/2 z-[100003] -translate-x-1/2 rounded-lg bg-black px-3 py-1.5 text-xs font-black text-white shadow-lg"
+              style={dragTurn < 0 ? { top: "calc(var(--nav-h, 5rem) + 0.5rem)" } : { bottom: "1rem" }}
+            >
+              {dragTurn < 0 ? `Going to page ${shownDeckPage - 1}` : `Going to page ${shownDeckPage + 1}`}
+            </div>
+          )}
           {dragCard && (() => {
             const card = deckCardFromId(dragCard.id, owned);
             if (!card) return null;
             return (
-              <div className="pet-drag-card" style={{ left: dragCard.x, top: dragCard.y }}>
+              <div className="pet-drag-card" style={{ left: dragCard.x, top: dragCard.y, opacity: dropTargetId && !dropTargetId.endsWith("|swap") ? 0.4 : undefined }}>
                 <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} still focus />
               </div>
             );
@@ -1466,7 +1850,7 @@ export default function PetsPage({
                   return (
                     <div key={key} className="rounded-lg border border-gray-200 p-2">
                       <div className="mb-2 flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-black text-gray-900">{mergeRecipeTitle(ask)}</p>
+                        <p className="text-[11px] font-black text-gray-900">{mergeRecipeTitle(ask, (resultRow?.copies ?? 0) > 0)}</p>
                         <button
                           type="button"
                           disabled={busy}
@@ -1490,7 +1874,7 @@ export default function PetsPage({
                         <span className="text-sm font-black text-gray-500">=</span>
                         {resultLook && (
                           <div className="w-[4.75rem]">
-                            <CollectionArt pet={resultLook.pet} variation={resultLook.variation} copies={1} points={resultRow && resultRow.copies > 0 ? resultRow.points / resultRow.copies : 0} still value={false} />
+                            <CollectionArt pet={resultLook.pet} variation={resultLook.variation} copies={ask.kind === "secret" ? 1 : resultRow?.copies ?? 0} points={resultRow && resultRow.copies > 0 ? resultRow.points / resultRow.copies : 0} still value={false} />
                           </div>
                         )}
                       </div>
@@ -1537,7 +1921,19 @@ export default function PetsPage({
       </section>
       )}
 
-      {detail && <PetDetailDialog pet={detail} onClose={() => setDetail(null)} />}
+      {detail && (
+        <PetDetailDialog
+          pet={detail}
+          onClose={() => setDetail(null)}
+          actions={detail.collection && (
+            <PetCardActions
+              onReel={() => { setDetail(null); setReel({ petNo: detail.petNo, variation: detail.variation }); }}
+              onSell={() => { setDetail(null); setSellAsk({ petNo: detail.petNo, variation: detail.variation }); }}
+              onTrade={() => { setDetail(null); setTradeAsk({ petNo: detail.petNo, variation: detail.variation }); }}
+            />
+          )}
+        />
+      )}
 
       {sellAsk && (
         <PetSellDialog
@@ -1564,6 +1960,31 @@ export default function PetsPage({
         />
       )}
 
+      {resetDeckAsk && (
+        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div role="dialog" aria-modal="true" aria-label="Reset order" className="w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+            <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
+              <h3 className="text-base font-bold text-white">Reset order</h3>
+              <button type="button" aria-label="Close" onClick={() => setResetDeckAsk(false)} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
+                ✕
+              </button>
+            </div>
+            <div className="h-1 bg-brand" />
+            <div className="space-y-3 p-5">
+              <p className="text-xs font-medium leading-relaxed text-gray-700">
+                This replaces your current order and puts your pets back in the order you got them, newest first.
+              </p>
+              <button type="button" disabled={busy} onClick={() => void resetDeck()} className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60">
+                Reset now
+              </button>
+              <button type="button" disabled={busy} onClick={() => setResetDeckAsk(false)} className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {rehatchWarn && raise && raised && rehatchPrice != null && (
         <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
@@ -1582,11 +2003,11 @@ export default function PetsPage({
             </div>
             <div className="h-1 bg-brand" />
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
-              <div className="mx-auto w-full max-w-[16rem] overflow-hidden rounded-lg border border-gray-200">
-                <RehatchArt pet={raised.pet} variation={raised.variation} age={raise.age} points={raise.points} rebirths={raise.rebirth_count} luck={raise.luck_bonus} />
+              <div className="mx-auto w-full max-w-[18rem]">
+                <RehatchArt price={rehatchPrice} pet={raised.pet} variation={raised.variation} age={raise.age} points={raise.points} rebirths={raise.rebirth_count} luck={raise.luck_bonus} />
               </div>
               <p className="text-xs font-medium leading-relaxed text-gray-700">
-                Rehatch <span className="font-black">wipes the raise progress</span> on {raised.pet.name} and rolls a new pet. Any money multiplier bonus from this raise is lost. <span className="font-bold text-scarlet">This rehatch costs {formatMoney(rehatchPrice)}.</span> You can rehatch <span className="font-bold text-money">{rehatchLeft} more {rehatchLeft === 1 ? "time" : "times"}</span> before this pet must be raised fully and collected. A rebirth does not reset rehatch uses.
+                Rehatch <span className="font-black">wipes the raise progress</span> on {raised.pet.name} and rolls a new pet. Any money multiplier bonus from this raise is lost. <span className="font-bold text-scarlet">This rehatch costs {formatMoney(rehatchPrice)}.</span> You can rehatch <span className="font-bold text-money">{rehatchLeft} more {rehatchLeft === 1 ? "time" : "times"}</span> before this pet must be raised fully and collected. Rehatching a fully grown pet does not reset paid rehatch uses.
               </p>
               <button
                 type="button"
@@ -1613,7 +2034,7 @@ export default function PetsPage({
         <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
             <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
-              <h3 className="text-base font-bold text-white">{rebirthWarn ? "Rebirth warning" : specialRaise ? "Collect" : "Collect or rebirth"}</h3>
+              <h3 className="text-base font-bold text-white">{rebirthWarn ? "Rehatch warning" : specialRaise ? "Collect" : "Collect or rehatch"}</h3>
               <button
                 type="button"
                 onClick={() => {
@@ -1630,7 +2051,7 @@ export default function PetsPage({
               {rebirthWarn ? (
                 <>
                   <p className="text-xs font-medium leading-relaxed text-gray-700">
-                    Rebirth {raised.pet.name} back to Hatchling. Any money multiplier bonus from your current pet raise is deducted until you re-raise your pet. BEWARE!! your pet can stay the same, get better or get worse from rebirth.
+                    Rehatch {raised.pet.name} back to Hatchling. Any money multiplier bonus from your current pet raise is deducted until you re-raise your pet. BEWARE!! your pet can stay the same, get better or get worse from rehatching.
                   </p>
                   <ul className="space-y-0.5 text-[11px] font-bold text-gray-700">
                     {raised.pet.variations.map((variation, index) => (
@@ -1652,7 +2073,7 @@ export default function PetsPage({
                     onClick={() => void rebirth()}
                     className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
                   >
-                    Rebirth now
+                    Rehatch now
                   </button>
                   <button
                     type="button"
@@ -1666,7 +2087,7 @@ export default function PetsPage({
               ) : (
                 <>
                   <p className="text-xs font-medium leading-relaxed text-gray-700">
-                    {raised.pet.name} is now fully grown and giving {formatCarePoints(petVariationTotal(raise.pet_no, raise.variation))}x money multiplier bonus to your pending balance. Collect locks this pet and variation.{specialRaise ? "" : " BEWARE!! Rebirth keeps the same raise and rolls a new result which could be the same, better or worse."}
+                    {raised.pet.name} is now fully grown and giving <Multiplier value={formatCarePoints(petVariationTotal(raise.pet_no, raise.variation))} /> money multiplier bonus to your pending balance. Collect locks this pet and variation.{specialRaise ? "" : " BEWARE!! Rehatch keeps the same raise and rolls a new result which could be the same, better or worse."}
                   </p>
                   <button
                     type="button"
@@ -1683,7 +2104,7 @@ export default function PetsPage({
                       onClick={() => setRebirthWarn(true)}
                       className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800"
                     >
-                      Rebirth
+                      Rehatch
                     </button>
                   )}
                 </>

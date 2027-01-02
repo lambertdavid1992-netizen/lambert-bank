@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
-import { formatCarePoints, isKingPet, isOpPet, isRowPet, isSecretPet, petLook, petNumber, petRaiseCostCents, variationNumber, type PetKind, type PetVariation } from "@/lib/pets";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { PetCarePrices, type PetCareCounts } from "@/components/PetCarePrices";
+import { PetCarePriceOverview, PetAgeOverview, PetVariationOverview } from "@/components/PetVariationOverview";
+import { Multiplier } from "@/components/Multiplier";
+import { formatCarePoints, isKingPet, isOpPet, isRowPet, isSecretPet, petLook, petNumber, petRaiseCostCents, petVariationTotal, variationNumber, type PetKind, type PetVariation } from "@/lib/pets";
 import { formatRetail } from "@/lib/money";
 import { preloadPetFilm } from "@/lib/petFilm";
-import { petCollectionCardFrame, petCollectionCardFrameKey } from "@/lib/petCollectionMedia";
+import { PET_CARD_BACK, petCollectionCardFrame, petCollectionCardFrameKey } from "@/lib/petCollectionMedia";
 import { petLevelFilmSrc } from "@/components/PetLevelFilm";
 import { PetAura } from "@/components/PetAura";
 import { PetSceneAge } from "@/components/PetAgeLabel";
@@ -22,15 +25,15 @@ const VARIATION_BADGE: Record<string, string> = {
 };
 
 const VARIATION_ICON: Record<string, string> = {
-  Nature: "M12 20.4V12.2M12 13.4C8.4 13.4 5.4 10.8 5.4 7.6 9 7.6 12 10.2 12 13.4ZM12 11.6c3.6 0 6.6-2.6 6.6-5.8-3.6 0-6.6 2.6-6.6 5.8Z",
-  Aqua: "M12 3.2S6.5 9.4 6.5 13.4a5.5 5.5 0 0 0 11 0C17.5 9.4 12 3.2 12 3.2Z",
+  Nature: "M20.5 3.5C11 3 4.5 7.5 4.5 14c0 1.5.4 2.8 1.1 3.9L3.3 20.2l1.5 1.5 2.3-2.3c1.1.7 2.4 1.1 3.9 1.1 6.5 0 10-7 9.5-17ZM7.6 17.4c1.8-3.6 4.6-6.6 8.4-8.6-3 2.4-5.4 5.6-7 9.4Z",
+  Aqua: "M12 1.8S4.6 9.6 4.6 14.8a7.4 7.4 0 0 0 14.8 0C19.4 9.6 12 1.8 12 1.8Z",
   Shadow: "M15.5 4.4A7.8 7.8 0 1 0 19.6 15 6.2 6.2 0 0 1 15.5 4.4Z",
   Violet: "M15.5 4.4A7.8 7.8 0 1 0 19.6 15 6.2 6.2 0 0 1 15.5 4.4Z",
   Inferno: "M12 21c4.2 0 7-2.8 7-6.4 0-3.4-2.2-5.6-3.6-7.4-.4 2.2-1.5 3.4-3 4.2.2-3.2-1.4-6.2-4.2-8.4.4 3.4-.4 5.6-2.2 7.4C4.8 11.6 5 14.2 5 14.6 5 18.2 7.8 21 12 21Z",
-  Volt: "M13 2 4.8 13.2H12L11 22l8.2-11.2H12L13 2Z",
-  Secret: "M8.2 10.6V8.4a3.8 3.8 0 0 1 7.6 0v2.2h-2.1V8.4a1.7 1.7 0 0 0-3.4 0v2.2H8.2ZM5.4 10.4h13.2c1 0 1.8.8 1.8 1.8v6.2c0 1-.8 1.8-1.8 1.8H5.4c-1 0-1.8-.8-1.8-1.8v-6.2c0-1 .8-1.8 1.8-1.8Z",
-  Rainbow: "M12 3.2 13.4 8l4.8 1.4L13.4 11 12 15.8 10.6 11 5.8 9.4 10.6 8 12 3.2ZM18.2 14.2 19 17l2.6.8L19 18.6l-.8 2.6-.8-2.6-2.6-.8 2.6-.8.8-2.8Z",
-  King: "M4.5 16.5 6 8.5l3.2 3.2L12 6.5l2.8 5.2L18 8.5l1.5 8H4.5Z",
+  Volt: "M15.5 1.5 3.5 14.2h7.3L8.5 22.5l12-12.7h-7.3L15.5 1.5Z",
+  Secret: "M6.8 10V7.6a5.2 5.2 0 0 1 10.4 0V10h-2.8V7.6a2.4 2.4 0 0 0-4.8 0V10H6.8ZM6 9.8h12a2.4 2.4 0 0 1 2.4 2.4v7a2.4 2.4 0 0 1-2.4 2.4H6a2.4 2.4 0 0 1-2.4-2.4v-7A2.4 2.4 0 0 1 6 9.8Z",
+  Rainbow: "M9.6 2c.9 5 2.6 6.7 7.6 7.6-5 .9-6.7 2.6-7.6 7.6C8.7 12.2 7 10.5 2 9.6 7 8.7 8.7 7 9.6 2ZM17.4 12.8c.6 3 1.6 4 4.6 4.6-3 .6-4 1.6-4.6 4.6-.6-3-1.6-4-4.6-4.6 3-.6 4-1.6 4.6-4.6Z",
+  King: "M4 16.5 2 6.5l5.5 4.2L12 4l4.5 6.7L22 6.5l-2 10H4ZM4 18h16v2.5H4V18Z",
 };
 
 export function petCopyLabel(copies: number) {
@@ -42,7 +45,11 @@ export function VariationGlyph({ variation, large, className }: { variation: str
   if (!d) return null;
   return (
     <svg viewBox="0 0 24 24" className={className ?? (large ? "h-3.5 w-3.5 shrink-0" : "h-3 w-3 shrink-0")} fill="currentColor" aria-hidden="true">
-      <path d={d} />
+      <path
+        d={d}
+        fillRule={variation === "Nature" ? "evenodd" : undefined}
+        {...(variation === "Volt" || variation === "Rainbow" ? { stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round" as const } : {})}
+      />
     </svg>
   );
 }
@@ -93,29 +100,60 @@ export function collectionCardTier(petNo: number, variationNo: number, variation
   return "common";
 }
 
-function FitCardName({ text }: { text: string }) {
+/** Sizes card text to its slot. Names only shrink; stats grow or shrink to fill the slot. */
+function FitCardText({ text, fill = false, children }: { text: string; fill?: boolean; children?: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current;
     const box = node?.parentElement;
     if (!node || !box) return;
-    node.style.fontSize = "";
-    let size = Number.parseFloat(getComputedStyle(node).fontSize) || 12;
-    while (node.scrollWidth > box.clientWidth && size > 6) {
-      size -= 0.4;
-      node.style.fontSize = `${size}px`;
-    }
-  }, [text]);
-  return <span ref={ref}>{text}</span>;
+    const fit = () => {
+      const width = box.clientWidth;
+      const height = box.clientHeight;
+      if (!width || !height) return;
+      const base = Number.parseFloat(getComputedStyle(box).fontSize) || 12;
+      const start = fill ? height * 0.62 : Math.min(base, height * 0.85);
+      node.style.fontSize = `${start}px`;
+      const used = node.getBoundingClientRect().width;
+      const room = box.getBoundingClientRect().width * 0.98;
+      if (used > room) node.style.fontSize = `${(start * room) / used}px`;
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(box);
+    let alive = true;
+    void document.fonts?.ready.then(() => alive && fit());
+    return () => {
+      alive = false;
+      watch.disconnect();
+    };
+  }, [text, fill]);
+  return <span ref={ref}>{children ?? text}</span>;
 }
 
-export function CollectionBar({ name, variation, age }: { name: string; variation: string; age?: number; tier?: string }) {
-  const label = `${variation}${name ? ` ${name}` : ""}`;
+function opener(label: string, open?: () => void) {
+  if (!open) return { "aria-hidden": true };
+  return {
+    role: "button",
+    tabIndex: 0,
+    title: label,
+    "aria-label": label,
+    onKeyDown: (event: { key: string; preventDefault: () => void; stopPropagation: () => void }) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      open();
+    },
+  };
+}
+
+export function CollectionBar({ name, variation, age, title, onVariation, onAge }: { name: string; variation: string; age?: number | string; tier?: string; title?: string; onVariation?: () => void; onAge?: () => void }) {
+  const label = title ?? `${variation}${name ? ` ${name}` : ""}`;
   return (
     <>
-      {age != null && <span className="pet-collectible-level" aria-hidden="true">{age}</span>}
-      <span className="pet-collectible-name"><FitCardName text={label} /></span>
-      <span className="pet-collectible-variation" aria-hidden="true">
+      {age != null && <span className={`pet-collectible-level${onAge ? " is-openable" : ""}`} {...opener("About pet ages", onAge)}><span>{age}</span></span>}
+      <span className="pet-collectible-name"><FitCardText text={label} /></span>
+      <span className={`pet-collectible-variation${onVariation ? " is-openable" : ""}`} {...opener(`About ${variation}`, onVariation)}>
         <VariationGlyph variation={variation} large className="pet-collectible-variation-icon" />
       </span>
     </>
@@ -128,31 +166,94 @@ export function CollectionCard({
   variation,
   name,
   age,
+  title,
   tier = "common",
   focus = false,
   children,
   mult,
   value,
+  care,
 }: {
   petNo: number;
   variationNo: number;
   variation: string;
   name: string;
-  age?: number;
+  age?: number | string;
+  title?: string;
   tier?: string;
   focus?: boolean;
   children: ReactNode;
   mult?: string;
   value?: string;
+  care?: { age: number; counts: PetCareCounts };
 }) {
   const frame = petCollectionCardFrameKey(petNo, variationNo, variation);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [about, setAbout] = useState<"" | "variation" | "age" | "care">("");
+  const openable = Boolean(name);
+
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || !openable) return;
+    // Deck cards capture the pointer, so the click can land on the surrounding button.
+    const host: HTMLElement = card.closest("button") ?? card;
+    let start: { x: number; y: number } | null = null;
+    const down = (event: PointerEvent) => { start = { x: event.clientX, y: event.clientY }; };
+    const click = (event: MouseEvent) => {
+      const from = start;
+      start = null;
+      if (!event.detail || (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) >= 8)) return;
+      const hit = (selector: string) => {
+        const box = card.querySelector(selector)?.getBoundingClientRect();
+        return Boolean(box && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom);
+      };
+      const next = hit(".pet-collectible-variation") ? "variation" : hit(".pet-collectible-level.is-openable") ? "age" : hit(".pet-care-info") ? "care" : "";
+      if (!next) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setAbout(next);
+    };
+    host.addEventListener("pointerdown", down);
+    host.addEventListener("click", click);
+    return () => {
+      host.removeEventListener("pointerdown", down);
+      host.removeEventListener("click", click);
+    };
+  }, [openable]);
+
   return (
-    <div className="pet-collectible text-center" data-aura={variation} data-tier={tier} data-frame={frame} data-focus={focus ? "true" : undefined}>
+    <div ref={cardRef} className="pet-collectible text-center" data-aura={variation} data-tier={tier} data-frame={frame} data-focus={focus ? "true" : undefined}>
       <div className="pet-collectible-art">{children}</div>
       <img className="pet-collectible-frame" src={petCollectionCardFrame(petNo, variationNo, variation)} alt="" />
-      <CollectionBar name={name} variation={variation} age={age} />
-      {mult && <span className="pet-collectible-stat is-mult">{mult}</span>}
-      {value && <span className="pet-collectible-stat is-value">{value}</span>}
+      <CollectionBar name={name} variation={variation} age={age} title={title} onVariation={openable ? () => setAbout("variation") : undefined} onAge={openable && typeof age === "number" ? () => setAbout("age") : undefined} />
+      {about === "age" && typeof age === "number" && (
+        <PetAgeOverview petNo={petNo} variation={variationNo} age={age} badge={VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"} onClose={() => setAbout("")} />
+      )}
+      {about === "variation" && (
+        <PetVariationOverview
+          petNo={petNo}
+          variation={variationNo}
+          onClose={() => setAbout("")}
+          icon={<span className={`flex h-14 w-14 items-center justify-center rounded-full ${VARIATION_BADGE[variation] ?? "bg-gray-700 text-white"}`}><VariationGlyph variation={variation} large className="h-8 w-8" /></span>}
+        />
+      )}
+      {mult && <span className="pet-collectible-stat is-mult"><FitCardText text={mult} fill><Multiplier value={mult} /></FitCardText></span>}
+      {value && <span className="pet-collectible-stat is-value"><FitCardText text={value} fill /></span>}
+      {care && (
+        <span className="pet-collectible-stat is-value pet-care-info is-openable" {...opener("About care prices", () => setAbout("care"))}>
+          <PetCarePrices petNo={petNo} variation={variationNo} age={care.age} counts={care.counts} />
+        </span>
+      )}
+      {about === "care" && care && <PetCarePriceOverview petNo={petNo} variation={variationNo} age={care.age} counts={care.counts} onClose={() => setAbout("")} />}
+    </div>
+  );
+}
+
+/** Face-down card for an empty collection or a pet that has not been revealed. */
+export function PetCardBack() {
+  return (
+    <div className="pet-collectible">
+      <img className="pet-collectible-frame" src={PET_CARD_BACK} alt="" draggable={false} />
     </div>
   );
 }
@@ -209,20 +310,45 @@ export function PetCollectionArt({
   return <CollectionFace pet={look.pet} variation={look.variation} copies={copies} points={points} large={large} menu={menu} quiet={quiet} overlay={overlay} still={still} focus={focus} value={value} />;
 }
 
+/** Collection card for trades and sales. The card shows one copy; the count sits beneath it. */
 export function PetTradeFace({
   petNo,
   variation,
   copies,
   points,
   large = false,
+  count = true,
+  layer = "overlay",
 }: {
   petNo: number;
   variation: number;
   copies: number;
   points: number;
   large?: boolean;
+  count?: boolean;
+  layer?: "page" | "overlay";
 }) {
-  return <PetCollectionArt petNo={petNo} variation={variation} copies={copies} points={points} large={large} quiet overlay />;
+  const look = petLook(petNo, variation);
+  if (!look) return null;
+  const each = copies > 0 && points > 0 ? points / copies : petVariationTotal(petNo, variation);
+  return (
+    <div className="w-full text-center">
+      <CollectionCard
+        petNo={petNo}
+        variationNo={variation}
+        variation={look.variation.name}
+        name={look.pet.name}
+        age={11}
+        tier={collectionCardTier(petNo, variation, look.variation.name)}
+        focus
+        mult={formatCarePoints(each)}
+        value={formatRetail(petRaiseCostCents(petNo, variation))}
+      >
+        <PetAura variation={look.variation.name} age={11} compact={!large} petNo={petNo} collection={!large} still={count && !large} idleSound={false} playLayer={layer} />
+      </CollectionCard>
+      {count && <p className="px-1.5 pt-1 text-[10px] font-black text-gray-900">{petCopyLabel(copies)}</p>}
+    </div>
+  );
 }
 
 function CollectionFace({
@@ -278,7 +404,7 @@ function CollectionFace({
           <PetAura variation={variation.name} age={11} compact={!large} petNo={petNo} collection={false} still={still} idleSound={!quiet} playLayer={overlay ? "overlay" : "page"} />
           <PetSceneAge age={11} />
           <span className={`absolute bottom-1.5 left-1.5 z-10 rounded bg-white/85 px-1 py-0.5 font-black leading-none text-blue-600 ${large ? "text-xs" : "text-[10px]"}`}>
-            x{formatCarePoints(points)}
+            <Multiplier value={formatCarePoints(points)} />
           </span>
           {showValue && (
             <span className={`absolute bottom-1.5 right-1.5 z-10 rounded bg-white/85 px-1 py-0.5 font-black leading-none text-money ${large ? "text-xs" : "text-[10px]"}`}>
@@ -303,7 +429,7 @@ function CollectionFace({
         age={11}
         tier={tier}
         focus={focus}
-        mult={focus ? `x${formatCarePoints(points)}` : undefined}
+        mult={focus ? formatCarePoints(points) : undefined}
         value={showValue ? value : undefined}
       >
         <PetAura variation={variation.name} age={11} compact={!large} petNo={petNo} collection still={still} idleSound={false} playLayer={overlay ? "overlay" : "page"} />

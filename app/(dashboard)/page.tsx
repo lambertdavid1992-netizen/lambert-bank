@@ -1,5 +1,6 @@
 "use client";
 
+import { Multiplier } from "@/components/Multiplier";
 import { Fragment, useState, useEffect, useMemo, useRef, useCallback } from "react";
 import Handle, { ADMIN_CROWN_PATH, atName } from "@/components/AdminBadge";
 import { createBrowserClient } from "@supabase/ssr";
@@ -1161,7 +1162,7 @@ export default function CommBankStyleDashboard() {
               <span className={`text-xs font-mono font-extrabold block ${
                 userGender === "Female" ? "text-pink-600" : "text-blue-600"
               }`}>
-                x{formatLiveMultiplier(multiplier)}
+                <Multiplier value={formatLiveMultiplier(multiplier)} />
               </span>
             </div>
 

@@ -714,6 +714,10 @@ export default function FriendsPage() {
           profile={adminModalProfile}
           supabase={supabase}
           onClose={() => setAdminModalProfile(null)}
+          onSaved={(changes) => {
+            setAdminModalProfile((current: any) => (current ? { ...current, ...changes } : current));
+            void loadData();
+          }}
           onDelete={() => {
             const profToDel = adminModalProfile;
             setAdminModalProfile(null);

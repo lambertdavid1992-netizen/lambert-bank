@@ -1,5 +1,6 @@
 "use client";
 
+import { Multiplier } from "@/components/Multiplier";
 import { useEffect, useMemo, useState } from "react";
 import Handle, { atName } from "@/components/AdminBadge";
 import { Emoji } from "@/components/Emoji";
@@ -8,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import { readSession } from "@/lib/authSession";
 import { formatMoney } from "@/lib/money";
 import { utcTime } from "@/lib/utc";
+import type { ReactNode } from "react";
 import { formatCarePoints } from "@/lib/pets";
 import { gemBorderStyle } from "@/components/ProfileRanks";
 
@@ -40,7 +42,7 @@ function duration(seconds: number) {
   return `${seconds}s`;
 }
 
-const BOARDS: { id: BoardId; title: string; blurb: string; show: (value: number) => string }[] = [
+const BOARDS: { id: BoardId; title: string; blurb: string; show: (value: number) => ReactNode }[] = [
   { id: "richest", title: "Richest", blurb: "Highest bank balance", show: (v) => formatMoney(v) },
   {
     id: "time",
@@ -53,7 +55,7 @@ const BOARDS: { id: BoardId; title: string; blurb: string; show: (value: number)
   { id: "friends", title: "Most Friends", blurb: "Most current friends", show: (v) => plural(v, "friend") },
   { id: "talkative", title: "Most Talkative", blurb: "Social, messages, photo comments, and thread comments", show: (v) => plural(v, "character") },
   { id: "pets", title: "Most Pets", blurb: "Most pets committed to collections", show: (v) => plural(v, "pet") },
-  { id: "multiplier", title: "Highest Multiplier", blurb: "Most pet multiplier points added", show: (v) => `+${formatCarePoints(v)}` },
+  { id: "multiplier", title: "Highest Multiplier", blurb: "Most pet multiplier points added", show: (v) => <Multiplier value={formatCarePoints(v)} /> },
 ];
 
 const MEDALS = ["🥇", "🥈", "🥉"];

@@ -80,6 +80,9 @@ export function petCollectionCardFrameKey(petNo: number, variationNo: number, va
   return CARD_FRAMES[variation] ?? "nature";
 }
 
+export const PET_CARD_BACK = petMediaUrl("/pets/collections/cards/blank.webp?v=20270102");
+export const PET_CARD_HATCH = petMediaUrl("/pets/collections/cards/hatch.webp?v=20270102");
+
 export function petCollectionCardFrame(petNo: number, variationNo: number, variation: string) {
-  return petMediaUrl(`/pets/collections/cards/${petCollectionCardFrameKey(petNo, variationNo, variation)}.webp?v=20270102`);
+  return petMediaUrl(`/pets/collections/cards/${petCollectionCardFrameKey(petNo, variationNo, variation)}.webp?v=20270102c`);
 }

@@ -320,6 +320,10 @@ export default function AdminDashboard() {
           supabase={supabase}
           showJoined
           onClose={() => setAdminModalProfile(null)}
+          onSaved={(changes) => {
+            setAdminModalProfile((current: any) => (current ? { ...current, ...changes } : current));
+            setMembers((current) => current.map((member) => (member.id === adminModalProfile.id ? { ...member, ...changes } : member)));
+          }}
           onPhotoSaved={(photoUrl) => {
             setAdminModalProfile((current: any) => (current ? { ...current, photo_url: photoUrl } : current));
             setMembers((current) => current.map((member) => (member.id === adminModalProfile.id ? { ...member, photo_url: photoUrl } : member)));
