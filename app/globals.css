@@ -1126,6 +1126,30 @@ img[src*="/notoemoji/"],
   translate: -50% 0;
 }
 
+/* Rows of the 512 scene hidden above each card window, so tall pets can stay in view. */
+.pet-raise-scene > div { --scene-crop: 40; }
+.pet-collectible[data-frame="aqua"] .pet-raise-scene > div { --scene-crop: 49; }
+.pet-collectible[data-frame="shadow"] .pet-raise-scene > div { --scene-crop: 44; }
+.pet-collectible[data-frame="inferno"] .pet-raise-scene > div { --scene-crop: 40; }
+.pet-collectible[data-frame="volt"] .pet-raise-scene > div { --scene-crop: 51; }
+.pet-collectible[data-frame="secret"] .pet-raise-scene > div { --scene-crop: 76; }
+.pet-collectible[data-frame="op"] .pet-raise-scene > div { --scene-crop: 57; }
+.pet-collectible[data-frame="king"] .pet-raise-scene > div { --scene-crop: 0; }
+.pet-collectible[data-frame^="mystery-"] .pet-raise-scene > div { --scene-crop: 38; }
+
+.pet-film-room {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.pet-raise-scene > div .pet-stage-fit[style*="--idle-room"] {
+  transform-origin: 0 0;
+  transform: translate(50%, var(--idle-foot, 0%)) scale(min(1, var(--idle-room, 1))) translate(-50%, calc(-1 * var(--idle-foot, 0%)))
+    translate(50%, 100%) translateY(var(--pet-shift-y, 0%)) scale(var(--pet-scale, 1)) translate(-50%, -100%);
+}
+
 .pet-fan-card.pet-raise-card {
   touch-action: auto;
 }
@@ -1327,6 +1351,33 @@ img[src*="/notoemoji/"],
 /* Portrait screens use the spare left margin for the card. */
 @media (max-aspect-ratio: 1 / 1) {
   .pet-raise-full { padding-left: var(--x-gap); }
+}
+
+/* Phones and tablets put the close button on the card so the card gets the whole screen. */
+@media (max-width: 767.98px), (pointer: coarse) {
+  .pet-raise-full {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  .pet-full-close {
+    top: 2%;
+    right: 2.5%;
+    left: auto;
+    width: max(2rem, 9%);
+    height: auto;
+    aspect-ratio: 1;
+    background: rgb(0 0 0 / 0.72);
+    box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.7), 0 2px 6px rgb(0 0 0 / 0.5);
+  }
+
+  .pet-full-close svg {
+    width: 58%;
+    height: 58%;
+  }
+
+  .pet-full-close:hover {
+    background: rgb(0 0 0 / 0.85);
+  }
 }
 
 .pet-mute-button:hover {

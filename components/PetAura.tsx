@@ -9,6 +9,7 @@ import { petCollectionAuraMedia, petCollectionIdleSrc, petCollectionStageSrc, pe
 import { watchCollectionPlay } from "@/lib/petCollectionPlay";
 import { petPlayBlocked, subscribePetPlayHold, type PetPlayLayer } from "@/lib/petPlayHold";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
+import { petIdleRoomStyle } from "@/components/PetFilmRoom";
 import { petLevelHandoff, petLevelProgress, petStageFitStyle, petStageFootBetween, petStageSrc } from "@/lib/petStageFit";
 import { petArtClass, petArtRoot, petCareSmooth } from "@/lib/pets";
 
@@ -327,6 +328,7 @@ export function PetAura({
   const auraFile = AURA_FILES[variation] ?? "nature";
   const auraFit = petAuraFit(age, petAuraStage(age), auraFile);
   const stageFit = petStageFitStyle(age, backdrop);
+  const idleRoom = collection ? undefined : petIdleRoomStyle(petArtRoot(petNo), stage);
   const stageInRef = useRef<HTMLSpanElement>(null);
   const auraInRef = useRef<HTMLSpanElement>(null);
   const auraOutRef = useRef<HTMLSpanElement>(null);
@@ -464,7 +466,7 @@ export function PetAura({
           />
         )}
       </span>
-      <span ref={petInRef} className="pet-stage-fit" style={advancing ? { opacity: 0 } : undefined}>
+      <span ref={petInRef} className="pet-stage-fit" style={advancing ? { opacity: 0, ...idleRoom } : idleRoom}>
         <span key={pet.current} className={`pet-age-layer${petCareSmooth(petNo) ? " is-smooth" : ""}${hidePet && !advancing ? " is-care-hidden" : ""}`}>
           {pet.current ? <img className={`${hatchClass}${showIdleFilm && idleReady ? " is-idle-hidden" : ""}`} src={pet.current} alt="" /> : null}
           {showIdleFilm && (

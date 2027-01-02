@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
+import { PetFilmRoom } from "@/components/PetFilmRoom";
 import { petFilmNeedsStack, petMediaUrl } from "@/lib/petFilm";
 import { petStageFitStyle } from "@/lib/petStageFit";
 import { PET_EMBER_NO, PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
@@ -291,21 +292,23 @@ export function PetFeedFilm({
   }, [visible, armed]);
 
   return (
-    <span className={`pet-stage-fit is-care-film${petCareSmooth(petNo) ? " is-smooth" : ""}`} style={petStageFitStyle(age)}>
-      <PetFilm
-        src={petCareFilmSrc(kind, age, variation, petNo)}
-        videoRef={filmVideo}
-        className={`pet-master-hatchling pet-hatchling-feed${tallClass}${petFilmClass(petNo, `${root}/${folder}`)}${visible && (armed || freeze) ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
-        syncStart
-        hold={!armed && !freeze}
-        freeze={freeze}
-        onReady={markReady}
-        onEnded={close}
-        onError={() => {
-          close();
-          if (!armedNow.current) onFail?.();
-        }}
-      />
-    </span>
+    <PetFilmRoom artRoot={petArtRoot(petNo)} film={`${root}/${folder}`} from={age} video={filmVideo} active={visible && armed}>
+      <span className={`pet-stage-fit is-care-film${petCareSmooth(petNo) ? " is-smooth" : ""}`} style={petStageFitStyle(age)}>
+        <PetFilm
+          src={petCareFilmSrc(kind, age, variation, petNo)}
+          videoRef={filmVideo}
+          className={`pet-master-hatchling pet-hatchling-feed${tallClass}${petFilmClass(petNo, `${root}/${folder}`)}${visible && (armed || freeze) ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+          syncStart
+          hold={!armed && !freeze}
+          freeze={freeze}
+          onReady={markReady}
+          onEnded={close}
+          onError={() => {
+            close();
+            if (!armedNow.current) onFail?.();
+          }}
+        />
+      </span>
+    </PetFilmRoom>
   );
 }

@@ -3,7 +3,8 @@ export const PET_MEDIA_VERSION = "20261231";
 export function petMediaUrl(src: string) {
   if (!src || src.startsWith("blob:") || src.startsWith("data:")) return src;
   if (/[?&]v=/.test(src)) return src;
-  return `${src}${src.includes("?") ? "&" : "?"}v=${PET_MEDIA_VERSION}`;
+  const version = /^\/pets\/venomax\/levels\/(hatch|0-1)\//.test(src) ? "20270102" : PET_MEDIA_VERSION;
+  return `${src}${src.includes("?") ? "&" : "?"}v=${version}`;
 }
 
 function filmPath(src: string) {

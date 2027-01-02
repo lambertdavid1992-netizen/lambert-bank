@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
+import { PetFilmRoom } from "@/components/PetFilmRoom";
 import { petFilmNeedsStack, petMediaUrl, preloadPetFilm } from "@/lib/petFilm";
 import { petLevelHandoff, petLevelProgress, petLevelTransform, petStageFitStyle } from "@/lib/petStageFit";
 import { PET_EMBER_NO, PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
@@ -147,21 +148,23 @@ export function PetLevelFilm({
   const zumi = !hatch && petArtRoot(petNo) === "/pets";
   const expanded = !zumi ? "" : end ? " is-expanded" : folder === "10-11" ? " is-roomy" : folder === "9-10" ? " is-high" : "";
   return (
-    <span ref={wrapRef} className={`pet-stage-fit is-care-film${petCareSmooth(petNo) && !hatch ? " is-smooth" : ""}`} style={glides ? { transformOrigin: "0 0", transform: petLevelTransform(artRoot, fitAge, 0) } : petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
-      <PetFilm
-        src={petLevelFilmSrc({ fromAge, variation, hatch, end, petNo })}
-        videoRef={filmVideo}
-        className={`pet-master-hatchling pet-hatchling-feed${expanded}${petFilmClass(petNo, `levels/${folder}`)}${visible && (armed || freeze) ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
-        syncStart
-        hold={!armed && !freeze}
-        freeze={freeze}
-        onReady={markReady}
-        onEnded={close}
-        onError={() => {
-          close();
-          if (!armedNow.current) onFail?.();
-        }}
-      />
-    </span>
+    <PetFilmRoom artRoot={artRoot} film={`levels/${folder}`} from={fitAge} to={glides ? fitAge + 1 : fitAge} video={filmVideo} active={visible && armed}>
+      <span ref={wrapRef} className={`pet-stage-fit is-care-film${petCareSmooth(petNo) && !hatch ? " is-smooth" : ""}`} style={glides ? { transformOrigin: "0 0", transform: petLevelTransform(artRoot, fitAge, 0) } : petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
+        <PetFilm
+          src={petLevelFilmSrc({ fromAge, variation, hatch, end, petNo })}
+          videoRef={filmVideo}
+          className={`pet-master-hatchling pet-hatchling-feed${expanded}${petFilmClass(petNo, `levels/${folder}`)}${visible && (armed || freeze) ? " is-ready" : ""}${variation === "Rainbow" ? " is-rainbow" : ""}`}
+          syncStart
+          hold={!armed && !freeze}
+          freeze={freeze}
+          onReady={markReady}
+          onEnded={close}
+          onError={() => {
+            close();
+            if (!armedNow.current) onFail?.();
+          }}
+        />
+      </span>
+    </PetFilmRoom>
   );
 }
