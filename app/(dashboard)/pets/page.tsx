@@ -9,19 +9,12 @@ import {
   petRaiseClicksDone,
   MERGE_PETS,
   PETS,
-  PET_KING_NO,
-  PET_MERGE_VARIATION,
-  PET_OP_NO,
-  PET_OP_VARIATION,
-  PET_SECRET_VARIATION,
   formatCarePoints,
   isSpecialPet,
   nextPetName,
   normalizePetEconomy,
-  PET_VARIATION_COUNT,
   petLostBonuses,
   petTrainCostCents,
-  rowPetNo,
   petCarePriceCents,
   petLook,
   petNumber,
@@ -60,6 +53,10 @@ import { petCareSlots } from "@/lib/petCareSlots";
 import { PET_CARD_HATCH, petCollectionCardFrame } from "@/lib/petCollectionMedia";
 import { PetBonusBoard } from "@/components/PetBonusBoard";
 import { PetBonusWarning } from "@/components/PetBonusWarning";
+import { PetBadge } from "@/components/PetBadge";
+import { BonusCelebration } from "@/components/GiftOpen";
+import { allMerges, mergeRecipeCards, mergeResultCard, petBadgeCounts, petBonusById, type MergeAsk } from "@/lib/petMerges";
+import { finishPetSalePayout, holdPetSalePayout } from "@/lib/moneySounds";
 import { CollectionCard, PetCardBack, PetCollectionArt, VariationBadge, collectionCardTier } from "@/components/PetCollectionArt";
 import { PetTitleName } from "@/components/PetNickname";
 import { PetRaiseXp } from "@/components/PetRaiseDesign";
@@ -132,7 +129,8 @@ function PawIcon({ className }: { className?: string }) {
 const PETS_TABS = [
   { id: "raising", label: "Raising pet" },
   { id: "collections", label: "Collections" },
-  { id: "bonus", label: "Bonus" },
+  { id: "merges", label: "Merges" },
+  { id: "bonuses", label: "Bonuses" },
   { id: "trades", label: "Trades" },
 ] as const;
 
@@ -142,7 +140,7 @@ type TradeSide = "sent" | "received";
 function petsQuery(search: { tab?: string | string[]; side?: string | string[] }) {
   const tabValue = Array.isArray(search.tab) ? search.tab[0] : search.tab;
   const sideValue = Array.isArray(search.side) ? search.side[0] : search.side;
-  const tab: PetsTab = tabValue === "collections" || tabValue === "bonus" || tabValue === "trades" ? tabValue : "raising";
+  const tab: PetsTab = tabValue === "bonus" ? "merges" : PETS_TABS.find((item) => item.id === tabValue)?.id ?? "raising";
   const side: TradeSide = sideValue === "received" ? "received" : "sent";
   return { tab, side };
 }
@@ -371,8 +369,6 @@ type CollectionDeckCard = {
   nickname: string;
 };
 
-type MergeAsk = { kind: "secret"; petNo: number } | { kind: "op" } | { kind: "row"; variation: number } | { kind: "king" };
-
 const NO_CARDS: PetCard[] = [];
 
 function deckCard(copy: PetCard): CollectionDeckCard | null {
@@ -394,19 +390,6 @@ function deckCost(card: CollectionDeckCard) {
   return card.copy.cents;
 }
 
-function mergeRecipeCards(ask: MergeAsk): { petNo: number; variationNo: number }[] {
-  if (ask.kind === "secret") {
-    return Array.from({ length: PET_VARIATION_COUNT }, (_, index) => ({ petNo: ask.petNo, variationNo: index + 1 }));
-  }
-  if (ask.kind === "row") {
-    return PETS.map((_, index) => ({ petNo: index + 1, variationNo: ask.variation }));
-  }
-  if (ask.kind === "op") {
-    return PETS.map((_, index) => ({ petNo: index + 1, variationNo: PET_SECRET_VARIATION }));
-  }
-  return MERGE_PETS.slice(0, 5).map((pet) => ({ petNo: petNumber(pet.id), variationNo: PET_MERGE_VARIATION }));
-}
-
 function mergeRecipeTitle(ask: MergeAsk, owned: boolean) {
   if (!owned) return { secret: "Ultimate pet", row: "Mystery pet", op: "OP pet", king: "Royal pet" }[ask.kind];
   if (ask.kind === "secret") return `Ultimate ${PETS[ask.petNo - 1]?.name ?? "Pet"}`;
@@ -415,26 +398,11 @@ function mergeRecipeTitle(ask: MergeAsk, owned: boolean) {
   return "King David";
 }
 
-function mergeResultCard(ask: MergeAsk) {
-  if (ask.kind === "secret") return { petNo: ask.petNo, variationNo: PET_SECRET_VARIATION };
-  if (ask.kind === "row") return { petNo: rowPetNo(ask.variation), variationNo: PET_MERGE_VARIATION };
-  if (ask.kind === "op") return { petNo: PET_OP_NO, variationNo: PET_OP_VARIATION };
-  return { petNo: PET_KING_NO, variationNo: PET_MERGE_VARIATION };
-}
-
 function mergeKey(ask: MergeAsk) {
   return ask.kind === "secret" ? `secret-${ask.petNo}` : ask.kind === "row" ? `row-${ask.variation}` : ask.kind;
 }
 
 const MERGE_GROUPS: Record<MergeAsk["kind"], string> = { secret: "Ultimate pets", row: "Mystery pets", op: "Supreme pets", king: "Supreme pets" };
-
-function allMerges() {
-  const asks: MergeAsk[] = [];
-  for (let petNo = 1; petNo <= PETS.length; petNo += 1) asks.push({ kind: "secret", petNo });
-  for (let variation = 1; variation <= PET_VARIATION_COUNT; variation += 1) asks.push({ kind: "row", variation });
-  asks.push({ kind: "op" }, { kind: "king" });
-  return asks;
-}
 
 function EmptyDeckCard() {
   return (
@@ -651,6 +619,7 @@ export default function PetsPage({
   const [mergeAsk, setMergeAsk] = useState<MergeAsk | null>(null);
   const [mergePicks, setMergePicks] = useState<Record<number, PetCard>>({});
   const [mergeDefaults, setMergeDefaults] = useState<{ ask: MergeAsk; cards: PetCard[] } | null>(null);
+  const [celebration, setCelebration] = useState<{ id: number; title: string; cents: number } | null>(null);
   const [resetDeckAsk, setResetDeckAsk] = useState(false);
   const [deckSort, setDeckSort] = useState<DeckSort | "">("");
   const deckTop = useRef<HTMLDivElement>(null);
@@ -714,7 +683,7 @@ export default function PetsPage({
   }, [petsTab]);
 
   useEffect(() => {
-    if (!economy || petsTab !== "bonus") return;
+    if (!economy || (petsTab !== "merges" && petsTab !== "bonuses")) return;
     let alive = true;
     void supabase.rpc("deez_pet_merge_unlocks").then(({ data, error }) => {
       if (!alive || error || !Array.isArray(data)) return;
@@ -1095,19 +1064,32 @@ export default function PetsPage({
     showEgg(data);
   }
 
-  async function claimCollection(petNo: number) {
-    if (busy) return;
+  async function claimCollection(ids: number[]) {
+    if (busy || !ids.length) return;
     setBusy(true);
-    const { data, error } = await supabase.rpc("deez_claim_pet_collection", {
-      p_pet_no: petNo,
-      p_timestamp_str: stamp(),
-    });
-    setBusy(false);
-    if (error) {
-      openSiteNotice("Pets", error.message);
-      return;
+    armSounds();
+    holdPetSalePayout();
+    let cents = 0;
+    const got: string[] = [];
+    let failure = "";
+    for (const id of ids) {
+      const { data, error } = await supabase.rpc("deez_claim_pet_collection", {
+        p_pet_no: id,
+        p_timestamp_str: stamp(),
+      });
+      if (error) {
+        failure = error.message;
+        break;
+      }
+      const bonus = petBonusById(id);
+      cents += bonus?.cents ?? 0;
+      got.push(bonus?.name ?? "Collection");
+      applyState(data);
     }
-    applyState(data);
+    finishPetSalePayout(cents);
+    setBusy(false);
+    if (got.length) setCelebration({ id: Date.now(), title: got.length > 1 ? `${got.length} bonuses` : got[0], cents });
+    if (failure) openSiteNotice("Pets", failure);
   }
 
   async function mergePets() {
@@ -1215,6 +1197,7 @@ export default function PetsPage({
   });
   const sentTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() === me.toLowerCase());
   const receivedTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() !== me.toLowerCase());
+  const badges = petBadgeCounts(economy, me);
   const visibleTrades = tradeSide === "sent" ? sentTrades : receivedTrades;
   const lostBonuses = mergeAsk && economy ? petLostBonuses(economy.collection, economy.claimed, mergeRecipeCards(mergeAsk).map((card) => ({ pet_no: card.petNo, variation: card.variationNo, copies: 1 }))) : [];
   const mergeResult = mergeAsk ? mergeResultCard(mergeAsk) : null;
@@ -1256,7 +1239,7 @@ export default function PetsPage({
         </div>
         <div className="h-1 bg-brand" />
         <div className="flex items-stretch gap-1 p-1.5">
-          <div role="tablist" aria-label="Pets" className="grid min-w-0 flex-1 grid-cols-4 gap-1">
+          <div role="tablist" aria-label="Pets" className="grid min-w-0 flex-1 grid-cols-5 gap-0.5 sm:gap-1">
             {PETS_TABS.map((tab) => {
               const selected = petsTab === tab.id;
               return (
@@ -1266,11 +1249,12 @@ export default function PetsPage({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setPetsTab(tab.id)}
-                  className={`cursor-pointer rounded-lg px-2 py-2 text-[11px] font-black ${
+                  className={`relative flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-0.5 py-2 text-[10px] font-black sm:px-2 sm:text-[11px] ${
                     selected ? "bg-brand text-gray-900 shadow-xs" : "text-gray-600 hover:bg-gray-100"
                   }`}
                 >
                   {tab.label}
+                  <PetBadge count={tab.id === "merges" || tab.id === "bonuses" || tab.id === "trades" ? badges[tab.id] : 0} className="max-sm:absolute max-sm:-right-0.5 max-sm:-top-1" />
                 </button>
               );
             })}
@@ -1682,22 +1666,25 @@ export default function PetsPage({
       </section>
       )}
 
-      {petsTab === "bonus" && (
+      {(petsTab === "merges" || petsTab === "bonuses") && (
       <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
         <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3">
-          <h2 className="text-sm font-black text-gray-900">Bonus</h2>
+          <h2 className="text-sm font-black text-gray-900">{petsTab === "merges" ? "Merges" : "Bonuses"}</h2>
         </div>
         <PetBonusBoard
+          view={petsTab}
           recipes={mergeRecipes}
           owned={owned}
           unlocked={unlocked}
           claimed={claimed}
           busy={busy}
           onMerge={(key) => { setMergePicks({}); setMergeDefaults(null); setMergeAsk(mergeAsks.find((ask) => mergeKey(ask) === key) ?? null); }}
-          onClaim={(petNo) => void claimCollection(petNo)}
+          onClaim={(ids) => void claimCollection(ids)}
         />
       </section>
       )}
+
+      {celebration && <BonusCelebration key={celebration.id} title={celebration.title} cents={celebration.cents} onDone={() => setCelebration(null)} />}
 
       {detail && (
         <PetDetailDialog
@@ -1929,7 +1916,7 @@ export default function PetsPage({
                   onPick={(key, card) => setMergePicks((current) => ({ ...current, [key]: card }))}
                 />
               )}
-              <PetBonusWarning sets={lostBonuses} action="Merging" />
+              <PetBonusWarning sets={lostBonuses} action="Merging" busy={busy} onClaim={(ids) => void claimCollection(ids)} />
               {raisingNow && (
                 <p className="text-xs font-bold leading-relaxed text-scarlet">
                   {specialRaise ? "Finish raising and collect your current merged pet first." : "Warning: merging now will erase all current raising pet progress."}

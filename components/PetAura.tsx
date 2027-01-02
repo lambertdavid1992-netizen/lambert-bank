@@ -2,13 +2,11 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PetFilm } from "@/components/PetFilm";
-import { petIdleSound } from "@/components/PetFeedFilm";
 import { petAuraFit } from "@/lib/petAuraFit";
 import { petFilmIsPhone, petFilmNeedsStack, peekPetFilmSrc, petMediaUrl, preloadPetFilm, syncPetLoop } from "@/lib/petFilm";
 import { petCollectionAuraMedia, petCollectionIdleSrc, petCollectionStageSrc, petCollectionStillSrc } from "@/lib/petCollectionMedia";
 import { watchCollectionPlay } from "@/lib/petCollectionPlay";
 import { petPlayBlocked, subscribePetPlayHold, type PetPlayLayer } from "@/lib/petPlayHold";
-import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { petIdleRoomStyle } from "@/components/PetFilmRoom";
 import { petLevelHandoff, petLevelProgress, petStageFitStyle, petStageFootBetween, petStageSrc } from "@/lib/petStageFit";
 import { petArtClass, petArtRoot, petCareSmooth } from "@/lib/pets";
@@ -156,7 +154,6 @@ export function PetAura({
   eggScene = false,
   instantScene = false,
   collection = false,
-  idleSound,
   playLayer = "page",
   advance = null,
 }: {
@@ -170,6 +167,7 @@ export function PetAura({
   eggScene?: boolean;
   instantScene?: boolean;
   collection?: boolean;
+  /** Ignored: idle pets are always silent. */
   idleSound?: boolean;
   playLayer?: PetPlayLayer;
   advance?: { from: number; video: HTMLVideoElement | null } | null;
@@ -293,17 +291,6 @@ export function PetAura({
     if (compact) syncPetLoop(video, 0.04);
     void video.play().catch(() => {});
   }, [playing, idleSrc, holdStill, hidePet, reduceMotion, petNo, compact]);
-
-  useEffect(() => {
-    const video = idleRef.current;
-    const hearIdle = idleSound ?? !collection;
-    const soundOn = Boolean(video) && playing && !holdStill && !hidePet && !reduceMotion && !advancing && hearIdle;
-    if (!soundOn || !video) return;
-    const sound = petIdleSound(age, petNo);
-    preloadEffect(sound);
-    armSounds();
-    return followEffect(video, sound, { volume: 0.95, loop: true });
-  }, [playing, idleSrc, idleReady, holdStill, hidePet, reduceMotion, advancing, collection, idleSound, age, petNo]);
 
   useEffect(() => {
     if (holdStill || collection) return;

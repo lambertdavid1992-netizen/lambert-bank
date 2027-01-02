@@ -224,6 +224,66 @@ function GiftCelebration({ gift, seed, heading, onDone }: { gift: GiftInfo; seed
   );
 }
 
+const BONUS_COLORS = ["#4ade80", "#fbbf24", "#fde68a", "#ffffff"];
+
+/** A shorter gift-style celebration for a claimed pet bonus. The credit sound plays separately. */
+export function BonusCelebration({ title, cents, onDone }: { title: string; cents: number; onDone: () => void }) {
+  const [fireworks] = useState<Firework[]>(() => {
+    const seed = 1 + Math.floor(Math.random() * 9000);
+    return Array.from({ length: 5 }).map((_, i) => ({
+      x: 12 + rand(i, seed) * 76,
+      y: 12 + rand(i, seed + 1) * 36,
+      at: 0.55 + i * 0.22,
+      colors: [BONUS_COLORS[i % 3], BONUS_COLORS[(i + 1) % 3], "#ffffff"],
+      sparks: 20,
+      spread: 14 + rand(i, seed + 3) * 8,
+    }));
+  });
+  const doneRef = useRef(onDone);
+  useEffect(() => {
+    doneRef.current = onDone;
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => doneRef.current(), 2600);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") doneRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-label={`${title} bonus claimed`}
+      onClick={onDone}
+      className="fixed inset-0 z-[100002] cursor-pointer overflow-hidden select-none"
+      style={{ background: "radial-gradient(circle at 50% 45%, rgba(12,60,30,.82) 0%, rgba(0,0,0,.8) 70%)", animation: "gf-fade .25s ease-out both" }}
+    >
+      <style>{KEYFRAMES}</style>
+      <Fireworks fireworks={fireworks} />
+      <div className="absolute left-1/2 top-[45%] -translate-x-1/2 -translate-y-1/2" style={{ width: "min(45vw, 200px)", height: "min(45vw, 200px)" }}>
+        <span className="absolute left-1/2 top-1/2 h-full w-full rounded-full" style={{ background: "radial-gradient(circle, #fff 0%, #4ade80 35%, transparent 70%)", animation: "gf-flash .7s ease-out both" }} />
+        <div className="absolute inset-0 flex items-center justify-center" style={{ animation: "gf-reveal .7s cubic-bezier(.2,.8,.3,1) .05s both" }}>
+          <div className="h-[85%] w-[85%]" style={{ animation: "gf-float 2s ease-in-out .8s infinite", filter: "drop-shadow(0 0 18px #4ade80) drop-shadow(0 0 36px #fbbf24)" }}>
+            <Emoji emoji="💰" className="h-full w-full" />
+          </div>
+        </div>
+      </div>
+      <span className="chat-credit-float font-digital pointer-events-none absolute left-1/2 whitespace-nowrap text-lg font-black text-[#4ade80]" style={{ top: "calc(45% - min(22vw, 100px) - 24px)", textShadow: "0 1px 6px rgba(0,0,0,.9)" }}>+{formatMoney(cents)}</span>
+      <div className="absolute inset-x-0 flex flex-col items-center px-4 text-center" style={{ top: "calc(45% + min(22vw, 100px) + 16px)", animation: "gf-text .5s ease-out .3s both" }}>
+        <p className="text-[11px] font-black uppercase tracking-[0.35em] text-white sm:text-xs" style={{ textShadow: "0 1px 6px rgba(0,0,0,.8)" }}>Bonus claimed</p>
+        <p className="mt-1 text-3xl font-black uppercase tracking-wide text-white sm:text-5xl" style={{ textShadow: "0 0 14px #4ade80, 0 2px 8px rgba(0,0,0,.7)" }}>{title}</p>
+        <p className="font-digital mt-2 text-xl font-black text-[#4ade80] sm:text-2xl" style={{ textShadow: "0 1px 6px rgba(0,0,0,.9)" }}>+{formatMoney(cents)}</p>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 // Only the recipient can open a gift and collect it once; after that the recipient can replay it.
 export function GiftBubble({
   gift,

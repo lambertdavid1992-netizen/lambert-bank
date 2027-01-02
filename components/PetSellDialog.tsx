@@ -39,6 +39,7 @@ export function PetSellDialog({
       return;
     }
     onSold?.(data);
+    if (window.location.pathname !== "/pets") window.dispatchEvent(new Event("deez-pet-badge"));
     finishPetSalePayout(pick.cents);
     onClose();
   };

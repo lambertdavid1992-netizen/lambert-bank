@@ -1558,9 +1558,9 @@ export default function InvestmentsPage() {
                                   )}
                                 </div>
                                 {historyTab === "history" && historyPriceDrop && expandedHistory === trade.key && (
-                                  <div className={`${historyRow} col-span-full flex-wrap gap-y-1 pb-1 text-[11px] font-semibold leading-tight text-gray-800`}>
+                                  <div className={`${historyRow} col-span-full w-0 min-w-full flex-wrap gap-y-1 pb-1 text-[11px] font-semibold leading-tight text-gray-800 [contain:inline-size]`}>
                                     {droppedCells.map(([column, label]) => (
-                                      <span key={column} className="min-w-max shrink-0 whitespace-nowrap"><span className="mr-1 text-[10px] font-black uppercase text-gray-500">{label}</span><span className={historyCells[column][1]}>{historyCells[column][0]}</span></span>
+                                      <span key={column} className="min-w-0 max-w-full [overflow-wrap:anywhere]"><span className="mr-1 text-[10px] font-black uppercase text-gray-500">{label}</span><span className={historyCells[column][1]}>{historyCells[column][0]}</span></span>
                                     ))}
                                   </div>
                                 )}

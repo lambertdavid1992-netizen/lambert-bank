@@ -18,7 +18,8 @@ export function PetMergeTree({ cards, result, unlocked = false }: { cards: { key
   const h = (w * 4) / 3;
   const pitch = wide ? 96 : 92;
   const rows = wide ? Math.ceil(leftCount / 2) + (leftCount % 2 ? 0 : 0.5) : leftCount;
-  const H = Math.max(BIG_H, (rows - 1) * pitch + h) + 16;
+  // A shared floor keeps every recipe the same height.
+  const H = Math.max(BIG_H, 264, (rows - 1) * pitch + h) + 16;
   const bigTop = (H - BIG_H) / 2;
   // Each acquired ingredient reveals an equal share of the merged card, from the top down.
   // The rest stays hidden, or greyed out once the user has ever acquired that merged card.

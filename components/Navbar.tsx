@@ -16,6 +16,8 @@ import { announceBalanceChange, debitSoundRecent } from "@/lib/moneySounds";
 import MoneyRise from "@/components/MoneyRise";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { useBadgeCounts } from "@/lib/useBadgeCounts";
+import { PET_BADGE_EVENT, usePetBadge } from "@/lib/usePetBadge";
+import { PetBadge } from "@/components/PetBadge";
 import { subscribeProfileLive } from "@/lib/profileLive";
 import { watchWhenVisible } from "@/lib/liveVisibility";
 import { clearStuckPageScroll } from "@/lib/scrollLock";
@@ -64,6 +66,7 @@ export function Sidebar({ currentUsername }: { currentUsername: string }) {
     supabase,
     "sidebar"
   );
+  const petBadge = usePetBadge(currentUsername);
   const [freshAlerts, setFreshAlerts] = useState(0);
 
   useEffect(() => {
@@ -210,6 +213,7 @@ export function Sidebar({ currentUsername }: { currentUsername: string }) {
             <path d="M12.2 11.1c-3.4 0-6.2 2.3-6.2 5.2 0 2.2 1.8 3.8 4.2 3.8.8 0 1.4-.3 2-.3s1.2.3 2 .3c2.4 0 4.2-1.6 4.2-3.8 0-2.9-2.8-5.2-6.2-5.2Z" />
           </svg>
           <span className="truncate">Pets</span>
+          <PetBadge count={petBadge} className="ml-auto" />
         </button>
 
         {/* Investments */}
@@ -495,6 +499,7 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
     supabase,
     "nav"
   );
+  const petBadge = usePetBadge(currentUsername);
   const [freshAlerts, setFreshAlerts] = useState(0);
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
   const recentAlerts = useRef<Map<string, number>>(new Map());
@@ -591,6 +596,7 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
         .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `recipient_username=eq.${currentUsername}` }, (payload) => {
           const row = payload.new as { sender_username?: string; recipient_username?: string; content?: string };
           if (row.recipient_username?.toLowerCase() !== me || !notMe(row.sender_username)) return;
+          if (String(row.content || "").startsWith("DEEZPETTRADE|")) window.dispatchEvent(new Event(PET_BADGE_EVENT));
           const gift = parseGift(String(row.content || ""));
           if (gift) notify(`${atName(row.sender_username)} sent ${gift.name}`);
           else window.dispatchEvent(new Event("deez-badges"));
@@ -1201,6 +1207,11 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
                 <path d="M12.2 11.1c-3.4 0-6.2 2.3-6.2 5.2 0 2.2 1.8 3.8 4.2 3.8.8 0 1.4-.3 2-.3s1.2.3 2 .3c2.4 0 4.2-1.6 4.2-3.8 0-2.9-2.8-5.2-6.2-5.2Z" />
               </svg>
               <span>Pets</span>
+              {petBadge > 0 && (
+                <span className="ml-auto flex h-5 min-w-5 shrink-0 animate-pulse items-center justify-center rounded-full bg-scarlet px-1 text-[10px] font-bold text-white shadow">
+                  {petBadge}
+                </span>
+              )}
             </button>
 
             <button
