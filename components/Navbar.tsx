@@ -1534,14 +1534,14 @@ export default function Navbar({ currentUsername, onRefreshData }: NavbarProps) 
                 </p>
                 {resetTarget === "ALL" ? (
                   <ul className="list-disc space-y-1 pl-5 text-xs text-gray-600">
-                    <li>Wiped: every balance, pending balance, time, rank and theme, all transactions, messages, chat rooms&apos; history, posts, About cards, thoughts, comments, likes, views, friends, gallery photos, streams, calls and chat files</li>
+                    <li>Wiped: every balance, pending balance, time, rank and theme, all transactions, open trades, trade history, price alerts, pets, pet trades and claimed pet bonuses, messages, chat rooms&apos; history, posts, About cards, thoughts, comments, likes, views, friends, gallery photos, streams, calls and chat files</li>
                     <li>Every leaderboard starts empty</li>
                     <li>Kept: member accounts only (logins, names, signup details and profile photos)</li>
                     <li>Everyone is signed out</li>
                   </ul>
                 ) : (
                   <ul className="list-disc space-y-1 pl-5 text-xs text-gray-600">
-                    <li>Wiped: their balance, pending balance, time and rank, theme, their own transaction history, all messages to or from them, their posts, thoughts, comments, likes, views, gallery photos, friends, streams and calls</li>
+                    <li>Wiped: their balance, pending balance, time and rank, theme, their own transaction history, open trades, trade history, price alerts, pets, pet trades and claimed pet bonuses, all messages to or from them, their posts, thoughts, comments, likes, views, gallery photos, friends, streams and calls</li>
                     <li>Kept: their account, login, name and profile photo, and other members&apos; records of payments with them</li>
                     <li>They are signed out</li>
                   </ul>
