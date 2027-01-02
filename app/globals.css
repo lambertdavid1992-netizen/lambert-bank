@@ -571,7 +571,7 @@ img[src*="/notoemoji/"],
   border-radius: 0.55rem;
   background: #fff;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-  touch-action: none;
+  touch-action: auto;
 }
 
 .pet-fan-card:has(.pet-collectible) {

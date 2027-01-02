@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import InvestChart from "@/components/InvestChart";
+import { enterDetailFullScreen, useDetailFullScreen } from "@/components/PetFullScreen";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import {
   INVEST_REFRESH_MS,
@@ -52,6 +53,7 @@ type TradeRow = {
   price: number;
   held: number;
   pnlCents: number | null;
+  at?: number;
 };
 
 const METALS: InvestAssetId[] = ["gold", "silver"];
@@ -172,14 +174,6 @@ function buySpotUsd(cents: number, ounces: number) {
   return ounces > 0 ? cents / 100 / ounces : 0;
 }
 
-function holdingTextWidth(text: string, font: string) {
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return text.length * 8;
-  ctx.font = font;
-  return Math.ceil(ctx.measureText(text).width);
-}
-
 function historyTextWidth(node: HTMLElement) {
   const range = document.createRange();
   range.selectNodeContents(node);
@@ -195,45 +189,76 @@ function mobileTradingWidth() {
   return window.matchMedia("(max-width: 767px)").matches;
 }
 
-function historyLayoutDrop(root: HTMLElement) {
-  if (mobileTradingWidth()) return true;
-  const columns = ["type", "amount", "invested", "buy", "sell", "pnl", "time"] as const;
-  const widths = columns.map((column) => historyColumnWidth(root, column));
-  const gap = window.matchMedia("(min-width: 640px)").matches ? 12 : 8;
-  const needed = widths.reduce((sum, width) => sum + width, 0) + gap * (columns.length - 1) + 16;
-  return needed > root.clientWidth + 1;
+const HISTORY_COLUMNS = [
+  ["type", "Type"],
+  ["amount", "Amount"],
+  ["invested", "Invested"],
+  ["buy", "Buy price"],
+  ["sell", "Sell price"],
+  ["pnl", "Profit/Loss"],
+  ["time", "Timestamp"],
+] as const;
+type HistoryColumn = (typeof HISTORY_COLUMNS)[number][0];
+/** Invested and profit/loss always show; the rest join in this order as room allows. */
+const HISTORY_EXTRAS: HistoryColumn[] = ["sell", "type", "buy", "amount", "time"];
+const HOLDING_EXTRAS = ["buy", "amount"] as const;
+
+function extrasThatFit(widths: number[], base: number, room: number, gap: number, spare = 0) {
+  let used = base;
+  let count = 0;
+  for (const width of widths) {
+    used += gap + width;
+    const last = count === widths.length - 1;
+    if (used - (last ? spare : 0) > room) break;
+    count += 1;
+  }
+  return count;
 }
 
-function holdingProtectOverflows(root: HTMLElement) {
-  if (mobileTradingWidth()) return true;
-  const wide = window.matchMedia("(min-width: 640px)").matches;
-  const gap = wide ? 12 : 8;
-  const closeWidth = 19;
-  const field = Math.max(0, (root.clientWidth - 16 - gap * 6 - closeWidth) / 6);
-  const edit = root.querySelector<HTMLElement>("[data-protect-edit-measure]");
-  if (edit && Math.ceil(edit.getBoundingClientRect().width) > field + 1) return true;
-  const cells = Array.from(root.querySelectorAll<HTMLElement>("[data-protect-measure], [data-holding-measure]"));
-  if (cells.some((node) => node.scrollWidth > node.clientWidth + 1)) return true;
-  const rowsOverflow = Array.from(root.children).some((node) => {
-    const row = node as HTMLElement;
-    if (row.getAttribute("aria-hidden") === "true") return false;
-    return row.scrollWidth > row.clientWidth + 1;
-  });
-  if (rowsOverflow) return true;
-  const cellsOverflow = cells.some((node) => {
-    if (node.hasAttribute("data-protect-measure")) {
-      const width = Array.from(node.children).reduce((sum, child) => sum + (child as HTMLElement).getBoundingClientRect().width, 0) + 4;
-      return width > field + 1;
-    }
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return Math.ceil(range.getBoundingClientRect().width) > field + 1;
-  });
-  if (cellsOverflow) return true;
-  if (root.querySelector("[data-protect-measure]")) return false;
-  const header = root.querySelector("span");
-  const font = header ? getComputedStyle(header).font : "900 11px sans-serif";
-  return holdingTextWidth("TAKE PROFIT", font) > field + 1 || holdingTextWidth("STOP LOSS", font) > field + 1;
+function historyExtrasThatFit(root: HTMLElement) {
+  const gap = window.matchMedia("(min-width: 640px)").matches ? 12 : 8;
+  const arrow = 20 + gap;
+  const base = historyColumnWidth(root, "invested") + gap + historyColumnWidth(root, "pnl") + arrow;
+  return extrasThatFit(HISTORY_EXTRAS.map((column) => historyColumnWidth(root, column) + 2), base + 4, root.clientWidth - 16, gap, arrow);
+}
+
+/** One shared set of column widths, so every holdings row lines up with the header. */
+function holdingLayout(root: HTMLElement) {
+  const gap = window.matchMedia("(min-width: 640px)").matches ? 12 : 8;
+  const widths = new Map<string, number>();
+  for (const node of Array.from(root.querySelectorAll<HTMLElement>("[data-holding-col]"))) {
+    const column = node.dataset.holdingCol || "";
+    // Undo any shrink so the choice of columns does not flip back and forth.
+    const scale = Number(node.closest<HTMLElement>("[data-holding-scale]")?.dataset.holdingScale || 1);
+    widths.set(column, Math.max(widths.get(column) || 0, Math.ceil(historyTextWidth(node) / scale) + 3));
+  }
+  const width = (column: string) => widths.get(column) || 0;
+  const edit = Math.ceil(root.querySelector<HTMLElement>("[data-protect-edit-measure]")?.getBoundingClientRect().width || 0);
+  const stop = Math.max(edit, width("stop"));
+  const take = Math.max(edit, width("take"));
+  const room = root.clientWidth - 16;
+  const button = 19 + gap;
+  const all = [width("amount"), width("invested"), width("buy"), width("pnl"), stop, take];
+  const grid = (columns: number[], buttons: number) =>
+    [...columns.map((size) => `minmax(${size}px, 1fr)`), ...Array<string>(buttons).fill("19px")].join(" ");
+  if (!mobileTradingWidth() && all.reduce((sum, size) => sum + size + gap, 19) <= room) {
+    return { overflow: false, extras: HOLDING_EXTRAS.length as number, grid: grid(all, 1), scale: 1 };
+  }
+  const base = width("invested") + gap + width("pnl") + 2 * button;
+  const extras = extrasThatFit(HOLDING_EXTRAS.map(width), base, room, gap);
+  const columns = [
+    ...(extras >= 2 ? [width("amount")] : []),
+    width("invested"),
+    ...(extras >= 1 ? [width("buy")] : []),
+    width("pnl"),
+  ];
+  const text = width("invested") + width("pnl");
+  if (base > room && text > 0) {
+    // Even the two main columns are too wide, so shrink their text to fit.
+    const scale = Math.max(0.6, Math.floor(((room - gap - 2 * button) / text) * 100) / 100);
+    return { overflow: true, extras: 0, grid: grid(columns.map((size) => Math.ceil(size * scale)), 2), scale };
+  }
+  return { overflow: true, extras, grid: grid(columns, 2), scale: 1 };
 }
 
 function cleanPriceInput(raw: string) {
@@ -318,6 +343,58 @@ function withRecordedPnl(rows: TradeRow[]) {
   return rows.map((row) => next.get(row.id) || row);
 }
 
+function lotTradeRow(id: string, side: "buy" | "sell", lots: ShareLot[], when: string): TradeRow {
+  const metal = lots[0].asset_id;
+  const ounces = lots.reduce((sum, lot) => sum + lotOunces(lot), 0);
+  const cost = lots.reduce((sum, lot) => sum + (Number(lot.cost_cents) || 0), 0);
+  const cents = side === "buy" ? cost : lots.reduce((sum, lot) => sum + (Number(lot.sold_cents) || 0), 0);
+  return {
+    id,
+    title: `${side === "buy" ? "Bought" : "Sold"} ${metal === "silver" ? "Silver" : "Gold"}`,
+    detail: `${ounces} ${ounces === 1 ? "ounce" : "ounces"}`,
+    amount: formatMoney(cents),
+    when,
+    metal,
+    side,
+    ounces,
+    cents,
+    price: ounces > 0 ? cost / 100 / ounces : 0,
+    held: side === "buy" ? lots.reduce((sum, lot) => sum + (lot.sold_at ? 0 : lotOunces(lot)), 0) : 0,
+    pnlCents: side === "sell" ? cents - cost : null,
+    at: Date.parse(when) || 0,
+  };
+}
+
+/** Adds trades whose holdings exist but whose wallet transactions are missing. */
+function withMissingTrades(rows: TradeRow[], lots: ShareLot[]) {
+  const known = new Set(rows.map((row) => row.id));
+  const linked = new Set(lots.map((lot) => String(lot.buy_txn_id ?? "")));
+  const legacy = new Set(rows.filter((row) => row.side === "buy" && !linked.has(row.id)).map((row) => row.metal));
+  const buys = new Map<string, ShareLot[]>();
+  const sells = new Map<string, ShareLot[]>();
+  const add = (groups: Map<string, ShareLot[]>, key: string, lot: ShareLot) => groups.set(key, [...(groups.get(key) || []), lot]);
+  for (const lot of lots) {
+    if (lot.buy_txn_id ? known.has(String(lot.buy_txn_id)) : legacy.has(lot.asset_id)) continue;
+    add(buys, lot.buy_txn_id ? String(lot.buy_txn_id) : `lot-${lot.id}`, lot);
+    if (lot.sold_at && lot.sold_cents != null) add(sells, `lot-sale-${lot.asset_id}-${lot.sold_at}`, lot);
+  }
+  if (!buys.size) return rows;
+  const extra: TradeRow[] = [];
+  for (const [id, group] of sells) {
+    const sale = lotTradeRow(id, "sell", group, group[0].sold_at || "");
+    // A sale recorded after the purchase went missing is already listed.
+    const recorded = rows.find((row) => row.side === "sell" && row.metal === sale.metal && Math.abs((row.at || 0) - (sale.at || 0)) < 5000);
+    if (recorded) {
+      if (recorded.cents === sale.cents) {
+        recorded.price = sale.price;
+        recorded.pnlCents = sale.pnlCents;
+      }
+    } else extra.push(sale);
+  }
+  for (const [id, group] of buys) extra.push(lotTradeRow(id, "buy", group, group[0].bought_at || ""));
+  return [...rows, ...extra].sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
 function tradeFromTitle(title: string): { metal: InvestAssetId; detail: string; title: string } | null {
   const counted = title.match(/^(Bought|Sold) (\d+) ounces? of (Gold|Silver)$/i);
   const named = title.match(/^(Bought|Sold) (Gold|Silver)(?: · (\d+) ounces?)?(?: · (Stop loss|Take profit))?$/i);
@@ -385,7 +462,11 @@ export default function InvestmentsPage() {
   const [viewReady, setViewReady] = useState(false);
   const [protectOverflow, setProtectOverflow] = useState(false);
   const [expandedHolding, setExpandedHolding] = useState<string | null>(null);
-  const [historyPriceDrop, setHistoryPriceDrop] = useState(false);
+  const [historyExtras, setHistoryExtras] = useState(HISTORY_EXTRAS.length);
+  const [holdingExtras, setHoldingExtras] = useState<number>(HOLDING_EXTRAS.length);
+  const [holdingGrid, setHoldingGrid] = useState("");
+  const [holdingScale, setHoldingScale] = useState(1);
+  const historyPriceDrop = historyExtras < HISTORY_EXTRAS.length;
   const [expandedHistory, setExpandedHistory] = useState<string | null>(null);
 
   useLayoutEffect(() => {
@@ -415,30 +496,38 @@ export default function InvestmentsPage() {
       return;
     }
     const update = () => {
-      const next = holdingProtectOverflows(root);
-      setProtectOverflow((current) => (current === next ? current : next));
+      const next = holdingLayout(root);
+      setProtectOverflow(next.overflow);
+      setHoldingExtras(next.extras);
+      setHoldingGrid(next.grid);
+      setHoldingScale(next.scale);
     };
     update();
+    let alive = true;
+    void document.fonts?.ready.then(() => { if (alive) update(); });
     const observer = new ResizeObserver(update);
     observer.observe(root);
-    return () => observer.disconnect();
+    return () => {
+      alive = false;
+      observer.disconnect();
+    };
   }, [historyTab, viewTab, openChart, account, tradeRows, editingProtect, lotStop, lotTake, board, expandedHolding]);
 
   useLayoutEffect(() => {
     if (viewTab !== "history" || !openChart) {
-      setHistoryPriceDrop(false);
+      setHistoryExtras(HISTORY_EXTRAS.length);
       setExpandedHistory(null);
       return;
     }
     const root = historyTableRef.current;
     if (!root) {
-      setHistoryPriceDrop(false);
+      setHistoryExtras(HISTORY_EXTRAS.length);
       return;
     }
     const update = () => {
-      const next = historyLayoutDrop(root);
-      setHistoryPriceDrop((current) => (current === next ? current : next));
-      if (!next) setExpandedHistory((current) => (current ? null : current));
+      const next = historyExtrasThatFit(root);
+      setHistoryExtras(next);
+      if (next === HISTORY_EXTRAS.length) setExpandedHistory((current) => (current ? null : current));
     };
     update();
     const observer = new ResizeObserver(update);
@@ -473,13 +562,23 @@ export default function InvestmentsPage() {
     const { data: profile } = await supabase.from("profiles").select("username, balance_cents").eq("user_id", auth.user.id).maybeSingle();
     if (profile) setBalanceCents(Number(profile.balance_cents) || 0);
     if (!profile?.username) return;
-    const { data: txns } = await supabase
-      .from("transactions")
-      .select("id, title, cents_amount, date_time")
-      .eq("username", profile.username)
-      .order("created_at", { ascending: false });
-    setTradeRows(
-      (txns || []).flatMap((txn) => {
+    // Only trade transactions, in pages, so a busy wallet cannot push older trades out.
+    const txns: Array<{ id: string; title: string; cents_amount: number; date_time: string; created_at: string }> = [];
+    const pageSize = 1000;
+    for (let from = 0; ; from += pageSize) {
+      const { data: page, error: pageError } = await supabase
+        .from("transactions")
+        .select("id, title, cents_amount, date_time, created_at")
+        .eq("username", profile.username)
+        .or("title.ilike.Bought *,title.ilike.Sold *")
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (pageError) break;
+      txns.push(...(page || []));
+      if (!page || page.length < pageSize) break;
+    }
+    const recorded = (txns || []).flatMap((txn): TradeRow[] => {
         const parsed = tradeFromTitle(String(txn.title || ""));
         if (!parsed) return [];
         const cents = Math.abs(Number(txn.cents_amount) || 0);
@@ -497,10 +596,10 @@ export default function InvestmentsPage() {
           price: ounces > 0 ? cents / 100 / ounces : 0,
           held: 0,
           pnlCents: null,
+          at: Date.parse(txn.created_at) || 0,
         }];
-      }),
-    );
-    setTradeRows((current) => withRecordedPnl(current));
+      });
+    setTradeRows(withMissingTrades(withRecordedPnl(recorded), (!error && (data as Account | null)?.lots) || []));
   }, [supabase]);
 
   useEffect(() => {
@@ -560,6 +659,12 @@ export default function InvestmentsPage() {
     if (!openChart) return;
     return lockPageScroll();
   }, [openChart]);
+
+  useDetailFullScreen(Boolean(openChart), () => {
+    setOpenChart(null);
+    setSellAsk(null);
+    writeSavedView(null);
+  });
 
   const readOunces = (asset: InvestAssetId, fromPopup = false) => {
     const input = fromPopup ? popupOunceRef.current : ounceRefs.current[asset];
@@ -815,11 +920,10 @@ export default function InvestmentsPage() {
             const holdingsText = wholeOwned > 0 ? `${formatOunces(wholeOwned)}oz` : "None";
             const heldCost = holding ? Number(holding.cost_cents) || 0 : 0;
             const holdingPnl = wholeOwned > 0 && price > 0 ? Math.round(wholeOwned * price * 100) - heldCost : null;
-            const stackHoldings = holdingsText.length > 9;
             const name = id === "gold" ? "Gold" : "Silver";
             const up = change >= 0;
             return (
-              <div key={id} className="overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-sm">
+              <div key={id} className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-sm">
                 <div className="flex items-center justify-between bg-black px-4 py-3">
                   <h2 className="flex items-center gap-2 text-base font-bold text-white">
                     <MetalBars metal={id} />
@@ -828,6 +932,7 @@ export default function InvestmentsPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      enterDetailFullScreen();
                       setOpenChart(id);
                       setRange("1d");
                       setViewTab("main");
@@ -839,53 +944,27 @@ export default function InvestmentsPage() {
                 </div>
                 <div className="h-1 bg-brand" />
                 <div className="px-4 pt-4">
-                  {stackHoldings ? (
-                    <div className="space-y-3">
-                      <div>
-                        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Per ounce</p>
-                        <p className="flex flex-wrap items-center gap-2 text-3xl font-black text-gray-900">
-                          {price ? formatSpot(price) : "—"}
-                          {previous && (
-                            <span className={up ? "text-money" : "text-scarlet"} aria-label={up ? "Up" : "Down"}>
-                              {up ? "▲" : "▼"}
-                            </span>
-                          )}
-                          {!previous && <span className="text-sm font-black text-gray-500">Price now</span>}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">My holdings</p>
-                        <p className="break-words text-3xl font-black leading-tight text-gray-900">{holdingsText}</p>
-                        {holdingPnl != null && (
-                          <p className={`text-[10px] font-black leading-tight ${pnlClass(holdingPnl)}`}>{formatPnl(holdingPnl)}</p>
+                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Per ounce</p>
+                      <p className="flex items-center gap-2 whitespace-nowrap text-3xl font-black text-gray-900">
+                        {price ? formatSpot(price) : "—"}
+                        {previous && (
+                          <span className={up ? "text-money" : "text-scarlet"} aria-label={up ? "Up" : "Down"}>
+                            {up ? "▲" : "▼"}
+                          </span>
                         )}
-                      </div>
+                        {!previous && <span className="text-sm font-black text-gray-500">Price now</span>}
+                      </p>
                     </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Per ounce</p>
-                        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">My holdings</p>
-                      </div>
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="flex flex-wrap items-center gap-2 text-3xl font-black text-gray-900">
-                          {price ? formatSpot(price) : "—"}
-                          {previous && (
-                            <span className={up ? "text-money" : "text-scarlet"} aria-label={up ? "Up" : "Down"}>
-                              {up ? "▲" : "▼"}
-                            </span>
-                          )}
-                          {!previous && <span className="text-sm font-black text-gray-500">Price now</span>}
-                        </p>
-                        <div className="shrink-0 text-right">
-                          <p className="text-3xl font-black text-gray-900">{holdingsText}</p>
-                          {holdingPnl != null && (
-                            <p className={`text-[10px] font-black leading-tight ${pnlClass(holdingPnl)}`}>{formatPnl(holdingPnl)}</p>
-                          )}
-                        </div>
-                      </div>
-                    </>
-                  )}
+                    <div className="ml-auto min-w-0 text-right">
+                      <p className="text-xs font-bold uppercase tracking-wide text-gray-500">My holdings</p>
+                      <p className="break-words text-3xl font-black text-gray-900">{holdingsText}</p>
+                      {holdingPnl != null && (
+                        <p className={`text-[10px] font-black leading-tight ${pnlClass(holdingPnl)}`}>{formatPnl(holdingPnl)}</p>
+                      )}
+                    </div>
+                  </div>
                 </div>
                 <div className="space-y-3 px-4 py-4">
                   <div className="flex gap-1">
@@ -920,7 +999,7 @@ export default function InvestmentsPage() {
                       placeholder="1"
                       className="w-full rounded border border-gray-300 px-3 py-2 font-mono text-sm text-black focus:border-brand focus:outline-none"
                     />
-                    <div className="mt-1 flex justify-between text-xs text-gray-500">
+                    <div className="mt-1 flex flex-wrap justify-between gap-x-2 text-xs text-gray-500">
                       <span>Whole ounces only</span>
                       <span>
                         Available: <strong>{balanceCents !== null ? formatMoney(balanceCents) : "$—"}</strong>
@@ -1090,8 +1169,8 @@ export default function InvestmentsPage() {
                   <>
                     {viewTab === "holdings" && (wholeOwned > 0 ? (
                     <div className="mb-2 rounded-lg border border-gray-200 px-3 py-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
                           <p className="text-sm font-black text-scarlet">My Holdings ({formatOunces(wholeOwned)})</p>
                           <p className="text-xs font-semibold text-gray-700">Total sale price {formatMoney(saleCents)}</p>
                           <p className={`text-xs font-black ${pnlClass(overall)}`}>
@@ -1102,7 +1181,7 @@ export default function InvestmentsPage() {
                           type="button"
                           disabled={busy}
                           onClick={() => sellOunces(openChart, wholeOwned)}
-                          className="cursor-pointer rounded-lg bg-scarlet px-3 py-2 text-sm font-black text-white disabled:opacity-40"
+                          className="shrink-0 cursor-pointer whitespace-nowrap rounded-lg bg-scarlet px-3 py-2 text-sm font-black text-white disabled:opacity-40"
                         >
                           SELL ALL ({formatOunces(wholeOwned)})
                         </button>
@@ -1191,17 +1270,22 @@ export default function InvestmentsPage() {
                         : historyTrades;
                       const protectCols = historyTab === "holding";
                       const hideProtectCols = protectCols && protectOverflow;
-                      const historyField = "min-w-0 flex-1";
+                                            const holdingField = "min-w-0 text-left";
+                      const holdingRow = "grid items-center gap-x-2 px-2 sm:gap-x-3";
+                      const holdingStyle = protectCols ? { fontSize: holdingScale < 1 ? `${holdingScale * 100}%` : undefined, gridTemplateColumns: holdingGrid || `repeat(${hideProtectCols ? holdingExtras + 2 : 6}, minmax(0, 1fr)) ${hideProtectCols ? "19px 19px" : "19px"}` } : undefined;
+                      const showBuy = !hideProtectCols || holdingExtras >= 1;
+                      const showAmount = !hideProtectCols || holdingExtras >= 2;
+                      const shows = (column: HistoryColumn) => column === "invested" || column === "pnl" || HISTORY_EXTRAS.slice(0, historyExtras).includes(column);
                       const historyCol = "whitespace-nowrap text-left";
                       const historyRow = "flex items-center gap-x-2 px-2 sm:gap-x-3";
-                      const historyGrid = historyPriceDrop ? "repeat(5, minmax(max-content, 1fr)) 1.25rem" : "repeat(7, minmax(max-content, 1fr))";
+                      const historyGrid = historyPriceDrop ? `repeat(${historyExtras + 2}, minmax(max-content, 1fr)) 1.25rem` : "repeat(7, minmax(max-content, 1fr))";
                       const historyArrow = (tradeKey: string) => {
                         if (historyTab !== "history" || !historyPriceDrop) return null;
                         const open = expandedHistory === tradeKey;
                         return (
                           <button
                             type="button"
-                            aria-label={open ? "Hide prices" : "Show buy and sell price"}
+                            aria-label={open ? "Hide details" : "Show more details"}
                             aria-expanded={open}
                             onClick={() => setExpandedHistory((current) => (current === tradeKey ? null : tradeKey))}
                             className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center text-gray-600"
@@ -1253,15 +1337,25 @@ export default function InvestmentsPage() {
                         )
                       );
                       return listedTrades.length ? (
-                      <div ref={protectCols || historyTab === "history" ? historyTableRef : undefined} className={historyTab === "history" ? "relative grid gap-x-2 overflow-hidden rounded-lg border border-gray-200 sm:gap-x-3" : "relative overflow-hidden rounded-lg border border-gray-200"} style={historyTab === "history" ? { gridTemplateColumns: historyGrid } : undefined}>
+                      <div ref={protectCols || historyTab === "history" ? historyTableRef : undefined} className={historyTab === "history" ? "relative grid gap-x-2 overflow-x-auto overflow-y-hidden rounded-lg border border-gray-200 [-webkit-text-size-adjust:100%] [text-size-adjust:100%] sm:gap-x-3" : "relative overflow-x-auto overflow-y-hidden rounded-lg border border-gray-200 [-webkit-text-size-adjust:100%] [text-size-adjust:100%]"} style={historyTab === "history" ? { gridTemplateColumns: historyGrid } : undefined}>
                         {protectCols ? (
-                          <div data-protect-edit-measure="" className="pointer-events-none absolute left-[-9999px] top-0 flex items-center gap-1" aria-hidden="true">
+                          <div data-protect-edit-measure="" className="pointer-events-none absolute left-0 top-0 invisible flex items-center gap-1" aria-hidden="true">
                             <span className="w-16 rounded border px-1 py-0.5 font-mono text-[12px]">$0.00</span>
                             <span className="text-[11px] font-black underline">Save</span>
                           </div>
                         ) : null}
+                        {protectCols ? (
+                          <div className="pointer-events-none absolute left-0 top-0 h-0 w-0 overflow-hidden invisible whitespace-nowrap text-[11px] font-black uppercase leading-tight" aria-hidden="true">
+                            <span data-holding-col="amount">Amount</span>
+                            <span data-holding-col="invested">Invested</span>
+                            <span data-holding-col="buy">Buy price</span>
+                            <span data-holding-col="pnl">Profit/Loss</span>
+                            <span data-holding-col="stop">Stop loss</span>
+                            <span data-holding-col="take">Take profit</span>
+                          </div>
+                        ) : null}
                         {historyTab === "history" ? (
-                          <div className="pointer-events-none absolute left-[-9999px] top-0 whitespace-nowrap text-[11px] font-black uppercase leading-tight" aria-hidden="true">
+                          <div className="pointer-events-none absolute left-0 top-0 h-0 w-0 overflow-hidden invisible whitespace-nowrap text-[11px] font-black uppercase leading-tight" aria-hidden="true">
                             <span data-history-col="type">Type</span>
                             <span data-history-col="amount">Amount</span>
                             <span data-history-col="invested">Invested</span>
@@ -1271,36 +1365,26 @@ export default function InvestmentsPage() {
                             <span data-history-col="time">Timestamp</span>
                           </div>
                         ) : null}
-                        <div className={`${historyTab === "history" ? "col-span-full grid grid-cols-subgrid items-center px-2" : historyRow} ${historyTab === "history" ? "min-h-7 py-1" : "min-h-8 py-1.5"} bg-slate-50 text-left text-[11px] font-black uppercase leading-tight text-gray-500`}>
+                        <div className={`${historyTab === "history" ? "col-span-full grid grid-cols-subgrid items-center px-2" : holdingRow} ${historyTab === "history" ? "min-h-7 py-1" : "min-h-8 py-1.5"} bg-slate-50 text-left text-[11px] font-black uppercase leading-tight text-gray-500`} data-holding-scale={protectCols ? holdingScale : undefined} style={holdingStyle && holdingScale < 1 ? { ...holdingStyle, fontSize: `${11 * holdingScale}px` } : holdingStyle}>
                           {historyTab === "history" ? (
                             <>
-                              <span data-history-col="type" className={historyCol}>Type</span>
-                              <span data-history-col="amount" className={historyCol}>Amount</span>
-                              <span data-history-col="invested" className={historyCol}>Invested</span>
-                              {!historyPriceDrop && (
-                                <>
-                                  <span data-history-col="buy" className={historyCol}>Buy price</span>
-                                  <span data-history-col="sell" className={historyCol}>Sell price</span>
-                                </>
-                              )}
-                              <span data-history-col="pnl" className={historyCol}>Profit/Loss</span>
-                              <span data-history-col="time" className={historyCol}>Timestamp</span>
+                              {HISTORY_COLUMNS.filter(([column]) => shows(column)).map(([column, label]) => (
+                                <span key={column} data-history-col={column} className={historyCol}>{label}</span>
+                              ))}
                               {historyPriceDrop ? <span className="h-5 w-5 shrink-0" /> : null}
                             </>
                           ) : (
-                            <span data-holding-measure="" className={`${historyField} whitespace-nowrap text-left`}>Amount</span>
-                          )}
-                          {historyTab === "history" ? null : (
                             <>
-                              <span data-holding-measure="" className={`${historyField} whitespace-nowrap text-left`}>Invested</span>
-                              <span data-holding-measure="" className={`${historyField} whitespace-nowrap text-left`}>Buy price</span>
-                              <span data-holding-measure="" className={`${historyField} whitespace-nowrap text-left`}>Profit/Loss</span>
+                              {showAmount && <span data-holding-measure="" data-holding-col="amount" className={`${holdingField} whitespace-nowrap text-left`}>Amount</span>}
+                              <span data-holding-measure="" data-holding-col="invested" className={`${holdingField} whitespace-nowrap text-left`}>Invested</span>
+                              {showBuy && <span data-holding-measure="" data-holding-col="buy" className={`${holdingField} whitespace-nowrap text-left`}>Buy price</span>}
+                              <span data-holding-measure="" data-holding-col="pnl" className={`${holdingField} whitespace-nowrap text-left`}>Profit/Loss</span>
                             </>
                           )}
                           {protectCols && !hideProtectCols && (
                             <>
-                              <span data-holding-measure="" className={`${historyField} whitespace-nowrap text-left`}>Stop loss</span>
-                              <span data-holding-measure="" className={`${historyField} whitespace-nowrap text-left`}>Take profit</span>
+                              <span data-holding-measure="" className={`${holdingField} whitespace-nowrap text-left`}>Stop loss</span>
+                              <span data-holding-measure="" className={`${holdingField} whitespace-nowrap text-left`}>Take profit</span>
                             </>
                           )}
                           {protectCols && hideProtectCols && <span className="h-[23px] w-[19px] shrink-0" />}
@@ -1332,56 +1416,56 @@ export default function InvestmentsPage() {
                             const historyBuySpot = historyBuyCents != null && trade.ounces > 0
                               ? buySpotUsd(historyBuyCents, trade.ounces)
                               : row.price;
-                            const amountCell = (
-                                  <span data-holding-measure="" className={`${historyField} whitespace-nowrap font-black text-gray-900`}>
+                            const buyPriceText = trade.ounces > 0 ? formatSpot(buySpotUsd(trade.invested, trade.ounces)) : "—";
+                            const amountCell = showAmount ? (
+                                  <span data-holding-measure="" data-holding-col="amount" className={`${holdingField} whitespace-nowrap font-black text-gray-900`}>
                                     {formatOunces(trade.ounces)}
                                   </span>
-                            );
+                            ) : null;
                             const investedCell = (
-                                  <span data-holding-measure="" className={`${historyField} whitespace-nowrap`}>{formatMoney(trade.invested)}</span>
+                                  <span data-holding-measure="" data-holding-col="invested" className={`${holdingField} whitespace-nowrap`}>{formatMoney(trade.invested)}</span>
                             );
-                            const buyPriceCell = (
-                                  <span data-holding-measure="" className={`${historyField} whitespace-nowrap`}>{trade.ounces > 0 ? formatSpot(buySpotUsd(trade.invested, trade.ounces)) : "—"}</span>
-                            );
+                            const buyPriceCell = showBuy ? (
+                                  <span data-holding-measure="" data-holding-col="buy" className={`${holdingField} whitespace-nowrap`}>{buyPriceText}</span>
+                            ) : null;
                             const pnlCell = (
-                                  <span data-holding-measure="" className={`${historyField} whitespace-nowrap font-black ${tradePnl == null ? "text-gray-400" : pnlClass(tradePnl)}`}>
+                                  <span data-holding-measure="" data-holding-col="pnl" className={`${holdingField} whitespace-nowrap font-black ${tradePnl == null ? "text-gray-400" : pnlClass(tradePnl)}`}>
                                     {tradePnl == null ? "—" : formatPnl(tradePnl)}
                                   </span>
                             );
+                            const historyCells: Record<HistoryColumn, [string, string]> = {
+                              type: [row.side === "sell" ? "SELL" : "BUY", `font-black ${row.side === "sell" ? "text-scarlet" : "text-money"}`],
+                              amount: [formatOunces(trade.ounces), "font-black text-gray-900"],
+                              invested: [historyBuyCents == null ? "—" : formatMoney(historyBuyCents), ""],
+                              buy: [historyBuySpot > 0 ? formatSpot(historyBuySpot) : "—", ""],
+                              sell: [historySellCents == null ? "—" : formatMoney(historySellCents), ""],
+                              pnl: [tradePnl == null ? "—" : formatPnl(tradePnl), `font-black ${tradePnl == null ? "text-gray-400" : pnlClass(tradePnl)}`],
+                              time: [utcDateTime(row.when) || row.when, "text-[10px] font-semibold text-gray-500"],
+                            };
+                            const droppedCells = HISTORY_COLUMNS.filter(([column]) => !shows(column));
                             return (
                               <div
                                 key={trade.key}
                                 className={historyTab === "history" ? "relative col-span-full grid grid-cols-subgrid border-t border-gray-100 text-[12px] font-semibold leading-tight text-gray-800" : "relative border-t border-gray-100 text-[12px] font-semibold leading-tight text-gray-800"}
                               >
-                                <div className={`${historyTab === "history" ? "col-span-full grid grid-cols-subgrid items-center px-2" : historyRow} ${historyTab === "history" ? "min-h-7 py-0.5" : "min-h-9 py-1.5"}`}>
-                                  {historyTab === "history" ? (
-                                    <span data-history-col="type" className={`${historyCol} font-black ${row.side === "sell" ? "text-scarlet" : "text-money"}`}>{row.side === "sell" ? "SELL" : "BUY"}</span>
-                                  ) : null}
-                                  {historyTab === "history" ? (
-                                    <span data-history-col="amount" className={`${historyCol} font-black text-gray-900`}>{formatOunces(trade.ounces)}</span>
-                                  ) : amountCell}
+                                <div className={`${historyTab === "history" ? "col-span-full grid grid-cols-subgrid items-center px-2" : holdingRow} ${historyTab === "history" ? "min-h-7 py-0.5" : "min-h-9 py-1.5"}`} data-holding-scale={protectCols ? holdingScale : undefined} style={holdingStyle}>
                                   {historyTab === "history" ? (
                                     <>
-                                      <span data-history-col="invested" className={historyCol}>{historyBuyCents == null ? "—" : formatMoney(historyBuyCents)}</span>
-                                      {!historyPriceDrop && (
-                                        <>
-                                          <span data-history-col="buy" className={historyCol}>{historyBuySpot > 0 ? formatSpot(historyBuySpot) : "—"}</span>
-                                          <span data-history-col="sell" className={historyCol}>{historySellCents == null ? "—" : formatMoney(historySellCents)}</span>
-                                        </>
-                                      )}
-                                      <span data-history-col="pnl" className={`${historyCol} font-black ${tradePnl == null ? "text-gray-400" : pnlClass(tradePnl)}`}>{tradePnl == null ? "—" : formatPnl(tradePnl)}</span>
-                                      <span data-history-col="time" className={`${historyCol} text-[10px] font-semibold text-gray-500`}>{utcDateTime(row.when) || row.when}</span>
+                                      {HISTORY_COLUMNS.filter(([column]) => shows(column)).map(([column]) => (
+                                        <span key={column} data-history-col={column} className={`${historyCol} ${historyCells[column][1]}`}>{historyCells[column][0]}</span>
+                                      ))}
                                       {historyArrow(trade.key)}
                                     </>
                                   ) : (
                                     <>
+                                  {amountCell}
                                   {investedCell}
                                   {buyPriceCell}
                                   {pnlCell}
                                   {protectCols && !hideProtectCols && (
                                   <>
                                   {editingStop && lot ? (
-                                    <div data-protect-measure="" className={`${historyField} flex items-center gap-1`}>
+                                    <div data-protect-measure="" className={`${holdingField} flex items-center gap-1`}>
                                       <input
                                         type="text"
                                         inputMode="decimal"
@@ -1406,7 +1490,7 @@ export default function InvestmentsPage() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <span data-protect-measure="" className={`${historyField} flex items-center gap-1 whitespace-nowrap`}>
+                                    <span data-protect-measure="" className={`${holdingField} flex items-center gap-1 whitespace-nowrap`}>
                                       <span className="font-mono text-scarlet">{stopShown}</span>
                                       {manage && lot ? (
                                         <button
@@ -1424,7 +1508,7 @@ export default function InvestmentsPage() {
                                     </span>
                                   )}
                                   {editingTake && lot ? (
-                                    <div data-protect-measure="" className={`${historyField} flex items-center gap-1`}>
+                                    <div data-protect-measure="" className={`${holdingField} flex items-center gap-1`}>
                                       <input
                                         type="text"
                                         inputMode="decimal"
@@ -1449,7 +1533,7 @@ export default function InvestmentsPage() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <span data-protect-measure="" className={`${historyField} flex items-center gap-1 whitespace-nowrap`}>
+                                    <span data-protect-measure="" className={`${holdingField} flex items-center gap-1 whitespace-nowrap`}>
                                       <span className="font-mono text-money">{takeShown}</span>
                                       {manage && lot ? (
                                         <button
@@ -1474,25 +1558,41 @@ export default function InvestmentsPage() {
                                   )}
                                 </div>
                                 {historyTab === "history" && historyPriceDrop && expandedHistory === trade.key && (
-                                  <div className={`${historyRow} col-span-full pb-1 text-[11px] font-semibold leading-tight text-gray-800`}>
-                                    <span className="min-w-max shrink-0 whitespace-nowrap"><span className="mr-1 text-[10px] font-black uppercase text-gray-500">Buy price</span><span data-history-col="buy">{historyBuySpot > 0 ? formatSpot(historyBuySpot) : "—"}</span></span>
-                                    <span className="min-w-max shrink-0 whitespace-nowrap"><span className="mr-1 text-[10px] font-black uppercase text-gray-500">Sell price</span><span data-history-col="sell">{historySellCents == null ? "—" : formatMoney(historySellCents)}</span></span>
+                                  <div className={`${historyRow} col-span-full flex-wrap gap-y-1 pb-1 text-[11px] font-semibold leading-tight text-gray-800`}>
+                                    {droppedCells.map(([column, label]) => (
+                                      <span key={column} className="min-w-max shrink-0 whitespace-nowrap"><span className="mr-1 text-[10px] font-black uppercase text-gray-500">{label}</span><span className={historyCells[column][1]}>{historyCells[column][0]}</span></span>
+                                    ))}
                                   </div>
                                 )}
-                                {historyTab === "history" && historyPriceDrop && expandedHistory !== trade.key && (
-                                  <div className="pointer-events-none absolute left-[-9999px] top-0 whitespace-nowrap opacity-0" aria-hidden="true">
-                                    <span data-history-col="buy">{historyBuySpot > 0 ? formatSpot(historyBuySpot) : "—"}</span>
-                                    <span data-history-col="sell">{historySellCents == null ? "—" : formatMoney(historySellCents)}</span>
+                                {historyTab === "history" && historyPriceDrop && (
+                                  <div className="pointer-events-none absolute left-0 top-0 h-0 w-0 overflow-hidden invisible whitespace-nowrap opacity-0" aria-hidden="true">
+                                    {droppedCells.map(([column]) => (
+                                      <span key={column} data-history-col={column} className={historyCells[column][1]}>{historyCells[column][0]}</span>
+                                    ))}
+                                  </div>
+                                )}
+                                {hideProtectCols && (
+                                  <div className="pointer-events-none absolute left-0 top-0 h-0 w-0 overflow-hidden invisible whitespace-nowrap opacity-0" aria-hidden="true">
+                                    <span data-holding-col="stop"><span className="font-mono">{stopShown}</span> <span className="text-[11px] font-black">Edit</span></span>
+                                    <span data-holding-col="take"><span className="font-mono">{takeShown}</span> <span className="text-[11px] font-black">Edit</span></span>
+                                    {!showAmount && <span data-holding-col="amount" className="font-black">{formatOunces(trade.ounces)}</span>}
+                                    {!showBuy && <span data-holding-col="buy">{buyPriceText}</span>}
+                                  </div>
+                                )}
+                                {hideProtectCols && !showAmount && expandedHolding === trade.key && (
+                                  <div className={`${historyRow} flex-wrap gap-y-1 pb-1.5 text-[11px]`}>
+                                    <span className="whitespace-nowrap"><span className="mr-1 text-[10px] font-black uppercase text-gray-500">Amount</span><span className="font-black text-gray-900">{formatOunces(trade.ounces)}</span></span>
+                                    {!showBuy && <span className="whitespace-nowrap"><span className="mr-1 text-[10px] font-black uppercase text-gray-500">Buy price</span>{buyPriceText}</span>}
                                   </div>
                                 )}
                                 {protectCols && hideProtectCols && expandedHolding === trade.key && (
                                   <div
-                                    className={`${historyRow} relative pb-1.5`}
+                                    className={`${historyRow} relative flex-wrap gap-y-1.5 pb-1.5`}
                                     onClick={(event) => event.stopPropagation()}
                                   >
-                                  <span className="shrink-0 text-[10px] font-black uppercase text-gray-500">Stop loss</span>
+                                  <div className="flex flex-auto items-center gap-2"><span className="shrink-0 text-[10px] font-black uppercase text-gray-500">Stop loss</span>
                                   {editingStop && lot ? (
-                                    <div className={`${historyField} flex items-center gap-1`}>
+                                    <div className="flex flex-auto items-center gap-1">
                                       <input
                                         type="text"
                                         inputMode="decimal"
@@ -1517,7 +1617,7 @@ export default function InvestmentsPage() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <span className={`${historyField} flex items-center gap-1 whitespace-nowrap`}>
+                                    <span className="flex flex-auto items-center gap-1 whitespace-nowrap">
                                       <span className="font-mono text-scarlet">{stopShown}</span>
                                       {manage && lot ? (
                                         <button
@@ -1534,9 +1634,9 @@ export default function InvestmentsPage() {
                                       ) : null}
                                     </span>
                                   )}
-                                  <span className="shrink-0 text-[10px] font-black uppercase text-gray-500">Take profit</span>
+                                  </div><div className="flex flex-auto items-center gap-2"><span className="shrink-0 text-[10px] font-black uppercase text-gray-500">Take profit</span>
                                   {editingTake && lot ? (
-                                    <div className={`${historyField} flex items-center gap-1`}>
+                                    <div className="flex flex-auto items-center gap-1">
                                       <input
                                         type="text"
                                         inputMode="decimal"
@@ -1561,7 +1661,7 @@ export default function InvestmentsPage() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <span className={`${historyField} flex items-center gap-1 whitespace-nowrap`}>
+                                    <span className="flex flex-auto items-center gap-1 whitespace-nowrap">
                                       <span className="font-mono text-money">{takeShown}</span>
                                       {manage && lot ? (
                                         <button
@@ -1578,7 +1678,7 @@ export default function InvestmentsPage() {
                                       ) : null}
                                     </span>
                                   )}
-                                  </div>
+                                  </div></div>
                                 )}
                               </div>
                             );

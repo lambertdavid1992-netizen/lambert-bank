@@ -44,6 +44,25 @@ export function preloadPetLevelFilm(options: {
   preloadPetFilm(petLevelFilmSrc(options), options.urgent);
 }
 
+/** The opening frame of the hatch film as a still image, so many eggs can show without video decoders. */
+export function PetEggStill({ variation, petNo }: { variation: string; petNo: number }) {
+  const noVideo = useRef<HTMLVideoElement>(null);
+  const artRoot = petArtRoot(petNo);
+  return (
+    <PetFilmRoom artRoot={artRoot} film="levels/hatch" from={0} to={0} video={noVideo} active={false}>
+      <span className="pet-stage-fit is-care-film" style={{ transformOrigin: "0 0", transform: petHatchTransform(artRoot) }}>
+        <img
+          src={petMediaUrl(`${artRoot}/levels/hatch/${petCareFile(variation)}.webp`)}
+          alt=""
+          draggable={false}
+          style={{ maxWidth: "none" }}
+          className={`pet-master-hatchling pet-hatchling-feed${petFilmClass(petNo, "levels/hatch")} is-ready${variation === "Rainbow" ? " is-rainbow" : ""}`}
+        />
+      </span>
+    </PetFilmRoom>
+  );
+}
+
 export function PetLevelFilm({
   fromAge,
   variation,

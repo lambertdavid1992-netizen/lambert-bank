@@ -9,7 +9,7 @@ import { petFullName, petShownVariation, isKingPet, isOpPet, isRowPet, isSecretP
 import { formatCardPoints, formatCardValue, formatPetDays, formatPetPoints, formatPetValue, PET_DAYS_LABEL, type PetCard } from "@/lib/petGrowth";
 import { preloadPetFilm } from "@/lib/petFilm";
 import { PET_CARD_BACK, petCollectionCardFrame, petCollectionCardFrameKey } from "@/lib/petCollectionMedia";
-import { PetLevelFilm, petLevelFilmSrc } from "@/components/PetLevelFilm";
+import { PetEggStill, petLevelFilmSrc } from "@/components/PetLevelFilm";
 import { PetAura } from "@/components/PetAura";
 import { PetSceneAge } from "@/components/PetAgeLabel";
 
@@ -323,8 +323,6 @@ export function PetTradeFace({ card, large = false, layer = "overlay" }: { card:
   );
 }
 
-const keepEgg = () => {};
-
 /** The opening frame of the hatch film, loaded only while the card is near the screen. */
 function EggStill({ variation, petNo }: { variation: string; petNo: number }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -340,7 +338,7 @@ function EggStill({ variation, petNo }: { variation: string; petNo: number }) {
       {near && (
         <div className="relative isolate aspect-square overflow-hidden bg-black">
           <PetAura variation={variation} age={0} petNo={petNo} hidePet eggScene still idleSound={false} />
-          <PetLevelFilm variation={variation} petNo={petNo} hatch armed={false} freeze onDone={keepEgg} />
+          <PetEggStill variation={variation} petNo={petNo} />
         </div>
       )}
     </div>

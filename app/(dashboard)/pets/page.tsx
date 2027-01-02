@@ -72,6 +72,7 @@ import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
 import { PetHighlightReel } from "@/components/PetHighlightReel";
 import { petStageSrc } from "@/lib/petStageFit";
+import { petFilmIsPhone } from "@/lib/petFilm";
 
 function ShamrockIcon({ className }: { className?: string }) {
   return (
@@ -509,13 +510,12 @@ function CollectionDeck({
                 <button
                   type="button"
                   onPointerDown={(event) => {
-                    if (hidden) {
-                      dragged.current = false;
-                      return;
-                    }
+                    dragged.current = false;
+                    dragFrom.current = null;
+                    // Reordering is for a mouse on a computer, so touch swipes only scroll the page.
+                    if (hidden || event.pointerType !== "mouse" || event.button !== 0 || petFilmIsPhone()) return;
                     event.currentTarget.setPointerCapture(event.pointerId);
                     dragFrom.current = { id: card.id, x: event.clientX, y: event.clientY };
-                    dragged.current = false;
                   }}
                   onPointerMove={(event) => {
                     const start = dragFrom.current;
