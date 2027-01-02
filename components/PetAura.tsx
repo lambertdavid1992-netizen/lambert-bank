@@ -324,11 +324,10 @@ export function PetAura({
 
   const hatchClass = `pet-master-hatchling${petArtClass(petNo)}${variation === "Rainbow" ? " is-rainbow" : ""}`;
   const showIdleFilm = playing && !holdStill && !reduceMotion;
-  const idle = !collection && !holdStill && !advancing && (!showIdleFilm || hidePet);
   const auraFile = AURA_FILES[variation] ?? "nature";
   const auraFit = petAuraFit(age, petAuraStage(age), auraFile);
   const stageFit = petStageFitStyle(age, backdrop);
-  const idleRoom = collection ? undefined : petIdleRoomStyle(petArtRoot(petNo), stage);
+  const idleRoom = { ...petStageFitStyle(age, backdrop, petArtRoot(petNo)), ...(collection ? undefined : petIdleRoomStyle(petArtRoot(petNo), stage)) };
   const stageInRef = useRef<HTMLSpanElement>(null);
   const auraInRef = useRef<HTMLSpanElement>(null);
   const auraOutRef = useRef<HTMLSpanElement>(null);
@@ -405,7 +404,7 @@ export function PetAura({
   return (
     <span
       ref={wrapRef}
-      className={`pet-master-aura${compact ? " is-compact" : ""}${idle ? " is-idle" : ""}`}
+      className={`pet-master-aura${compact ? " is-compact" : ""}`}
       aria-hidden="true"
       style={{
         ["--aura-ox" as string]: auraFit.originX,

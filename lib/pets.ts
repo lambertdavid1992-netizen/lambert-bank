@@ -3,7 +3,7 @@ import { petMediaUrl } from "@/lib/petFilm";
 export const PET_VARIATION_COUNT = 5;
 export const PET_SHADOW_VARIATION = 3;
 export const PET_SECRET_VARIATION = 6;
-export const PET_LUNA_NO = 11;
+export const PET_FINAL_NO = 11;
 export const PET_OP_NO = 12;
 export const PET_OP_VARIATION = 1;
 export const PET_ROW_FIRST = 13;
@@ -86,8 +86,8 @@ const PET_NAMES = [
   "Ember",
   "Nimble",
   "Bramble",
-  "Roku",
   "Luna",
+  "Roku",
 ] as const;
 
 const PET_SEX = [
@@ -100,8 +100,8 @@ const PET_SEX = [
   "male",
   "male",
   "female",
-  "male",
   "female",
+  "male",
 ] as const;
 
 const VARIATION_NAMES = ["Nature", "Aqua", "Shadow", "Inferno", "Volt"] as const;
@@ -182,10 +182,34 @@ export function rowPetNo(variation: number) {
   return variation >= 1 && variation <= PET_VARIATION_COUNT ? PET_ROW_FIRST + variation - 1 : 0;
 }
 
-const PET_VARIATION_LABEL = "(?:Nature|Aqua|Shadow|Violet|Inferno|Volt|Secret|Rainbow|King)";
+const PET_VARIATION_LABEL = "(?:Nature|Aqua|Shadow|Violet|Inferno|Volt|Secret|Ultimate|Rainbow|OP|King)";
 
 export function petVariationLabel(name: string) {
+  if (name === "Secret") return "Ultimate";
+  if (name === "Rainbow") return "OP";
   return name === "Violet" ? "Shadow" : name;
+}
+
+/** Stored pet text still says Secret; players see Ultimate. */
+export function petShownText(text: string) {
+  return String(text || "").replace(/\bSecret\b/g, "Ultimate").replace(/\bRainbow\b/g, "OP");
+}
+
+/** Variation name shown to players. The five variation merge pets all show as Mystery. */
+export function petShownVariation(petNo: number, variation: string) {
+  return isRowPet(petNo, PET_MERGE_VARIATION) ? "Mystery" : petVariationLabel(variation);
+}
+
+/** Stored trade text may carry the old order of Luna and Roku. */
+function petStoredName(petNo: number, name: string) {
+  return petNo === 10 || petNo === 11 ? name.replace(/^(?:Luna|Roku)\b/, PET_NAMES[petNo - 1]) : name;
+}
+
+/** Variation and name together. OP Brimstone already carries its OP variation. */
+export function petFullName(variation: string, name: string) {
+  const shown = petVariationLabel(variation);
+  if (!name) return shown;
+  return shown === "OP" && name.startsWith("OP") ? name : `${shown} ${name}`;
 }
 
 export function petNameOnlyLabel(value: string) {
@@ -414,11 +438,11 @@ const REBIRTH_ODDS = [
   [6, 10, 16, 28, 30, 10],
 ] as const;
 
-const LUNA_VARIATION_TOTAL = [200, 220, 240, 260, 300] as const;
+const FINAL_VARIATION_TOTAL = [200, 220, 240, 260, 300] as const;
 
 function normalVariationTotal(petNo: number, variation: number) {
-  if (petNo === PET_LUNA_NO) {
-    return LUNA_VARIATION_TOTAL[Math.max(0, Math.min(PET_VARIATION_COUNT - 1, variation - 1))] ?? LUNA_VARIATION_TOTAL[0];
+  if (petNo === PET_FINAL_NO) {
+    return FINAL_VARIATION_TOTAL[Math.max(0, Math.min(PET_VARIATION_COUNT - 1, variation - 1))] ?? FINAL_VARIATION_TOTAL[0];
   }
   const index = (Math.max(1, petNo) - 1) * PET_VARIATION_COUNT + (Math.max(1, variation) - 1);
   return index <= 0 ? 1 : index * 3;
@@ -544,9 +568,14 @@ export type PetRaiseState = {
   ready: boolean;
   rebirth_count: number;
   luck_bonus: number;
+  nickname?: string;
 };
 
+export type PetCardCopy = { id: number; nickname: string };
+
 export type PetCollectionState = {
+  /** Each copy, oldest first. */
+  cards?: PetCardCopy[];
   pet_no: number;
   variation: number;
   copies: number;
@@ -560,6 +589,7 @@ export type PetTradeItem = {
   points: number;
   pet_name: string;
   variation_name: string;
+  nicknames?: string[];
 };
 
 export type PetTradeState = {
@@ -576,6 +606,57 @@ export type PetTradeState = {
   variation_name: string;
   items: PetTradeItem[];
 };
+
+export function petRaiseTitle(variation: string, name: string, age: number) {
+  const shown = MERGE_PETS.slice(0, PET_VARIATION_COUNT).some((pet) => pet.name === name) ? "Mystery" : petVariationLabel(variation);
+  return `${petFullName(shown, name)} - ${petAgeName(age)}`;
+}
+
+export function petNicknameLabel(names?: string[]) {
+  if (!names?.length) return "";
+  return names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
+}
+
+export type PetPickRow = { key: string; petNo: number; variation: number; copies: number; points: number; cards: number[]; nickname: string };
+
+/** Rows to sell or trade. Each named pet gets its own row so the right copy is chosen. */
+export function petPickRows(collection: PetCollectionState[], only?: { petNo: number; variation: number; card?: number }): PetPickRow[] {
+  const rows: PetPickRow[] = [];
+  for (const row of collection) {
+    if (row.copies < 1 || (only && (row.pet_no !== only.petNo || row.variation !== only.variation))) continue;
+    const base = { petNo: row.pet_no, variation: row.variation };
+    const key = `${row.pet_no}-${row.variation}`;
+    const cards = row.cards ?? [];
+    const named = cards.filter((card) => card.nickname);
+    if (only) {
+      const one = named.find((card) => card.id === only.card);
+      if (one) rows.push({ ...base, key, copies: 1, points: row.points / row.copies, cards: [one.id], nickname: one.nickname });
+      else if (!named.length) rows.push({ ...base, key, copies: row.copies, points: row.points, cards: [], nickname: "" });
+      else {
+        const plain = cards.filter((card) => !card.nickname).map((card) => card.id).reverse();
+        if (plain.length) rows.push({ ...base, key, copies: plain.length, points: (row.points / row.copies) * plain.length, cards: plain, nickname: "" });
+      }
+      continue;
+    }
+    const plain = row.copies - named.length;
+    if (plain > 0) rows.push({ ...base, key, copies: plain, points: (row.points / row.copies) * plain, cards: [], nickname: "" });
+    for (const card of named) rows.push({ ...base, key: `${key}-${card.id}`, copies: 1, points: row.points / row.copies, cards: [card.id], nickname: card.nickname });
+  }
+  return rows.sort((a, b) => a.petNo - b.petNo || a.variation - b.variation);
+}
+
+/** The server takes one entry per pet and variation. */
+export function petPickItems(rows: (PetPickRow & { take: number })[]) {
+  const items = new Map<string, { pet_no: number; variation: number; copies: number; cards: number[] }>();
+  for (const row of rows) {
+    const key = `${row.petNo}-${row.variation}`;
+    const item = items.get(key) ?? { pet_no: row.petNo, variation: row.variation, copies: 0, cards: [] };
+    item.copies += row.take;
+    item.cards.push(...row.cards.slice(0, row.take));
+    items.set(key, item);
+  }
+  return [...items.values()];
+}
 
 export function petTradeItems(trade: Pick<PetTradeState, "items" | "pet_no" | "variation" | "points" | "pet_name" | "variation_name">): PetTradeItem[] {
   if (trade.items?.length) {
@@ -621,7 +702,7 @@ export function parsePetTradeMessage(content: string): { id: string; pet_no: num
   const [, id, petNo, variation, cents, name] = content.split("|");
   const amount = Number(cents);
   if (!id || !name || !Number.isFinite(amount)) return null;
-  return { id, pet_no: Number(petNo) || 0, variation: Number(variation) || 0, cents: amount, name };
+  return { id, pet_no: Number(petNo) || 0, variation: Number(variation) || 0, cents: amount, name: petStoredName(Number(petNo) || 0, name) };
 }
 
 export function normalizePetTrade(value: unknown): PetTradeState | null {
@@ -637,8 +718,9 @@ export function normalizePetTrade(value: unknown): PetTradeState | null {
           variation: Number(next.variation) || 0,
           copies: Math.max(1, Math.floor(Number(next.copies) || 1)),
           points: Number(next.points) || 0,
-          pet_name: String(next.pet_name || ""),
+          pet_name: petStoredName(Number(next.pet_no) || 0, String(next.pet_name || "")),
           variation_name: petVariationLabel(String(next.variation_name || "")),
+          nicknames: Array.isArray(next.nicknames) ? next.nicknames.map(String).filter(Boolean) : [],
         };
       }).filter((item) => item.pet_no > 0 && item.variation > 0)
     : [];
@@ -652,7 +734,7 @@ export function normalizePetTrade(value: unknown): PetTradeState | null {
     points: Number(row.points) || 0,
     cents: Number(row.cents) || 0,
     status,
-    pet_name: String(row.pet_name || ""),
+    pet_name: petStoredName(Number(row.pet_no) || 0, String(row.pet_name || "")),
     variation_name: petVariationLabel(String(row.variation_name || "")),
     items,
   };
@@ -686,6 +768,7 @@ export function normalizePetEconomy(value: unknown): PetEconomyState {
           ready: Boolean(raise.ready),
           rebirth_count: Math.max(0, Math.floor(Number(raise.rebirth_count) || 0)),
           luck_bonus: Math.max(0, Math.floor(Number(raise.luck_bonus) || 0)),
+          nickname: String(raise.nickname || ""),
         }
       : null,
     collection: collection.map((item) => ({
@@ -693,6 +776,7 @@ export function normalizePetEconomy(value: unknown): PetEconomyState {
       variation: Number(item.variation) || 0,
       copies: Number(item.copies) || 0,
       points: Number(item.points) || 0,
+      cards: Array.isArray(item.cards) ? item.cards.map((card) => ({ id: Number(card.id) || 0, nickname: String(card.nickname || "") })) : [],
     })),
   };
 }

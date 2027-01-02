@@ -293,7 +293,7 @@ export function PetFeedFilm({
 
   return (
     <PetFilmRoom artRoot={petArtRoot(petNo)} film={`${root}/${folder}`} from={age} video={filmVideo} active={visible && armed}>
-      <span className={`pet-stage-fit is-care-film${petCareSmooth(petNo) ? " is-smooth" : ""}`} style={petStageFitStyle(age)}>
+      <span className={`pet-stage-fit is-care-film${petCareSmooth(petNo) ? " is-smooth" : ""}`} style={petStageFitStyle(age, age, petArtRoot(petNo))}>
         <PetFilm
           src={petCareFilmSrc(kind, age, variation, petNo)}
           videoRef={filmVideo}

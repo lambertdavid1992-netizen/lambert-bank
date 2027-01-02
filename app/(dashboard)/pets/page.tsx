@@ -6,6 +6,8 @@ import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   petCareClicksNeeded,
+  petRaiseTitle,
+  type PetCardCopy,
   petRaiseClicksDone,
   MERGE_PETS,
   PETS,
@@ -21,7 +23,6 @@ import {
   PET_VARIATION_COUNT,
   rowPetNo,
   petCarePriceCents,
-  petCollectionBonusCents,
   petLook,
   petMergeCostCents,
   petNumber,
@@ -38,6 +39,9 @@ import {
   isRowPet,
   isOpPet,
   petVariationLabel,
+  petShownVariation,
+  petFullName,
+  petShownText,
   type PetKind,
   type PetRaiseState,
   type PetVariation,
@@ -51,14 +55,16 @@ import { aimDebit, showDebit } from "@/lib/replyCharge";
 import { armSounds, preloadEffect } from "@/lib/sfx";
 import { PetFullScreenButton, PetFullScreenClose, usePetFullScreen } from "@/components/PetFullScreen";
 import { PetMuteButton, followPetEffect, usePetMuted } from "@/components/PetMuteButton";
-import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
+import { openCreditNotice, openSiteNotice as showSiteNotice } from "@/components/SiteNotice";
 import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
 import { MiniMessenger } from "@/components/ReplyChat";
 import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog } from "@/components/PetTradeDialog";
 import { petCareSlots } from "@/lib/petCareSlots";
 import { PET_CARD_HATCH, petCollectionCardFrame } from "@/lib/petCollectionMedia";
+import { PetBonusBoard } from "@/components/PetBonusBoard";
 import { CollectionCard, PetCardBack, PetCollectionArt, VariationBadge, collectionCardTier } from "@/components/PetCollectionArt";
+import { PetNickname } from "@/components/PetNickname";
 import { PetRaiseXp } from "@/components/PetRaiseDesign";
 import { PetAura } from "@/components/PetAura";
 import { PetCardActions } from "@/components/PetCardActions";
@@ -313,6 +319,10 @@ function RaiseArt({
   );
 }
 
+function openSiteNotice(title: string, message: string) {
+  showSiteNotice(title, petShownText(message));
+}
+
 function mergeResultName(copies: number, name: string) {
   return copies > 0 ? name : "a new pet";
 }
@@ -325,7 +335,11 @@ function CollectionArt({
   still = false,
   focus = false,
   value = true,
+  nickname,
+  shortTitle = false,
 }: {
+  nickname?: string;
+  shortTitle?: boolean;
   pet: PetKind;
   variation: PetVariation;
   copies: number;
@@ -336,11 +350,11 @@ function CollectionArt({
 }) {
   const owned = copies > 0;
   if (owned) {
-    return <PetCollectionArt petNo={petNumber(pet.id)} variation={variationNumber(variation.id)} copies={copies} points={points} menu still={still} focus={focus} value={value} />;
+    return <PetCollectionArt petNo={petNumber(pet.id)} variation={variationNumber(variation.id)} copies={copies} points={points} menu still={still} focus={focus} value={value} nickname={nickname} shortTitle={shortTitle} />;
   }
   return (
     <CollectionCard petNo={petNumber(pet.id)} variationNo={variationNumber(variation.id)} variation={variation.name} name="" tier="common">
-      <span className="text-4xl font-black leading-none text-slate-200">?</span>
+      <span className="text-[max(2.25rem,40cqw)] font-black leading-none text-slate-200">?</span>
     </CollectionCard>
   );
 }
@@ -355,6 +369,8 @@ type CollectionDeckCard = {
   variationNo: number;
   copies: number;
   points: number;
+  card?: number;
+  nickname: string;
 };
 
 type MergeAsk = { kind: "secret"; petNo: number } | { kind: "op" } | { kind: "row"; variation: number } | { kind: "king" };
@@ -463,8 +479,8 @@ function sortDeckOnce(username: string, order: string[]) {
   });
 }
 
-function deckCardFromId(id: string, owned: Map<string, { copies: number; points: number }>): CollectionDeckCard | null {
-  const [petNoText, variationText] = id.split(":");
+function deckCardFromId(id: string, owned: Map<string, { copies: number; points: number; cards?: PetCardCopy[] }>): CollectionDeckCard | null {
+  const [petNoText, variationText, copyText] = id.split(":");
   const petNo = Number(petNoText) || 0;
   const variationNo = Number(variationText) || 0;
   const look = petLook(petNo, variationNo);
@@ -478,6 +494,8 @@ function deckCardFromId(id: string, owned: Map<string, { copies: number; points:
     variationNo,
     copies: row.copies,
     points: row.copies > 0 ? row.points / row.copies : row.points,
+    card: row.cards?.[Number(copyText)]?.id,
+    nickname: row.cards?.[Number(copyText)]?.nickname ?? "",
   };
 }
 
@@ -509,7 +527,7 @@ function compareDeckRank(a: CollectionDeckCard, b: CollectionDeckCard) {
 const DECK_COLOURS = ["Nature", "Aqua", "Shadow", "Inferno", "Volt", "Secret", "Rainbow", "King"];
 
 function deckColour(card: CollectionDeckCard) {
-  return DECK_COLOURS.indexOf(petVariationLabel(card.variation.name));
+  return DECK_COLOURS.indexOf(card.variation.name === "Secret" ? "Secret" : petVariationLabel(card.variation.name));
 }
 
 /** Merge-only pets cannot hatch, so they rank above every hatchable pet. */
@@ -541,7 +559,7 @@ function sortDeck(cards: CollectionDeckCard[], sort: DeckSort) {
 }
 
 function deckCardMatches(card: CollectionDeckCard, typed: string) {
-  return startsWithText(card.pet.name, typed) || startsWithText(`${card.variation.name} ${card.pet.name}`, typed);
+  return startsWithText(card.nickname, typed) || startsWithText(card.pet.name, typed) || startsWithText(petFullName(petShownVariation(card.petNo, card.variation.name), card.pet.name), typed);
 }
 
 /** Takes copies oldest first and returns card ids newest first, matching where new cards land. */
@@ -577,7 +595,7 @@ function mergeRecipeCards(ask: MergeAsk): { petNo: number; variationNo: number }
 
 function mergeRecipeTitle(ask: MergeAsk, owned: boolean) {
   if (!owned && ask.kind !== "secret") return "Mystery pet";
-  if (ask.kind === "secret") return `${PETS[ask.petNo - 1]?.name ?? "Pet"} Secret`;
+  if (ask.kind === "secret") return `Ultimate ${PETS[ask.petNo - 1]?.name ?? "Pet"}`;
   if (ask.kind === "row") return MERGE_PETS[ask.variation - 1]?.name ?? "Merge pet";
   if (ask.kind === "op") return "OP Brimstone";
   return "King David";
@@ -590,12 +608,18 @@ function mergeResultCard(ask: MergeAsk) {
   return { petNo: PET_KING_NO, variationNo: PET_MERGE_VARIATION };
 }
 
-function availableMerges(owned: Map<string, { copies: number; points: number }>) {
+function mergeKey(ask: MergeAsk) {
+  return ask.kind === "secret" ? `secret-${ask.petNo}` : ask.kind === "row" ? `row-${ask.variation}` : ask.kind;
+}
+
+const MERGE_GROUPS: Record<MergeAsk["kind"], string> = { secret: "Ultimate pets", row: "Mystery pets", op: "Supreme pets", king: "Supreme pets" };
+
+function allMerges() {
   const asks: MergeAsk[] = [];
   for (let petNo = 1; petNo <= PETS.length; petNo += 1) asks.push({ kind: "secret", petNo });
   for (let variation = 1; variation <= PET_VARIATION_COUNT; variation += 1) asks.push({ kind: "row", variation });
   asks.push({ kind: "op" }, { kind: "king" });
-  return asks.filter((ask) => mergeRecipeCards(ask).every((card) => (owned.get(`${card.petNo}-${card.variationNo}`)?.copies ?? 0) > 0));
+  return asks;
 }
 
 function EmptyDeckCard() {
@@ -704,15 +728,15 @@ function CollectionDeck({
                     else if (!flip) onOpen(card);
                   }}
                   className="block w-full cursor-pointer text-left"
-                  aria-label={hidden ? "Flip new pet card" : `${card.variation.name} ${card.pet.name}`}
+                  aria-label={hidden ? "Flip new pet card" : `${card.nickname ? `${card.nickname}, ` : ""}${petRaiseTitle(card.variation.name, card.pet.name, 11)}`}
                 >
-                  {hidden ? <PetCardBack /> : <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} still={!focused} focus value />}
+                  {hidden ? <PetCardBack /> : <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} nickname={card.nickname} shortTitle still={!focused} focus value />}
                 </button>
                 {!hidden && <PetCardActions onOpen={() => onOpen(card)} onReel={() => onReel(card)} onSell={() => onSell(card)} onTrade={() => onTrade(card)} />}
                 {targeted && !dropTarget && <div className={`pet-drop-line is-${targetMode}`} aria-hidden="true" />}
                 {dropTarget && dragCard && (
                   <div className="pet-drop-preview" aria-hidden="true">
-                    <CollectionArt pet={dragCard.pet} variation={dragCard.variation} copies={1} points={dragCard.points} still />
+                    <CollectionArt pet={dragCard.pet} variation={dragCard.variation} copies={1} points={dragCard.points} nickname={dragCard.nickname} shortTitle still />
                   </div>
                 )}
               </div>
@@ -730,7 +754,11 @@ function RehatchArt({
   rebirths,
   luck,
   price,
+  nickname,
+  shortTitle = false,
 }: {
+  nickname?: string;
+  shortTitle?: boolean;
   price: number;
   pet: PetKind;
   variation: PetVariation;
@@ -749,6 +777,9 @@ function RehatchArt({
       variation={variation.name}
       name={pet.name}
       age={age}
+      nickname={nickname}
+      raisedScene
+      noXp
       tier={collectionCardTier(petNo, variationNo, variation.name)}
       focus
       mult={formatCarePoints(points)}
@@ -799,6 +830,7 @@ export default function PetsPage({
   const careFilmOpen = useRef(false);
   const lastCareAt = useRef(0);
   const [hatching, setHatching] = useState(false);
+  const [hatchFlip, setHatchFlip] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
   const [rebirthWarn, setRebirthWarn] = useState(false);
   const [raiseFull, setRaiseFull] = useState(false);
@@ -816,14 +848,14 @@ export default function PetsPage({
   const [dragTurn, setDragTurn] = useState<-1 | 0 | 1>(0);
   const [dragCard, setDragCard] = useState<{ id: string; x: number; y: number } | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  const [sellAsk, setSellAsk] = useState<{ petNo?: number; variation?: number } | null>(null);
-  const [tradeAsk, setTradeAsk] = useState<{ petNo?: number; variation?: number } | null>(null);
+  const [sellAsk, setSellAsk] = useState<{ petNo?: number; variation?: number; card?: number } | null>(null);
+  const [tradeAsk, setTradeAsk] = useState<{ petNo?: number; variation?: number; card?: number } | null>(null);
   const [messageTo, setMessageTo] = useState("");
   const [petsTab, setPetsTab] = useState<PetsTab>(query.tab);
   const [tradeSide, setTradeSide] = useState<TradeSide>(query.side);
   const [detail, setDetail] = useState<PetDetailView | null>(null);
   const [reel, setReel] = useState<{ petNo: number; variation: number } | null>(null);
-  const [egg, setEgg] = useState<{ variation: string; petNo: number; variationNo: number; data: unknown } | null>(null);
+  const [egg, setEgg] = useState<{ variation: string; petNo: number; variationNo: number; data: unknown; flip?: boolean; name: string; points: number; nickname: string } | null>(null);
   const raiseGone = Boolean(economy) && !economy?.raise && !hatching && !egg;
   if (raiseFull && raiseGone) setRaiseFull(false);
   const eggRef = useRef(egg);
@@ -1039,18 +1071,21 @@ export default function PetsPage({
     preloadEffect(petHatchSound(1));
     preloadEffect(petHatchSound(2));
     preloadEffect(petHatchSound(3));
-    const started = Date.now();
     const { data, error } = await supabase.rpc("deez_hatch_pet");
-    if (!error) warmEggFilm(data);
-    const remain = 900 - (Date.now() - started);
-    if (remain > 0) await wait(remain);
+    if (!error) {
+      warmEggFilm(data);
+      // Turn the hatch card away only once the egg is ready, so it never waits edge-on.
+      setHatchFlip(true);
+      await wait(300);
+    }
+    setHatchFlip(false);
     setBusy(false);
     setHatching(false);
     if (error) {
       openSiteNotice("Pets", error.message);
       return;
     }
-    showEgg(data);
+    showEgg(data, true);
   }
 
   async function care(action: CareActionId, button: HTMLElement) {
@@ -1185,6 +1220,13 @@ export default function PetsPage({
     applyState(data);
   }
 
+  async function namePet(name: string) {
+    const { data, error } = await supabase.rpc("deez_name_pet", { p_name: name });
+    if (error) return error.message || "That name could not be saved.";
+    applyState(data);
+    return "";
+  }
+
   async function commit() {
     if (busy) return;
     setBusy(true);
@@ -1317,7 +1359,7 @@ export default function PetsPage({
     preloadPetLevelFilm({ hatch: true, variation: look.variation.name, petNo: state.raise.pet_no });
   }
 
-  function showEgg(data: unknown) {
+  function showEgg(data: unknown, flip = false) {
     const state = normalizePetEconomy(data);
     const look = state.raise ? petLook(state.raise.pet_no, state.raise.variation) : null;
     if (!look) {
@@ -1327,7 +1369,7 @@ export default function PetsPage({
     warmEggFilm(data);
     eggOpen.current = true;
     setPetsTab("raising");
-    setEgg({ variation: look.variation.name, petNo: state.raise!.pet_no, variationNo: state.raise!.variation, data });
+    setEgg({ variation: look.variation.name, petNo: state.raise!.pet_no, variationNo: state.raise!.variation, data, flip, name: look.pet.name, points: state.raise!.points, nickname: state.raise!.nickname ?? "" });
   }
 
   useEffect(() => {
@@ -1366,21 +1408,27 @@ export default function PetsPage({
     writeDeckOrder(me, next);
     setDeckOrder(next);
   };
-  const mergeOptions = availableMerges(owned);
+  const mergeAsks = allMerges();
+  const mergeRecipes = mergeAsks.map((ask) => {
+    const result = mergeResultCard(ask);
+    const known = (owned.get(`${result.petNo}-${result.variationNo}`)?.copies ?? 0) > 0;
+    const cards = mergeRecipeCards(ask);
+    return { key: mergeKey(ask), group: MERGE_GROUPS[ask.kind], title: !known && ask.kind === "op" ? "OP" : !known && ask.kind === "king" ? "???" : mergeRecipeTitle(ask, known), cards, result, hidden: !known };
+  });
   const sentTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() === me.toLowerCase());
   const receivedTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() !== me.toLowerCase());
   const visibleTrades = tradeSide === "sent" ? sentTrades : receivedTrades;
   const mergePopupText = !mergeAsk
     ? ""
     : mergeAsk.kind === "op"
-      ? `Merge one of every Secret pet into ${mergeResultName(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0, "OP Brimstone")}. Extra Secret copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts ${mergeResultName(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0, "OP Brimstone")} as a Hatchling.`
+      ? `Merge one of every Ultimate pet into ${mergeResultName(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0, "OP Brimstone")}. Extra Ultimate copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_OP_NO, PET_OP_VARIATION))} and starts ${mergeResultName(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0, "OP Brimstone")} as a Hatchling.`
       : mergeAsk.kind === "king"
         ? (owned.get(`${PET_KING_NO}-${PET_MERGE_VARIATION}`)?.copies ?? 0) > 0
           ? `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya into King David. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts King David as a Hatchling.`
           : `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts a new pet as a Hatchling.`
         : mergeAsk.kind === "row"
           ? `Merge one of every ${["Nature", "Aqua", "Shadow", "Inferno", "Volt"][mergeAsk.variation - 1] ?? "variation"} pet into ${mergeResultName(owned.get(`${rowPetNo(mergeAsk.variation)}-${PET_MERGE_VARIATION}`)?.copies ?? 0, MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet")}. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(rowPetNo(mergeAsk.variation), PET_MERGE_VARIATION))} and starts ${mergeResultName(owned.get(`${rowPetNo(mergeAsk.variation)}-${PET_MERGE_VARIATION}`)?.copies ?? 0, MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet")} as a Hatchling.`
-          : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`;
+          : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Ultimate pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Ultimate pet as a Hatchling.`;
 
   return (
     <div className="space-y-4">
@@ -1427,41 +1475,41 @@ export default function PetsPage({
       {petsTab === "raising" && (
         <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
           {egg ? (
-            <div className="mx-auto max-w-[19.6rem] p-3">
+            <div key="egg" className={`mx-auto max-w-[19.6rem] p-3${egg.flip ? " pet-hatch-flip-in" : ""}`}>
               <CollectionCard
                 petNo={egg.petNo}
                 variationNo={egg.variationNo}
                 variation={egg.variation}
                 name=""
-                title="Egg Hatch"
-                age="-"
+                title={`${petFullName(petShownVariation(egg.petNo, egg.variation), egg.name)} - Egg`}
+                age={0}
+                nickname={egg.nickname}
+                raisedScene
+                eggScene
                 tier={collectionCardTier(egg.petNo, egg.variationNo, egg.variation)}
                 focus
+                mult={formatCarePoints(egg.points)}
               >
                 <div className="pet-raise-scene">
                   <HatchFilm variation={egg.variation} petNo={egg.petNo} onDone={finishEgg} />
                 </div>
               </CollectionCard>
             </div>
-          ) : economy && !raise ? (
-            <div className="mx-auto max-w-[19.6rem] p-3">
+          ) : economy && (!raise || hatching) ? (
+            <div key="hatch" className={`mx-auto max-w-[19.6rem] p-3${hatchFlip ? " pet-hatch-flip-out" : ""}`}>
               <button
                 type="button"
                 disabled={busy || hatching}
                 onClick={() => void hatch()}
                 aria-label="Hatch Pet"
-                className="block w-full cursor-pointer transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60"
+                className={`block w-full cursor-pointer transition hover:brightness-110 active:scale-[0.98] ${hatching ? (hatchFlip ? "" : "animate-pulse") : "disabled:opacity-60"}`}
               >
                 <img src={PET_CARD_HATCH} alt="" width={614} height={819} draggable={false} className="block aspect-[3/4] h-auto w-full select-none" />
               </button>
             </div>
-          ) : hatching || (raise && raised) ? (
-            hatching || !raise || !raised ? (
-              <div className="mx-auto max-w-[19.6rem] p-3">
-                <PetCardBack />
-              </div>
-            ) : (
-              <div className={raiseFull ? "pet-raise-full" : "mx-auto flex max-w-[24rem] flex-col items-center gap-2 p-3"}>
+          ) : raise && raised ? (
+            (
+              <div className={raiseFull ? "pet-raise-full" : "mx-auto flex max-w-[19.6rem] flex-col items-center gap-2 p-3"}>
                 <div className="flex w-full flex-col gap-2">
                   <div className="pet-fan-card pet-raise-card">
                   {me.toLowerCase() === "kingdavid" && ([-1, 1] as const).map((step) => {
@@ -1481,7 +1529,7 @@ export default function PetsPage({
                     );
                   })}
                   <button
-                    aria-label={`${raised.variation.name} ${raised.pet.name}`}
+                    aria-label={petFullName(petShownVariation(raise.pet_no, raised.variation.name), raised.pet.name)}
                     type="button"
                     onClick={() => {
                       if (raiseFull) return;
@@ -1492,6 +1540,7 @@ export default function PetsPage({
                         age: raise.age,
                         copies: held?.copies ?? 0,
                         points: held?.points ?? 0,
+                        nickname: raise.nickname,
                         raising: {
                           points: raise.points,
                           rebirths: raise.rebirth_count,
@@ -1529,6 +1578,7 @@ export default function PetsPage({
                       }}
                     />
                   </button>
+                  <PetNickname key={`${raise.pet_no}-${raise.variation}`} name={raise.nickname ?? ""} age={raise.age} raised onSave={namePet} />
                   <PetMuteButton />
                   {!raise.ready && (
                         CARE_ACTIONS.map((action, slot) => {
@@ -1592,13 +1642,13 @@ export default function PetsPage({
                               aimDebit(event.currentTarget);
                               setRehatchWarn(true);
                             }}
-                            className={`grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2 overflow-hidden rounded-md border px-3 py-2 text-xs leading-none whitespace-nowrap shadow-sm ${
+                            className={`grid w-full grid-cols-[1fr_auto_1fr] items-center gap-1 overflow-hidden rounded-md border px-2 py-2 text-xs leading-none whitespace-nowrap shadow-sm ${
                               busy || feeding || rehatchPrice == null
                                 ? "cursor-default border-gray-300 bg-gray-300 text-gray-500"
                                 : "cursor-pointer border-scarlet-dark bg-scarlet text-white hover:bg-scarlet-dark"
                             }`}
                           >
-                            <span className="flex items-center gap-2 justify-self-start font-bold tabular-nums">
+                            <span className="flex items-center gap-1 justify-self-start font-bold tabular-nums">
                               <span title="Total rehatches">{raise.rebirth_count}</span>
                               <RehatchBoxes used={economy?.rehatch_count ?? 0} muted={busy || feeding || rehatchPrice == null} />
                             </span>
@@ -1772,10 +1822,12 @@ export default function PetsPage({
               copies: card.copies,
               points: card.points,
               collection: true,
+              nickname: card.nickname,
+              card: card.card,
             })}
             onReel={(card) => setReel({ petNo: card.petNo, variation: card.variationNo })}
-            onSell={(card) => setSellAsk({ petNo: card.petNo, variation: card.variationNo })}
-            onTrade={(card) => setTradeAsk({ petNo: card.petNo, variation: card.variationNo })}
+            onSell={(card) => setSellAsk({ petNo: card.petNo, variation: card.variationNo, card: card.card })}
+            onTrade={(card) => setTradeAsk({ petNo: card.petNo, variation: card.variationNo, card: card.card })}
             onDragStart={(card, x, y) => setDragCard({ id: card.id, x, y })}
             draggingId={dragCard?.id ?? null}
             dropTargetId={dropTargetId}
@@ -1821,7 +1873,7 @@ export default function PetsPage({
             if (!card) return null;
             return (
               <div className="pet-drag-card" style={{ left: dragCard.x, top: dragCard.y, opacity: dropTargetId && !dropTargetId.endsWith("|swap") ? 0.4 : undefined }}>
-                <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} still focus />
+                <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} nickname={card.nickname} shortTitle still focus />
               </div>
             );
           })()}
@@ -1834,90 +1886,14 @@ export default function PetsPage({
         <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3">
           <h2 className="text-sm font-black text-gray-900">Bonus</h2>
         </div>
-        <div className="space-y-4 p-3 sm:p-4">
-          <div>
-            <h3 className="mb-2 text-xs font-black text-gray-900">AVAILABLE MERGES</h3>
-            {mergeOptions.length < 1 ? (
-              <p className="text-[11px] font-bold text-gray-500">No merges available.</p>
-            ) : (
-              <div className="space-y-3">
-                {mergeOptions.map((ask) => {
-                  const cards = mergeRecipeCards(ask);
-                  const result = mergeResultCard(ask);
-                  const resultLook = petLook(result.petNo, result.variationNo);
-                  const resultRow = owned.get(`${result.petNo}-${result.variationNo}`);
-                  const key = ask.kind === "secret" ? `secret-${ask.petNo}` : ask.kind === "row" ? `row-${ask.variation}` : ask.kind;
-                  return (
-                    <div key={key} className="rounded-lg border border-gray-200 p-2">
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-black text-gray-900">{mergeRecipeTitle(ask, (resultRow?.copies ?? 0) > 0)}</p>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setMergeAsk(ask)}
-                          className="cursor-pointer rounded-lg bg-scarlet px-3 py-1.5 text-[11px] font-black text-white shadow-xs disabled:opacity-60"
-                        >
-                          Pet merge
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {cards.map((recipe) => {
-                          const look = petLook(recipe.petNo, recipe.variationNo);
-                          const row = owned.get(`${recipe.petNo}-${recipe.variationNo}`);
-                          if (!look || !row) return null;
-                          return (
-                            <div key={`${recipe.petNo}-${recipe.variationNo}`} className="w-[4.75rem]">
-                              <CollectionArt pet={look.pet} variation={look.variation} copies={1} points={row.copies > 0 ? row.points / row.copies : row.points} still value={false} />
-                            </div>
-                          );
-                        })}
-                        <span className="text-sm font-black text-gray-500">=</span>
-                        {resultLook && (
-                          <div className="w-[4.75rem]">
-                            <CollectionArt pet={resultLook.pet} variation={resultLook.variation} copies={ask.kind === "secret" ? 1 : resultRow?.copies ?? 0} points={resultRow && resultRow.copies > 0 ? resultRow.points / resultRow.copies : 0} still value={false} />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <div>
-            <h3 className="mb-2 text-xs font-black text-gray-900">Claim bonuses</h3>
-            {PETS.some((_, petIndex) => {
-              const petNo = petIndex + 1;
-              const complete = PETS[petIndex]?.variations.every((_, variationIndex) => (owned.get(`${petNo}-${variationIndex + 1}`)?.copies ?? 0) > 0);
-              return Boolean(complete);
-            }) ? (
-              <div className="flex flex-wrap items-center gap-2">
-                {PETS.map((pet, petIndex) => {
-                  const petNo = petIndex + 1;
-                  const complete = pet.variations.every((_, variationIndex) => (owned.get(`${petNo}-${variationIndex + 1}`)?.copies ?? 0) > 0);
-                  const already = claimed.has(petNo);
-                  if (!complete) return null;
-                  if (already) {
-                    return <p key={pet.id} className="text-[11px] font-bold text-gray-400">{pet.name} claimed</p>;
-                  }
-                  return (
-                    <button
-                      key={pet.id}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void claimCollection(petNo)}
-                      className="cursor-pointer rounded-lg bg-money px-3 py-1.5 text-center text-[11px] font-black text-white shadow-xs disabled:opacity-60"
-                    >
-                      Claim {pet.name} {formatMoney(petCollectionBonusCents(petNo))}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-[11px] font-bold text-gray-500">No claim bonuses available.</p>
-            )}
-          </div>
-        </div>
+        <PetBonusBoard
+          recipes={mergeRecipes}
+          owned={owned}
+          claimed={claimed}
+          busy={busy}
+          onMerge={(key) => setMergeAsk(mergeAsks.find((ask) => mergeKey(ask) === key) ?? null)}
+          onClaim={(petNo) => void claimCollection(petNo)}
+        />
       </section>
       )}
 
@@ -1928,8 +1904,8 @@ export default function PetsPage({
           actions={detail.collection && (
             <PetCardActions
               onReel={() => { setDetail(null); setReel({ petNo: detail.petNo, variation: detail.variation }); }}
-              onSell={() => { setDetail(null); setSellAsk({ petNo: detail.petNo, variation: detail.variation }); }}
-              onTrade={() => { setDetail(null); setTradeAsk({ petNo: detail.petNo, variation: detail.variation }); }}
+              onSell={() => { setDetail(null); setSellAsk({ petNo: detail.petNo, variation: detail.variation, card: detail.card }); }}
+              onTrade={() => { setDetail(null); setTradeAsk({ petNo: detail.petNo, variation: detail.variation, card: detail.card }); }}
             />
           )}
         />
@@ -1939,6 +1915,7 @@ export default function PetsPage({
         <PetSellDialog
           petNo={sellAsk.petNo}
           variation={sellAsk.variation}
+          card={sellAsk.card}
           onClose={() => setSellAsk(null)}
           onSold={(state) => applyState(state)}
         />
@@ -1949,6 +1926,7 @@ export default function PetsPage({
           viewer={me}
           petNo={tradeAsk.petNo}
           variation={tradeAsk.variation}
+          card={tradeAsk.card}
           onClose={() => setTradeAsk(null)}
           onSent={(recipient) => {
             setTradeAsk(null);
@@ -1986,28 +1964,32 @@ export default function PetsPage({
       )}
 
       {rehatchWarn && raise && raised && rehatchPrice != null && (
-        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
-            <div className="flex items-center justify-between gap-3 bg-black p-4 font-bold text-white">
+        <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
+          <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
+            <div className="flex shrink-0 items-center justify-between gap-3 bg-black px-4 py-3 font-bold text-white">
               <h3 className="text-base font-bold text-white">Rehatch</h3>
               <span className="ml-auto" aria-label={`${economy?.rehatch_count ?? 0} of 3 rehatches used`}>
                 <RehatchBoxes used={economy?.rehatch_count ?? 0} large />
               </span>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={() => setRehatchWarn(false)}
                 className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white"
               >
                 ✕
               </button>
             </div>
-            <div className="h-1 bg-brand" />
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
-              <div className="mx-auto w-full max-w-[18rem]">
-                <RehatchArt price={rehatchPrice} pet={raised.pet} variation={raised.variation} age={raise.age} points={raise.points} rebirths={raise.rebirth_count} luck={raise.luck_bonus} />
+            <div className="h-1 shrink-0 bg-brand" />
+            <div className="pet-detail-body flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3">
+              <div className="pet-detail-stage">
+                <div className="pet-fan-card pet-detail-card">
+                  <RehatchArt nickname={raise.nickname} price={rehatchPrice} pet={raised.pet} variation={raised.variation} age={raise.age} points={raise.points} rebirths={raise.rebirth_count} luck={raise.luck_bonus} />
+                </div>
               </div>
-              <p className="text-xs font-medium leading-relaxed text-gray-700">
-                Rehatch <span className="font-black">wipes the raise progress</span> on {raised.pet.name} and rolls a new pet. Any money multiplier bonus from this raise is lost. <span className="font-bold text-scarlet">This rehatch costs {formatMoney(rehatchPrice)}.</span> You can rehatch <span className="font-bold text-money">{rehatchLeft} more {rehatchLeft === 1 ? "time" : "times"}</span> before this pet must be raised fully and collected. Rehatching a fully grown pet does not reset paid rehatch uses.
+              <div className="pet-detail-info mx-auto w-full max-w-md shrink-0 space-y-3">
+              <p className="text-xs font-medium leading-relaxed text-gray-700 md:text-sm">
+                Rehatch <span className="font-black">wipes the raise progress</span> on {raised.pet.name} and rolls a new pet. Any money multiplier bonus from this raise is lost{raise.nickname ? `, and the name "${raise.nickname}" is replaced with a new random one` : ""}. <span className="font-bold text-scarlet">This rehatch costs {formatMoney(rehatchPrice)}.</span> You can rehatch <span className="font-bold text-money">{rehatchLeft} more {rehatchLeft === 1 ? "time" : "times"}</span> before this pet must be raised fully and collected. Rehatching a fully grown pet does not reset paid rehatch uses.
               </p>
               <button
                 type="button"
@@ -2025,6 +2007,7 @@ export default function PetsPage({
               >
                 Cancel
               </button>
+              </div>
             </div>
           </div>
         </div>
@@ -2051,7 +2034,7 @@ export default function PetsPage({
               {rebirthWarn ? (
                 <>
                   <p className="text-xs font-medium leading-relaxed text-gray-700">
-                    Rehatch {raised.pet.name} back to Hatchling. Any money multiplier bonus from your current pet raise is deducted until you re-raise your pet. BEWARE!! your pet can stay the same, get better or get worse from rehatching.
+                    Rehatch {raised.pet.name} back to Hatchling. Any money multiplier bonus from your current pet raise is deducted until you re-raise your pet. {raise.nickname ? `The name "${raise.nickname}" is replaced with a new random one. ` : ""}BEWARE!! your pet can stay the same, get better or get worse from rehatching.
                   </p>
                   <ul className="space-y-0.5 text-[11px] font-bold text-gray-700">
                     {raised.pet.variations.map((variation, index) => (
@@ -2088,6 +2071,9 @@ export default function PetsPage({
                 <>
                   <p className="text-xs font-medium leading-relaxed text-gray-700">
                     {raised.pet.name} is now fully grown and giving <Multiplier value={formatCarePoints(petVariationTotal(raise.pet_no, raise.variation))} /> money multiplier bonus to your pending balance. Collect locks this pet and variation.{specialRaise ? "" : " BEWARE!! Rehatch keeps the same raise and rolls a new result which could be the same, better or worse."}
+                  </p>
+                  <p className="text-xs font-bold leading-relaxed text-gray-700">
+                    {raise.nickname ? `Collecting makes the name "${raise.nickname}" permanent, even if this pet is traded.` : "This pet has no name. Name it above your pet before collecting, because it can't be named later."}{raise.nickname && !specialRaise ? " Rehatching gives it a new random name." : ""}
                   </p>
                   <button
                     type="button"

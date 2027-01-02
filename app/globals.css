@@ -607,8 +607,72 @@ img[src*="/notoemoji/"],
 }
 
 /* Wide enough for the card at full height, once the header and details are taken out. */
-.pet-detail-window {
-  max-width: max(28rem, calc((100dvh - 15rem) * 0.75 + 2rem));
+/* Wide screens put the details beside the card so the card gets the full height. */
+@media (min-width: 768px) and (min-aspect-ratio: 5 / 4) {
+  .pet-detail-body {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 3rem;
+    padding: 1rem 2rem;
+  }
+
+  .pet-detail-body > .pet-detail-stage {
+    flex: 0 1 calc((100dvh - 5.5rem) * 0.75);
+    align-self: stretch;
+    min-width: 0;
+  }
+
+  .pet-detail-body > .pet-detail-info {
+    display: block;
+    flex: 0 1 24rem;
+    min-width: 16rem;
+    max-height: 100%;
+    margin: 0;
+    overflow-y: auto;
+  }
+
+  .pet-detail-body > .pet-detail-info > .border-b {
+    padding-block: 0.75rem;
+  }
+
+  .pet-detail-body .pet-detail-info .border-b > span {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+}
+
+.pet-reel-scene {
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+}
+
+.pet-reel-backdrop {
+  position: absolute;
+  inset: -3rem;
+  background-size: cover;
+  background-position: center;
+  filter: blur(28px) brightness(0.55);
+}
+
+@media (min-width: 768px) {
+  .pet-overview-body { zoom: 1.3; }
+}
+
+@media (min-width: 1024px) and (min-aspect-ratio: 5 / 4) {
+  .pet-overview-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 3rem;
+    max-width: 72rem;
+  }
+
+  .pet-overview-body > * { margin: 0; }
+}
+
+@media (min-width: 1400px) and (min-height: 800px) {
+  .pet-overview-body { zoom: 1.6; }
 }
 
 .pet-detail-stage {
@@ -653,6 +717,24 @@ img[src*="/notoemoji/"],
   animation: pet-card-actions-in 0.2s ease-out 0.25s backwards;
 }
 
+.pet-hatch-flip-out > * {
+  animation: pet-hatch-flip-out 0.3s ease-in forwards;
+}
+
+.pet-hatch-flip-in > * {
+  animation: pet-hatch-flip-in 0.35s ease-out backwards;
+}
+
+@keyframes pet-hatch-flip-out {
+  from { transform: perspective(900px) rotateY(0deg); }
+  to { transform: perspective(900px) rotateY(-90deg) scale(1.06); }
+}
+
+@keyframes pet-hatch-flip-in {
+  from { transform: perspective(900px) rotateY(90deg) scale(1.06); }
+  to { transform: perspective(900px) rotateY(0deg); }
+}
+
 @keyframes pet-card-flip-out {
   from { transform: perspective(900px) rotateY(0deg); }
   to { transform: perspective(900px) rotateY(90deg) scale(1.06); }
@@ -669,6 +751,8 @@ img[src*="/notoemoji/"],
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pet-hatch-flip-out > *,
+  .pet-hatch-flip-in > *,
   .pet-fan-card.is-flipping > button:first-child,
   .pet-fan-card.is-revealing > button:first-child,
   .pet-fan-card.is-revealing > .pet-collectible-action {
@@ -924,7 +1008,7 @@ img[src*="/notoemoji/"],
   justify-content: flex-start;
   width: var(--name-w);
   height: var(--name-h);
-  overflow: hidden;
+  text-size-adjust: none;
   padding: 0;
   color: var(--card-ink);
   font-size: 6cqw;
@@ -935,6 +1019,15 @@ img[src*="/notoemoji/"],
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.55);
 }
 
+.pet-fit-title {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 1.5em;
+  text-size-adjust: none;
+}
+
+.pet-fit-title > span,
 .pet-collectible-name > span,
 .pet-collectible-stat > span {
   display: block;
@@ -1183,6 +1276,126 @@ img[src*="/notoemoji/"],
   bottom: calc((var(--scene-b) + 3.75) * 1cqw);
   translate: 0 50%;
 }
+
+/* A pet's own name sits under the XP bar, or under its feet on cards without one. */
+.pet-nickname-layer {
+  position: absolute;
+  left: var(--art-l);
+  top: var(--art-t);
+  z-index: 5;
+  width: var(--art-w);
+  height: var(--art-h);
+  container-type: size;
+  pointer-events: none;
+}
+
+.pet-raise-card > .pet-nickname-layer { z-index: 25; }
+
+:is(.pet-raise-card, .pet-collectible:has(> .pet-nickname-layer.is-raised)) {
+  --xp-gap: 2cqw;
+  --xp-h: 0.875rem;
+  --xp-floor: calc(var(--xp-h) + 17cqw);
+}
+.pet-raise-full .pet-raise-card { --xp-h: 4cqw; }
+
+.pet-nickname {
+  --name-size: max(7px, 5cqw);
+  --name-h: calc(var(--name-size) * 1.6);
+  position: absolute;
+  left: 50%;
+  top: min(calc(100cqh - var(--name-h) - 5cqw), calc(var(--foot) * 100cqh + 3cqw));
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  max-width: 72cqw;
+  height: var(--name-h);
+  font-size: var(--name-size);
+  font-weight: 900;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.pet-nickname-layer.is-raised .pet-nickname {
+  --side: max(100cqw, 100cqh);
+  --xp-top: min(calc(var(--side) - var(--xp-floor)), calc(var(--foot) * var(--side) + var(--xp-gap)));
+  top: calc(100cqh - var(--side) + var(--xp-top) + var(--xp-h) + 1cqw);
+  max-width: 60cqw;
+  transition: top 2s ease-in-out;
+}
+
+.pet-nickname-layer.is-bare .pet-nickname {
+  top: min(calc(100cqh - var(--name-h) - 5cqw), calc(100cqh - (1 - var(--foot)) * var(--side) + 3cqw));
+}
+
+.pet-nickname-tag,
+.pet-nickname-field {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0.2em 0.4em;
+  background: none;
+  color: #fff;
+  white-space: nowrap;
+  /* On the wrapper so the clipped text inside keeps its glow. */
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000) drop-shadow(0 0 0.4em rgb(255 214 90 / 0.9));
+}
+
+.pet-nickname-tag > span { overflow: hidden; text-overflow: ellipsis; }
+.pet-nickname-tag.is-editable { pointer-events: auto; cursor: text; }
+.pet-nickname-tag.is-editable:hover { filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000) drop-shadow(0 0 0.6em rgb(255 214 90)); }
+.pet-nickname-tag.is-empty { font-size: 0.85em; }
+
+.pet-nickname-form {
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  /* Balances the tick so the text stays centred. */
+  padding-left: 1.3em;
+}
+
+.pet-nickname-field {
+  display: inline-grid;
+  min-width: 1.5em;
+  padding-inline: 0.15em;
+}
+.pet-nickname-field::after {
+  content: attr(data-value) " ";
+  grid-area: 1 / 1;
+  visibility: hidden;
+  white-space: pre;
+}
+.pet-nickname-field input {
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  caret-color: #fff;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: center;
+  outline: none;
+}
+.pet-nickname-field input[aria-invalid] { color: #ff6b6b; }
+
+.pet-nickname-form button {
+  flex: none;
+  width: 1.3em;
+  height: 1.3em;
+  background: none;
+  color: var(--color-money-bright);
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 1px #000);
+  cursor: pointer;
+}
+.pet-nickname-form button svg { width: 100%; height: 100%; }
+
+.pet-detail-card .pet-scene-luck { gap: 0.6cqw; }
+.pet-detail-card .pet-scene-luck svg { width: max(16px, 5cqw); height: max(16px, 5cqw); }
+.pet-detail-card .pet-scene-luck span { font-size: max(10px, 3.4cqw); }
 
 .pet-scene-rehatches {
   right: calc(var(--scene-x) * 1cqw);
@@ -1508,10 +1721,6 @@ img[src*="/notoemoji/"],
   to { opacity: 1; }
 }
 
-.pet-master-aura.is-idle {
-  transform-origin: center bottom;
-  animation: pet-raise-idle 2.8s ease-in-out infinite;
-}
 
 .pet-aura-layer {
   position: absolute;

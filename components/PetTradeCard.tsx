@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Handle, { atName } from "@/components/AdminBadge";
 import { PetTradeFace, petCopyLabel } from "@/components/PetCollectionArt";
 import { preloadPetLevelFilm } from "@/components/PetLevelFilm";
-import { petLook, petNameOnlyLabel, petRaiseCostCents, petVariationTotal, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
+import { petRaiseTitle, petNicknameLabel, type PetTradeItem, petLook, petNameOnlyLabel, petRaiseCostCents, petVariationTotal, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
 import { formatMoney, formatRetail } from "@/lib/money";
 import { PetOpenShow } from "@/components/PetOpenShow";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
@@ -15,13 +15,13 @@ import { armSounds } from "@/lib/sfx";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { utcStamp } from "@/lib/utc";
 
-function PetTradeOfferArt({ petNo, variation, copies, points }: { petNo: number; variation: number; copies: number; points: number }) {
+function PetTradeOfferArt({ petNo, variation, copies, points, nickname }: { nickname?: string; petNo: number; variation: number; copies: number; points: number }) {
   const variationName = petLook(petNo, variation)?.variation.name;
   useEffect(() => {
     if (!variationName) return;
     preloadPetLevelFilm({ variation: variationName, petNo, end: true });
   }, [variationName, petNo]);
-  return <PetTradeFace petNo={petNo} variation={variation} copies={copies} points={points} count={false} layer="page" />;
+  return <PetTradeFace nickname={nickname} petNo={petNo} variation={variation} copies={copies} points={points} count={false} layer="page" />;
 }
 
 const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
@@ -64,7 +64,7 @@ export function PetTradeCard({
   const cents = trade?.cents ?? fallbackCents;
   const status = trade?.status ?? "offered";
   const canAccept = status === "offered" && !mine && (openSale || (buyer || "").toLowerCase() === (viewer || "").toLowerCase());
-  const items = trade
+  const items: PetTradeItem[] = trade
     ? petTradeItems(trade)
     : fallbackPetNo && fallbackVariation
       ? [{ pet_no: fallbackPetNo, variation: fallbackVariation, copies: 1, points: petVariationTotal(fallbackPetNo, fallbackVariation), pet_name: petNameOnlyLabel(fallbackName), variation_name: "" }]
@@ -117,7 +117,7 @@ export function PetTradeCard({
             <div key={`${item.pet_no}-${item.variation}`} className="min-w-0 text-center">
               <button
                 type="button"
-                aria-label={`${variationName} ${petName}`}
+                aria-label={petRaiseTitle(variationName, petName, 11)}
                 className="block w-full cursor-pointer text-left"
                 onClick={() => setDetail({
                   petNo: item.pet_no,
@@ -126,9 +126,11 @@ export function PetTradeCard({
                   copies: item.copies,
                   points: item.points,
                   trade: true,
+                  nickname: petNicknameLabel(item.nicknames),
+                  names: item.nicknames?.join(", "),
                 })}
               >
-                <PetTradeOfferArt petNo={item.pet_no} variation={item.variation} copies={item.copies} points={item.points} />
+                <PetTradeOfferArt nickname={petNicknameLabel(item.nicknames)} petNo={item.pet_no} variation={item.variation} copies={item.copies} points={item.points} />
               </button>
               <p className="mt-1 text-[10px] font-black text-gray-900">{petCopyLabel(item.copies)}</p>
             </div>

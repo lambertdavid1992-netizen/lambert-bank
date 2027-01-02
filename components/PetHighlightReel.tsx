@@ -7,9 +7,10 @@ import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { petHighlightClips, type PetHighlightClip } from "@/lib/petHighlight";
 import { preloadPetFilm } from "@/lib/petFilm";
 import { petStageSrc } from "@/lib/petStageFit";
-import { petLook } from "@/lib/pets";
+import { petLook, petShownVariation } from "@/lib/pets";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { holdPetPagePlay } from "@/lib/petPlayHold";
+import { lockPageScroll } from "@/lib/scrollLock";
 
 function ReelClip({
   clip,
@@ -99,6 +100,7 @@ export function PetHighlightReel({
   const upcoming = clips[index + 1] ?? null;
 
   useEffect(() => holdPetPagePlay(), []);
+  useEffect(() => lockPageScroll(), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -164,23 +166,20 @@ export function PetHighlightReel({
   const sceneAge = hatch ? 0 : level && !advance ? (clip.fromAge ?? 0) : auraAge;
 
   return (
-    <div
-      className="fixed inset-0 z-[100002] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-md overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between bg-black px-4 py-3 text-white">
-          <h3 className="text-sm font-black">
-            {look.pet.name} {look.variation.name} highlights
+    <div className="fixed inset-0 z-[100002] flex flex-col overflow-hidden overscroll-none bg-black">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-black">
+        <div className="flex shrink-0 items-center justify-between bg-black px-4 py-3 text-white">
+          <h3 className="text-base font-bold">
+            {look.pet.name} {petShownVariation(petNo, look.variation.name) === "OP" ? "" : `${petShownVariation(petNo, look.variation.name)} `}highlights
           </h3>
           <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white" aria-label="Close highlights">
             ✕
           </button>
         </div>
-        <div className="h-1 bg-brand" />
-        <div className="relative isolate aspect-square overflow-hidden bg-black">
+        <div className="h-1 shrink-0 bg-brand" />
+        <div className="relative isolate flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black [container-type:size]">
+        <div className="pet-reel-backdrop" aria-hidden="true" style={{ backgroundImage: `url("${petStageSrc(hatch ? "egg" : sceneAge)}")` }} />
+        <div className="pet-reel-scene relative isolate shrink-0 overflow-hidden bg-black">
           <PetAura
             variation={look.variation.name}
             age={auraAge}
@@ -229,6 +228,7 @@ export function PetHighlightReel({
               }}
             />
           )}
+        </div>
         </div>
       </div>
     </div>

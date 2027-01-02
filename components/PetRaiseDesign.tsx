@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { petFullName } from "@/lib/pets";
 import { VariationBar } from "@/components/PetCollectionArt";
 import { petLevelProgress, petStageFootBetween, petStageFootTop } from "@/lib/petStageFit";
 
@@ -17,7 +18,7 @@ export function CareXpBar({ count, total, className = "", muted = false }: { cou
 }
 
 function xpTop(foot: number) {
-  return `min(calc(100% - 3rem), calc(${(foot * 100).toFixed(2)}% + 0.75rem))`;
+  return `min(calc(100% - var(--xp-floor, 3rem)), calc(${(foot * 100).toFixed(2)}% + var(--xp-gap, 0.75rem)))`;
 }
 
 export function PetRaiseXp({
@@ -59,7 +60,7 @@ export function PetRaiseXp({
 export function PetRaiseBar({ name, variation, inset = false }: { name: string; variation: string; age?: number; inset?: boolean }) {
   return (
     <VariationBar variation={variation} inset={inset}>
-      <span className="truncate leading-tight">{variation} {name}</span>
+      <span className="truncate leading-tight">{petFullName(variation, name)}</span>
     </VariationBar>
   );
 }

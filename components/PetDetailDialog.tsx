@@ -8,13 +8,14 @@ import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { holdPetOverlayPlay, holdPetPagePlay } from "@/lib/petPlayHold";
 import { CollectionCard, VariationBadge, collectionCardTier } from "@/components/PetCollectionArt";
+import { FitText } from "@/components/FitText";
 import { PetAgeLabel, PetSceneAge } from "@/components/PetAgeLabel";
 import { PetRaiseBar, PetRaiseXp } from "@/components/PetRaiseDesign";
 import { formatRetail } from "@/lib/money";
 import { lockPageScroll } from "@/lib/scrollLock";
 import {
-  petAgeName,
-  petVariationLabel,
+  petRaiseTitle,
+  petShownVariation,
   petCareClicksNeeded,
   formatCarePoints,
   formatHatchChance,
@@ -31,6 +32,9 @@ export type PetDetailView = {
   copies: number;
   points: number;
   collection?: boolean;
+  nickname?: string;
+  names?: string;
+  card?: number;
   /** Opened from a trade: same card window, with the number of copies. */
   trade?: boolean;
   raising?: {
@@ -134,21 +138,18 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
     );
 
   return (
-    <div
-      className={`fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 backdrop-blur-xs ${cardView ? "px-4 py-2" : "p-4"}`}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className={`flex w-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl ${cardView ? "pet-detail-window h-full" : "max-h-[90dvh] max-w-md"}`}>
+    <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
         <div className={`flex shrink-0 items-center justify-between bg-black font-bold text-white ${cardView ? "px-4 py-3" : "p-4"}`}>
-          <h3 className="text-base font-bold text-white">{cardView ? `${petAgeName(pet.age)} ${petVariationLabel(look.variation.name)} ${look.pet.name}` : unnamed ? look.variation.name : look.pet.name}</h3>
-          <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
+          <h3 className="mr-3 min-w-0 flex-1 text-base font-bold text-white">
+            {cardView ? <span className="pet-fit-title"><FitText text={petRaiseTitle(look.variation.name, look.pet.name, pet.age)} widthOnly /></span> : unnamed ? petShownVariation(pet.petNo, look.variation.name) : look.pet.name}
+          </h3>
+          <button type="button" aria-label="Close" onClick={onClose} className="shrink-0 cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
             ✕
           </button>
         </div>
         <div className="h-1 shrink-0 bg-brand" />
-        <div className={cardView ? "flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3" : "min-h-0 flex-1 space-y-3 overflow-y-auto p-5"}>
+        <div className={cardView ? "pet-detail-body flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3" : "mx-auto min-h-0 w-full max-w-2xl flex-1 space-y-3 overflow-y-auto p-5"}>
           {cardView ? (
           <div className="pet-detail-stage">
           <div className="pet-fan-card pet-detail-card">
@@ -158,6 +159,8 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
               variation={look.variation.name}
               name={look.pet.name}
               age={pet.age}
+              nickname={pet.nickname}
+              raisedScene={Boolean(raising)}
               tier={collectionCardTier(pet.petNo, pet.variation, look.variation.name)}
               focus
               mult={formatCarePoints(pet.trade && pet.copies > 0 ? multiplier / pet.copies : multiplier)}
@@ -170,6 +173,12 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
               {finaleFilm}
               {raising && <PetRaiseXp stage={pet.age} count={levelDone} total={levelClicks} />}
               </div>
+              {raising && !special && (
+                <span title="Rehatch luck" className="pet-scene-luck absolute z-10 flex items-center gap-0.5 text-money-bright [filter:drop-shadow(0_1px_1px_#000)]">
+                  <ShamrockIcon className="h-4 w-4" />
+                  <span className="text-[10px] font-black">{raising.luck}%</span>
+                </span>
+              )}
               </div>
             </CollectionCard>
             {actions}
@@ -185,7 +194,7 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
               {raiseDesign && <PetSceneAge age={pet.age} named />}
               {!raiseDesign && (
                 <span className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
-                  <VariationBadge name={unnamed ? "" : look.pet.name} variation={look.variation.name} large />
+                  <VariationBadge name={unnamed ? "" : look.pet.name} variation={petShownVariation(pet.petNo, look.variation.name)} large />
                 </span>
               )}
               {raising && !special && (
@@ -208,7 +217,8 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
             )}
           </div>
           )}
-          <div className={cardView ? `mx-auto w-full max-w-md shrink-0 ${raising ? "grid grid-cols-2 gap-x-4" : ""}` : undefined}>
+          <div className={cardView ? `pet-detail-info mx-auto w-full max-w-md shrink-0 ${raising ? "grid grid-cols-2 gap-x-4" : ""}` : undefined}>
+            {pet.nickname && <StatRow label={pet.names?.includes(",") ? "Names" : "Name"} value={pet.names || pet.nickname} />}
             <StatRow label="Sex" value={look.pet.sex === "female" ? "Female" : "Male"} />
             <StatRow label="Money multiplier" value={<Multiplier value={formatCarePoints(multiplier)} />} valueClass="text-blue-600" />
             {pet.trade && <StatRow label="Cards" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />}

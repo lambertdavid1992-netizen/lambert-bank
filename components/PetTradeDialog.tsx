@@ -9,7 +9,7 @@ import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialo
 import { openSiteNotice } from "@/components/SiteNotice";
 import { createClient } from "@/lib/supabase/client";
 import { formatRetail } from "@/lib/money";
-import { formatCarePoints, normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
+import { petPickItems, petPickRows, type PetPickRow, formatCarePoints, normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
 import { paymentIdPrefix } from "@/lib/search";
 import { utcStamp } from "@/lib/utc";
 import { holdPetPagePlay } from "@/lib/petPlayHold";
@@ -49,7 +49,7 @@ export function PetTradeHandIcon({ className }: { className?: string }) {
   );
 }
 
-type OwnedPet = { petNo: number; variation: number; copies: number; points: number };
+type OwnedPet = PetPickRow;
 
 export function PetTradeDialog({
   viewer,
@@ -57,6 +57,7 @@ export function PetTradeDialog({
   roomId,
   petNo,
   variation,
+  card,
   onClose,
   onSent,
 }: {
@@ -65,6 +66,7 @@ export function PetTradeDialog({
   roomId?: string;
   petNo?: number;
   variation?: number;
+  card?: number;
   onClose: () => void;
   onSent?: (recipient: string) => void;
 }) {
@@ -89,12 +91,7 @@ export function PetTradeDialog({
       const { data, error } = await supabase.rpc("deez_pet_state");
       if (!alive || error) return;
       const state = normalizePetEconomy(data);
-      const onlyOne = Boolean(petNo && variation);
-      const rows = state.collection
-        .filter((row) => row.copies > 0)
-        .filter((row) => !onlyOne || (row.pet_no === petNo && row.variation === variation))
-        .map((row) => ({ petNo: row.pet_no, variation: row.variation, copies: row.copies, points: row.points }))
-        .sort((a, b) => a.petNo - b.petNo || a.variation - b.variation);
+      const rows = petPickRows(state.collection, petNo && variation ? { petNo, variation, card } : undefined);
       setOwned(rows);
       setLoaded(true);
       if (petNo && variation) setQty({ [`${petNo}-${variation}`]: 1 });
@@ -102,18 +99,18 @@ export function PetTradeDialog({
     return () => {
       alive = false;
     };
-  }, [supabase, petNo, variation]);
+  }, [supabase, petNo, variation, card]);
 
   const onlyOne = Boolean(petNo && variation);
   const selected = owned
-    .map((row) => ({ ...row, take: Math.min(row.copies, Math.max(0, qty[`${row.petNo}-${row.variation}`] || 0)) }))
+    .map((row) => ({ ...row, take: Math.min(row.copies, Math.max(0, qty[row.key] || 0)) }))
     .filter((row) => row.take > 0);
   const selectedCount = selected.reduce((sum, row) => sum + row.take, 0);
   const retailCents = selected.reduce((sum, row) => sum + petRaiseCostCents(row.petNo, row.variation) * row.take, 0);
   const retailMultiplier = selected.reduce((sum, row) => sum + petVariationTotal(row.petNo, row.variation) * row.take, 0);
 
   const setTake = (row: OwnedPet, next: number) => {
-    const key = `${row.petNo}-${row.variation}`;
+    const key = row.key;
     setQty((current) => ({ ...current, [key]: Math.max(0, Math.min(row.copies, next)) }));
   };
 
@@ -137,7 +134,7 @@ export function PetTradeDialog({
     setBusy(true);
     const { data, error } = await supabase.rpc("deez_offer_pet_trade_items", {
       p_recipient: social ? "" : target,
-      p_items: selected.map((row) => ({ pet_no: row.petNo, variation: row.variation, copies: row.take })),
+      p_items: petPickItems(selected),
       p_cents: cents,
       p_timestamp_str: stamp(),
       p_room_id: roomId || null,
@@ -222,12 +219,13 @@ export function PetTradeDialog({
         title={step === "pets" ? "Trade pet" : "Trading price"}
         petNo={petNo}
         variation={variation}
+        nickname={one?.nickname}
         copies={one?.copies ?? 0}
         take={selectedCount}
         loaded={loaded}
         valueLabel="Retail value"
         busy={busy}
-        onTake={step === "pets" && one ? (next) => setTake(one, next) : undefined}
+        onTake={step === "pets" && one && !one.nickname ? (next) => setTake(one, next) : undefined}
         onClose={onClose}
         onBack={step === "price" ? () => setStep("pets") : undefined}
         action={step === "pets" ? (
@@ -260,14 +258,15 @@ export function PetTradeDialog({
               </p>
               <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(9rem,45%),12rem))] gap-3">
                 {owned.map((row) => {
-                  const take = qty[`${row.petNo}-${row.variation}`] || 0;
+                  const take = qty[row.key] || 0;
                   return (
-                    <div key={`${row.petNo}-${row.variation}`} className={`min-w-0 rounded-xl border-2 bg-white p-1 ${take > 0 ? "border-brand" : "border-transparent"}`}>
+                    <div key={row.key} className={`min-w-0 rounded-xl border-2 bg-white p-1 ${take > 0 ? "border-brand" : "border-transparent"}`}>
                       <button
                         type="button"
                         className="block w-full cursor-pointer text-left"
                         onClick={() => setDetail({
                           trade: true,
+                          nickname: row.nickname,
                           petNo: row.petNo,
                           variation: row.variation,
                           age: 11,
@@ -275,7 +274,7 @@ export function PetTradeDialog({
                           points: take > 0 && row.copies > 0 ? (row.points / row.copies) * take : row.points,
                         })}
                       >
-                        <PetTradeFace petNo={row.petNo} variation={row.variation} copies={take > 0 ? take : row.copies} points={take > 0 && row.copies > 0 ? (row.points / row.copies) * take : row.points} />
+                        <PetTradeFace nickname={row.nickname} petNo={row.petNo} variation={row.variation} copies={take > 0 ? take : row.copies} points={take > 0 && row.copies > 0 ? (row.points / row.copies) * take : row.points} />
                       </button>
                       <div className="flex items-center justify-between gap-1 bg-white px-2 py-1.5">
                         <button type="button" aria-label="Fewer pets" className="h-7 w-7 cursor-pointer rounded bg-slate-100 text-sm font-black" onClick={() => setTake(row, take - 1)}>-</button>
@@ -292,12 +291,13 @@ export function PetTradeDialog({
             <>
               <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(9rem,45%),12rem))] gap-3">
                 {selected.map((row) => (
-                  <div key={`${row.petNo}-${row.variation}`} className="min-w-0">
+                  <div key={row.key} className="min-w-0">
                     <button
                       type="button"
                       className="block w-full cursor-pointer text-left"
                       onClick={() => setDetail({
                           trade: true,
+                          nickname: row.nickname,
                         petNo: row.petNo,
                         variation: row.variation,
                         age: 11,
@@ -306,6 +306,7 @@ export function PetTradeDialog({
                       })}
                     >
                       <PetTradeFace
+                        nickname={row.nickname}
                         petNo={row.petNo}
                         variation={row.variation}
                         copies={row.take}

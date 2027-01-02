@@ -10,6 +10,8 @@ import { petOrigin } from "@/lib/petOrigins";
 import { createClient } from "@/lib/supabase/client";
 import {
   MERGE_PETS,
+  petShownVariation,
+  petFullName,
   PETS,
   PET_AGES,
   PET_RAISE_CLICKS,
@@ -66,10 +68,10 @@ function overviewFor(petNo: number, variation: number, known: Set<number>): Over
 
   if (isSecretPet(petNo, variation)) {
     return {
-      title: "Secret variation",
-      about: "Secret pets cannot hatch or rehatch. Collect all five variations of one pet, then use Pet merge to combine one of each into that pet's Secret Hatchling.",
+      title: "Ultimate variation",
+      about: "Ultimate pets cannot hatch or rehatch. Collect all five variations of one pet, then use Pet merge to combine one of each into that pet's Ultimate Hatchling.",
       rows: [
-        ["Secret pets", String(last)],
+        ["Ultimate pets", String(last)],
         ["Money multiplier", blue(multRange(petVariationTotal(1, PET_SECRET_VARIATION), petVariationTotal(last, PET_SECRET_VARIATION)))],
         ["Retail value", moneyRange(petRaiseCostCents(1, PET_SECRET_VARIATION), petRaiseCostCents(last, PET_SECRET_VARIATION))],
         ["Merge bonus", "+25%"],
@@ -90,9 +92,9 @@ function overviewFor(petNo: number, variation: number, known: Set<number>): Over
       ...(next ? [["Merges into", next] as [string, ReactNode]] : []),
     ],
   });
-  if (isOpPet(petNo, variation)) return single("Rainbow variation", `${pet} is the only Rainbow pet and cannot hatch or rehatch. Use Pet merge to combine one of each of the ${last} Secret pets.`, "+100%");
-  if (isKingPet(petNo, variation)) return single("King variation", `${pet} is the only King pet and cannot hatch or rehatch. Use Pet merge to combine one each of ${MERGE_PETS.slice(0, 5).every((_, index) => known.has(rowPetNo(index + 1))) ? MERGE_PETS.slice(0, 5).map((item) => item.name).join(", ") : "the five variation merge pets"}.`, "+100%");
-  if (isRowPet(petNo, variation)) return single(`${name} merge pet`, `${pet} cannot hatch or rehatch. Collect one of each of the ${last} ${name} pets, then combine them with Pet merge.`, "+50%", knownName(PET_KING_NO, known));
+  if (isOpPet(petNo, variation)) return single("OP variation", `${pet} is the only OP pet and cannot hatch or rehatch. Use Pet merge to combine one of each of the ${last} Ultimate pets.`, "+100%");
+  if (isKingPet(petNo, variation)) return single("King variation", `${pet} is the only King pet and cannot hatch or rehatch. Use Pet merge to combine one each of ${MERGE_PETS.slice(0, 5).every((_, index) => known.has(rowPetNo(index + 1))) ? MERGE_PETS.slice(0, 5).map((item) => item.name).join(", ") : "the five Mystery pets"}.`, "+100%");
+  if (isRowPet(petNo, variation)) return single("Mystery variation", `${pet} cannot hatch or rehatch. Collect one of each of the ${last} ${name} pets, then combine them with Pet merge.`, "+50%", knownName(PET_KING_NO, known));
 
   const rank = variation - 1;
   const odds = petRebirthOdds(petNo, variation);
@@ -143,7 +145,7 @@ function OverviewWindow({ title, onClose, children }: { title: string; onClose: 
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-[100003] flex cursor-auto items-center justify-center bg-black/50 p-4 text-left font-normal leading-normal whitespace-normal backdrop-blur-xs"
+      className="fixed inset-0 z-[100003] flex cursor-auto items-center justify-center overscroll-none bg-white text-left font-normal leading-normal whitespace-normal"
       onClick={(event) => {
         event.stopPropagation();
         if (event.target === event.currentTarget) onClose();
@@ -155,14 +157,14 @@ function OverviewWindow({ title, onClose, children }: { title: string; onClose: 
       onContextMenu={stop}
       onKeyDown={stop}
     >
-      <div className="flex max-h-[90dvh] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl">
-        <div className="flex shrink-0 items-center justify-between bg-black p-4 font-bold text-white">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-white">
+        <div className="flex shrink-0 items-center justify-between bg-black px-4 py-3 font-bold text-white">
           <h3 className="text-base font-bold text-white">{title}</h3>
           <button type="button" aria-label="Close" autoFocus onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">✕</button>
         </div>
         <div className="h-1 shrink-0 bg-brand" />
-        <div className="min-h-0 space-y-3 overflow-y-auto p-5">
-          {children}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-5">
+          <div className="pet-overview-body m-auto w-full shrink-0 max-w-xl space-y-3">{children}</div>
         </div>
       </div>
     </div>,
@@ -190,14 +192,17 @@ export function PetVariationOverview({ petNo, variation, icon, onClose }: { petN
   if (!info || !look) return null;
   return (
     <OverviewWindow title={info.title} onClose={onClose}>
+      <div className="space-y-3">
       <div className="flex justify-center">{icon}</div>
       {origin && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-          <p className="text-xs font-black text-gray-900">Origin of {look.variation.name} {look.pet.name}</p>
+          <p className="text-xs font-black text-gray-900">Origin of {petFullName(petShownVariation(petNo, look.variation.name), look.pet.name)}</p>
           <p className="mt-1 text-xs leading-relaxed text-gray-700 italic">{origin}</p>
         </div>
       )}
       <p className="text-xs font-medium leading-relaxed text-gray-700">{info.about}</p>
+      </div>
+      <div className="space-y-3">
       <div>{info.rows.map(([label, value]) => row(label, value))}</div>
       {info.rebirth && (
         <div>
@@ -205,6 +210,7 @@ export function PetVariationOverview({ petNo, variation, icon, onClose }: { petN
           {info.rebirth.map(([label, chance]) => row(label, `${chance}%`))}
         </div>
       )}
+      </div>
     </OverviewWindow>
   );
 }
@@ -224,6 +230,7 @@ export function PetAgeOverview({ petNo, variation, age, badge, onClose }: { petN
   const finish = isSpecialPet(petNo, variation) ? "collected" : "collected or rehatched";
   return (
     <OverviewWindow title="Pet age" onClose={onClose}>
+      <div className="space-y-3">
       <div className="flex justify-center">
         <span className={`flex h-14 w-14 items-center justify-center rounded-full text-2xl font-black ${badge}`}>{now}</span>
       </div>
@@ -237,6 +244,8 @@ export function PetAgeOverview({ petNo, variation, age, badge, onClose }: { petN
         {row("XP in this age", `${xpFor(now)} XP`)}
         {row("XP for a full raise", `${PET_RAISE_CLICKS} XP`)}
       </div>
+      </div>
+      <div className="space-y-3">
       <div>
         <div className="flex justify-between text-[10px] font-black text-gray-500">
           <span>All ages</span>
@@ -250,6 +259,7 @@ export function PetAgeOverview({ petNo, variation, age, badge, onClose }: { petN
             <span className={`w-20 text-right font-black ${stage.index === now ? "" : "text-blue-600"}`}>{mult(stage.total)}</span>
           </div>
         ))}
+      </div>
       </div>
     </OverviewWindow>
   );
@@ -288,6 +298,7 @@ export function PetCarePriceOverview({ petNo, variation, age, counts, onClose }:
   const ageLeft = special ? sum(clicks, end) : CARE.reduce((total, action) => total + sum(before + done(action), end), 0);
   return (
     <OverviewWindow title="Care prices" onClose={onClose}>
+      <div className="space-y-3">
       <p className="text-xs font-medium leading-relaxed text-gray-700">
         Each price on the card is what the next click of Water, Feed, Play or Train costs. Every click earns 1 XP and adds to this pet&apos;s money multiplier.
       </p>
@@ -316,6 +327,8 @@ export function PetCarePriceOverview({ petNo, variation, age, counts, onClose }:
         {row("Full raise cost", cost(full))}
       </div>
       {!special && <p className="text-xs font-medium leading-relaxed text-gray-700">Rehatching starts a new raise, so care prices start again from the first click.</p>}
+      </div>
+      <div className="space-y-3">
       <div>
         <div className="flex justify-between text-[10px] font-black text-gray-500">
           <span>All ages</span>
@@ -328,6 +341,7 @@ export function PetCarePriceOverview({ petNo, variation, age, counts, onClose }:
             <span className="font-black">{cost(ageCost(index))}</span>
           </div>
         ))}
+      </div>
       </div>
     </OverviewWindow>
   );

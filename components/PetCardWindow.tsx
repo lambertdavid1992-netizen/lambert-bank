@@ -37,7 +37,9 @@ export function PetCardWindow({
   action,
   children,
   extra,
+  nickname = "",
 }: {
+  nickname?: string;
   title: string;
   petNo: number;
   variation: number;
@@ -68,13 +70,8 @@ export function PetCardWindow({
   const points = petVariationTotal(petNo, variation);
 
   return (
-    <div
-      className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 px-4 py-2 backdrop-blur-xs"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
-      }}
-    >
-      <div className="pet-detail-window flex h-full w-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+    <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
         <div className="flex shrink-0 items-center justify-between bg-black px-4 py-3 font-bold text-white">
           <h3 className="text-base font-bold text-white">{title}</h3>
           <button type="button" aria-label="Close" disabled={busy} onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
@@ -82,7 +79,7 @@ export function PetCardWindow({
           </button>
         </div>
         <div className="h-1 shrink-0 bg-brand" />
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3">
+        <div className="pet-detail-body flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3">
           <div className="pet-detail-stage">
             {look && (
               <div className="pet-fan-card pet-detail-card">
@@ -92,6 +89,7 @@ export function PetCardWindow({
                   variation={look.variation.name}
                   name={look.pet.name}
                   age={11}
+                  nickname={nickname}
                   tier={collectionCardTier(petNo, variation, look.variation.name)}
                   focus
                   mult={formatCarePoints(points)}
@@ -102,7 +100,7 @@ export function PetCardWindow({
               </div>
             )}
           </div>
-          <div className="mx-auto w-full max-w-md shrink-0 space-y-2">
+          <div className="pet-detail-info mx-auto w-full max-w-md shrink-0 space-y-2">
             {loaded && copies < 1 && <p className="text-center text-xs font-bold text-gray-500">This pet is no longer in your collection.</p>}
             {onTake && copies > 0 && (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-brand bg-white px-2 py-1.5">
@@ -112,6 +110,7 @@ export function PetCardWindow({
               </div>
             )}
             <div>
+              {nickname && <Row label="Name">{nickname}</Row>}
               <Row label="Cards">{petCopyLabel(take)}</Row>
               <Row label="Money multiplier" tone="text-blue-600"><Multiplier value={formatCarePoints(points * take)} /></Row>
               <Row label={valueLabel} tone="text-money">{formatRetail(each * take)}</Row>

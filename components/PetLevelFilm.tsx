@@ -5,7 +5,7 @@ import { petCareFile } from "@/components/PetFeedFilm";
 import { PetFilm } from "@/components/PetFilm";
 import { PetFilmRoom } from "@/components/PetFilmRoom";
 import { petFilmNeedsStack, petMediaUrl, preloadPetFilm } from "@/lib/petFilm";
-import { petLevelHandoff, petLevelProgress, petLevelTransform, petStageFitStyle } from "@/lib/petStageFit";
+import { petHatchTransform, petLevelHandoff, petLevelProgress, petLevelTransform, petStageFitStyle } from "@/lib/petStageFit";
 import { PET_EMBER_NO, PET_GLIMMER_NO, PET_IRON_CLAW_NO, PET_PINKA_NO, PET_SCOUTER_NO, PET_VENOMAX_NO, petArtRoot, petCareSmooth, petFilmClass } from "@/lib/pets";
 
 function subscribePhoneFilm() {
@@ -144,12 +144,37 @@ export function PetLevelFilm({
     return () => window.cancelAnimationFrame(frame);
   }, [glides, visible, fitAge, artRoot, holdEnd]);
 
+  useEffect(() => {
+    if (!hatch || !visible) return;
+    let frame = 0;
+    let shown = 0;
+    const video = filmVideo.current;
+    const paint = (seconds: number) => {
+      if (wrapRef.current) wrapRef.current.style.transform = petHatchTransform(artRoot, seconds);
+    };
+    if (video?.requestVideoFrameCallback) {
+      // Follow the frame on screen so a cut in the film and its correction land together.
+      const onFrame: VideoFrameRequestCallback = (_, meta) => {
+        paint(meta.mediaTime + 0.001);
+        shown = video.requestVideoFrameCallback(onFrame);
+      };
+      shown = video.requestVideoFrameCallback(onFrame);
+      return () => video.cancelVideoFrameCallback(shown);
+    }
+    const tick = () => {
+      if (video) paint(video.currentTime);
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [hatch, visible, artRoot]);
+
   // These Zumi films are larger than 512 so the glow and aura are not clipped.
   const zumi = !hatch && petArtRoot(petNo) === "/pets";
   const expanded = !zumi ? "" : end ? " is-expanded" : folder === "10-11" ? " is-roomy" : folder === "9-10" ? " is-high" : "";
   return (
     <PetFilmRoom artRoot={artRoot} film={`levels/${folder}`} from={fitAge} to={glides ? fitAge + 1 : fitAge} video={filmVideo} active={visible && armed}>
-      <span ref={wrapRef} className={`pet-stage-fit is-care-film${petCareSmooth(petNo) && !hatch ? " is-smooth" : ""}`} style={glides ? { transformOrigin: "0 0", transform: petLevelTransform(artRoot, fitAge, 0) } : petStageFitStyle(fitAge, hatch ? "egg" : fitAge)}>
+      <span ref={wrapRef} className={`pet-stage-fit is-care-film${petCareSmooth(petNo) && !hatch ? " is-smooth" : ""}`} style={glides ? { transformOrigin: "0 0", transform: petLevelTransform(artRoot, fitAge, 0) } : hatch ? { transformOrigin: "0 0", transform: petHatchTransform(artRoot) } : petStageFitStyle(fitAge, fitAge, artRoot)}>
         <PetFilm
           src={petLevelFilmSrc({ fromAge, variation, hatch, end, petNo })}
           videoRef={filmVideo}
