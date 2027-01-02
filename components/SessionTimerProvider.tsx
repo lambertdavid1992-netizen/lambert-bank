@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback } f
 import { createBrowserClient } from "@supabase/ssr";
 import { openSiteNotice } from "@/components/SiteNotice";
 import { PET_ECONOMY_EVENT, type PetEconomyState } from "@/lib/pets";
+import { petEarnedSince, petGrownSince } from "@/lib/petGrowth";
 import { subscribeProfileLive } from "@/lib/profileLive";
 import { profileNeedsDetails } from "@/lib/profileSetup";
 import { utcStamp } from "@/lib/utc";
@@ -58,6 +59,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
   const [petCarePoints, setPetCarePoints] = useState<number>(0);
   const [petPendingCents, setPetPendingCents] = useState<number>(0);
   const [petCheckpointSeconds, setPetCheckpointSeconds] = useState<number>(0);
+  const [petGrowthRate, setPetGrowthRate] = useState<number>(0);
   const [liveUsername, setLiveUsername] = useState("");
   const [clockReady, setClockReady] = useState(false);
 
@@ -65,11 +67,11 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
   const totalDays = Math.floor(totalSeconds / 86400);
   // Grows by 1 per day in steps of 0.00001; must match deez_membership_multiplier in the database.
   const membershipMultiplier = 1 + Math.floor((totalSeconds * 100000) / 86400) / 100000;
-  const multiplier = membershipMultiplier + petCarePoints;
+  const multiplier = membershipMultiplier + petCarePoints + petGrownSince(petGrowthRate, petCheckpointSeconds, totalSeconds);
 
   // Membership days still reprice the whole clock. Pet care points earn only from the click onward.
   const membershipEarnedCents = (totalSeconds * 0.2) * membershipMultiplier;
-  const petEarnedCents = petPendingCents + Math.max(0, totalSeconds - petCheckpointSeconds) * 0.2 * petCarePoints;
+  const petEarnedCents = petPendingCents + petEarnedSince(petCarePoints, petGrowthRate, petCheckpointSeconds, totalSeconds);
   const totalEarnedCentsPrecise = membershipEarnedCents + petEarnedCents;
   // Whole cents and the sub-cent part are kept apart so tiny time earnings still show on huge (overflow) balances.
   const earnedWholeCents = Math.floor(totalEarnedCentsPrecise);
@@ -125,6 +127,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
     setPetCarePoints(0);
     setPetPendingCents(0);
     setPetCheckpointSeconds(0);
+    setPetGrowthRate(0);
     setLiveUsername("");
     setClockReady(false);
   }, []);
@@ -270,13 +273,14 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       if (!error && !isNaN(numericSeconds) && numericSeconds >= 0 && isSessionActiveRef.current && !resetPausedRef.current) {
         const { data: petRow } = await supabase
           .from("profiles")
-          .select("pet_care_points, pet_pending_cents, pet_checkpoint_seconds")
+          .select("pet_care_points, pet_pending_cents, pet_checkpoint_seconds, pet_growth_rate")
           .eq("username", usernameRef.current)
           .maybeSingle();
         if (petRow) {
           setPetCarePoints(Number(petRow.pet_care_points) || 0);
           setPetPendingCents(Number(petRow.pet_pending_cents) || 0);
           setPetCheckpointSeconds(Number(petRow.pet_checkpoint_seconds) || 0);
+          setPetGrowthRate(Number(petRow.pet_growth_rate) || 0);
         }
         if (membershipStartMsRef.current != null) {
           applyServerSeconds(numericSeconds);
@@ -301,6 +305,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       setPetCarePoints(Number(detail.care_points) || 0);
       setPetPendingCents(Number(detail.pending_cents) || 0);
       setPetCheckpointSeconds(Number(detail.checkpoint_seconds) || 0);
+      setPetGrowthRate(Number(detail.growth_rate) || 0);
     };
     window.addEventListener(PET_ECONOMY_EVENT, onPetEconomy);
     return () => window.removeEventListener(PET_ECONOMY_EVENT, onPetEconomy);
@@ -322,6 +327,8 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
         setPetCarePoints(0);
         setPetPendingCents(0);
         setPetCheckpointSeconds(0);
+        setPetGrowthRate(0);
+    setPetGrowthRate(0);
         if (wasCounting) window.location.reload();
         return;
       }
@@ -337,6 +344,9 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       }
       if (updated && updated.pet_checkpoint_seconds !== null && updated.pet_checkpoint_seconds !== undefined) {
         setPetCheckpointSeconds(Number(updated.pet_checkpoint_seconds) || 0);
+      }
+      if (updated && updated.pet_growth_rate !== null && updated.pet_growth_rate !== undefined) {
+        setPetGrowthRate(Number(updated.pet_growth_rate) || 0);
       }
     });
   }, [supabase, liveUsername]);
@@ -405,7 +415,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
           target_username: targetUser,
           session_token: currentActiveToken,
         }),
-        supabase.from("profiles").select("accumulated_session_seconds, pending_claimed_cents, membership_started_at, membership_bonus_seconds, pet_care_points, pet_pending_cents, pet_checkpoint_seconds").eq("username", targetUser).single()
+        supabase.from("profiles").select("accumulated_session_seconds, pending_claimed_cents, membership_started_at, membership_bonus_seconds, pet_care_points, pet_pending_cents, pet_checkpoint_seconds, pet_growth_rate").eq("username", targetUser).single()
       ]);
 
       if (!isMounted) return;
@@ -441,6 +451,7 @@ export default function SessionTimerProvider({ children }: { children: React.Rea
       setPetCarePoints(Number(profileRes.data?.pet_care_points) || 0);
       setPetPendingCents(Number(profileRes.data?.pet_pending_cents) || 0);
       setPetCheckpointSeconds(Number(profileRes.data?.pet_checkpoint_seconds) || 0);
+      setPetGrowthRate(Number(profileRes.data?.pet_growth_rate) || 0);
     }
 
     initializeSession();

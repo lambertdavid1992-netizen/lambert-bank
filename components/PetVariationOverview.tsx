@@ -5,11 +5,13 @@ import { createPortal } from "react-dom";
 import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
 import { Multiplier } from "@/components/Multiplier";
 import { formatMoney, formatRetail } from "@/lib/money";
+import { formatPetGrowth } from "@/lib/petGrowth";
 import { lockPageScroll } from "@/lib/scrollLock";
 import { petOrigin } from "@/lib/petOrigins";
 import { createClient } from "@/lib/supabase/client";
 import {
   MERGE_PETS,
+  rowVariationForPet,
   petShownVariation,
   petFullName,
   PETS,
@@ -35,7 +37,8 @@ import {
   nextPetName,
   petByNumber,
   petLook,
-  petMergeCostCents,
+  petTrainCostCents,
+  petPartsPoints,
   petRaiseCostCents,
   petRebirthOdds,
   petVariationTotal,
@@ -56,14 +59,16 @@ const blue = (node: ReactNode) => <span className="text-blue-600">{node}</span>;
 
 /** Merge pets keep their names hidden until the viewer has acquired them. */
 function knownName(petNo: number, known: Set<number>) {
-  return known.has(petNo) ? petByNumber(petNo)?.name ?? "???" : "???";
+  const name = petByNumber(petNo)?.name ?? "";
+  if (rowVariationForPet(petNo)) return known.has(petNo) ? `Mystery ${name}` : "Mystery pet";
+  return known.has(petNo) ? name || "???" : "???";
 }
 
 function overviewFor(petNo: number, variation: number, known: Set<number>): Overview | null {
   const look = petLook(petNo, variation);
   if (!look) return null;
   const name = look.variation.name;
-  const pet = petNo >= PET_OP_NO && !known.has(petNo) ? "This mystery pet" : look.pet.name;
+  const pet = isRowPet(petNo, variation) ? (known.has(petNo) ? `Mystery ${look.pet.name}` : "This Mystery pet") : petNo >= PET_OP_NO && !known.has(petNo) ? "This mystery pet" : look.pet.name;
   const last = PETS.length;
 
   if (isSecretPet(petNo, variation)) {
@@ -75,7 +80,9 @@ function overviewFor(petNo: number, variation: number, known: Set<number>): Over
         ["Money multiplier", blue(multRange(petVariationTotal(1, PET_SECRET_VARIATION), petVariationTotal(last, PET_SECRET_VARIATION)))],
         ["Retail value", moneyRange(petRaiseCostCents(1, PET_SECRET_VARIATION), petRaiseCostCents(last, PET_SECRET_VARIATION))],
         ["Merge bonus", "+25%"],
-        [`${pet} merge cost`, money(petMergeCostCents(petNo, variation))],
+        ["Merge cost", "Free"],
+        [`${pet} raise cost`, money(petTrainCostCents(petNo, variation))],
+        ["Growth once collected", formatPetGrowth(petNo, variation)],
         ["Merges into", knownName(PET_OP_NO, known)],
       ],
     };
@@ -88,12 +95,14 @@ function overviewFor(petNo: number, variation: number, known: Set<number>): Over
       ["Money multiplier", blue(mult(petVariationTotal(petNo, variation)))],
       ["Retail value", money(petRaiseCostCents(petNo, variation))],
       ["Merge bonus", bonus],
-      ["Merge cost", money(petMergeCostCents(petNo, variation))],
+      ["Merge cost", "Free"],
+      ["Raise cost", money(petTrainCostCents(petNo, variation))],
+      ["Growth once collected", formatPetGrowth(petNo, variation)],
       ...(next ? [["Merges into", next] as [string, ReactNode]] : []),
     ],
   });
   if (isOpPet(petNo, variation)) return single("OP variation", `${pet} is the only OP pet and cannot hatch or rehatch. Use Pet merge to combine one of each of the ${last} Ultimate pets.`, "+100%");
-  if (isKingPet(petNo, variation)) return single("King variation", `${pet} is the only King pet and cannot hatch or rehatch. Use Pet merge to combine one each of ${MERGE_PETS.slice(0, 5).every((_, index) => known.has(rowPetNo(index + 1))) ? MERGE_PETS.slice(0, 5).map((item) => item.name).join(", ") : "the five Mystery pets"}.`, "+100%");
+  if (isKingPet(petNo, variation)) return single("Royal variation", `${pet} is the only Royal pet and cannot hatch or rehatch. Use Pet merge to combine one each of ${MERGE_PETS.slice(0, 5).every((_, index) => known.has(rowPetNo(index + 1))) ? MERGE_PETS.slice(0, 5).map((item) => `Mystery ${item.name}`).join(", ") : "the five Mystery pets"}.`, "+100%");
   if (isRowPet(petNo, variation)) return single("Mystery variation", `${pet} cannot hatch or rehatch. Collect one of each of the ${last} ${name} pets, then combine them with Pet merge.`, "+50%", knownName(PET_KING_NO, known));
 
   const rank = variation - 1;
@@ -111,6 +120,7 @@ function overviewFor(petNo: number, variation: number, known: Set<number>): Over
       ["Chance to hatch", `${VARIATION_HATCH_ODDS[rank]}%`],
       ["Money multiplier", blue(multRange(Math.min(...totals), Math.max(...totals)))],
       ["Retail value", moneyRange(petRaiseCostCents(1, variation), petRaiseCostCents(last, variation))],
+      ["Growth once collected", formatPetGrowth(petNo, variation)],
       [`All ${last} ${name} pets merge into`, knownName(rowPetNo(variation), known)],
     ],
     rebirth,
@@ -176,11 +186,18 @@ export function PetVariationOverview({ petNo, variation, icon, onClose }: { petN
   const [known, setKnown] = useState<Set<number>>(() => new Set());
   useEffect(() => {
     let alive = true;
-    void createClient().rpc("deez_pet_state").then(({ data, error }) => {
+    const client = createClient();
+    void Promise.all([client.rpc("deez_pet_state"), client.rpc("deez_pet_merge_unlocks")]).then(([{ data, error }, unlocks]) => {
       if (!alive || error || !data) return;
       const state = normalizePetEconomy(data);
       const owned = new Set(state.collection.filter((item) => item.copies > 0).map((item) => item.pet_no));
+      if (Array.isArray(unlocks.data)) for (const row of unlocks.data as { pet_no: number }[]) owned.add(row.pet_no);
       if (state.raise) owned.add(state.raise.pet_no);
+      // Same reveal point as the merge board: the card's name shows within the top 15%.
+      for (let v = 1; v <= PET_VARIATION_COUNT; v += 1) {
+        const have = state.collection.filter((item) => item.copies > 0 && item.pet_no <= PETS.length && item.variation === v).length;
+        if (have / PETS.length >= 0.15) owned.add(rowPetNo(v));
+      }
       setKnown(owned);
     });
     return () => { alive = false; };
@@ -222,7 +239,7 @@ export function PetAgeOverview({ petNo, variation, age, badge, onClose }: { petN
   if (!look) return null;
   const last = PET_AGES.length - 1;
   const now = Math.max(0, Math.min(last, Math.floor(age)));
-  let total = 0;
+  let total = petPartsPoints(petNo, variation);
   const stages = PET_AGES.map((name, index) => {
     total += petClickPoints(petNo, variation, index) * xpFor(index);
     return { name, index, total: index === last ? petVariationTotal(petNo, variation) : total };

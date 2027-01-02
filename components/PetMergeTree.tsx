@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
 
 type Spot = { x: number; y: number };
 
@@ -8,7 +10,8 @@ const BIG_H = 240;
 const MID = W / 2;
 
 /** Small ingredient cards flank the large merged card, with a line from each one into it. */
-export function PetMergeTree({ cards, result }: { cards: { key: string; label: string; node: ReactNode; missing?: boolean }[]; result: ReactNode }) {
+export function PetMergeTree({ cards, result, unlocked = false }: { cards: { key: string; label: string; node: ReactNode; missing?: boolean; dim?: boolean; tappable?: boolean }[]; result: ReactNode; unlocked?: boolean }) {
+  const [tapped, setTapped] = useState("");
   const leftCount = Math.ceil(cards.length / 2);
   const wide = leftCount > 3;
   const w = wide ? 48 : 60;
@@ -17,6 +20,9 @@ export function PetMergeTree({ cards, result }: { cards: { key: string; label: s
   const rows = wide ? Math.ceil(leftCount / 2) + (leftCount % 2 ? 0 : 0.5) : leftCount;
   const H = Math.max(BIG_H, (rows - 1) * pitch + h) + 16;
   const bigTop = (H - BIG_H) / 2;
+  // Each acquired ingredient reveals an equal share of the merged card, from the top down.
+  // The rest stays hidden, or greyed out once the user has ever acquired that merged card.
+  const revealed = cards.length ? (cards.filter((card) => !card.missing).length / cards.length) * 100 : 100;
 
   const side = (count: number, right: boolean): Spot[] => {
     const inner = wide ? Math.ceil(count / 2) : count;
@@ -30,15 +36,16 @@ export function PetMergeTree({ cards, result }: { cards: { key: string; label: s
       at(wide ? 68 : 36, i);
       if (i < outer) at(8, i + 0.5);
     }
-    return spots;
+    return spots.sort((a, b) => a.y - b.y);
   };
 
   const left = side(leftCount, false);
   const right = side(cards.length - leftCount, true);
-  const spots = [...left, ...right];
+  // Alternate sides: top left, top right, second left, second right.
+  const spots = cards.map((_, i) => (i % 2 ? right : left)[Math.floor(i / 2)]);
 
   const path = (spot: Spot, index: number, total: number, isRight: boolean) => {
-    const missing = cards[(isRight ? leftCount : 0) + index]?.missing;
+    const missing = cards[index * 2 + (isRight ? 1 : 0)]?.missing;
     const flip = (x: number) => (isRight ? W - x : x);
     const x0 = (isRight ? W - spot.x - w : spot.x) + w - 2;
     const y0 = spot.y + h / 2;
@@ -62,10 +69,31 @@ export function PetMergeTree({ cards, result }: { cards: { key: string; label: s
         {left.map((spot, i) => path(spot, i, left.length, false))}
         {right.map((spot, i) => path(spot, i, right.length, true))}
       </svg>
-      {cards.map((card, i) => (
-        <div key={card.key} title={card.label} className={card.missing ? "opacity-45 grayscale" : undefined} style={box(spots[i].x, spots[i].y, w)}>{card.node}</div>
-      ))}
-      <div className="drop-shadow-lg" style={box(MID - BIG_W / 2, bigTop, BIG_W)}>{result}</div>
+      {cards.map((card, i) => {
+        const spot = spots[i];
+        const face = <div inert className={(card.dim ?? card.missing) ? "opacity-45 grayscale" : undefined}>{card.node}</div>;
+        if (!card.tappable) return <div key={card.key} title={card.label || undefined} style={box(spot.x, spot.y, w)}>{face}</div>;
+        const open = tapped === card.key;
+        return (
+          <div key={card.key} className={open ? "z-20" : undefined} style={box(spot.x, spot.y, w)}>
+            <button type="button" title={card.label} aria-label={card.label} aria-expanded={open} className="block w-full cursor-pointer" onClick={() => setTapped(open ? "" : card.key)} onBlur={() => setTapped((now) => (now === card.key ? "" : now))}>{face}</button>
+            {open && (
+              <span role="status" className={`pointer-events-none absolute bottom-full mb-1 whitespace-nowrap rounded bg-gray-900 px-2 py-1 text-[10px] font-black text-white shadow ${spot.x > MID ? "right-0" : "left-0"}`}>
+                {card.label}{card.missing ? " (missing)" : ""}
+              </span>
+            )}
+          </div>
+        );
+      })}
+      <div className="drop-shadow-lg" inert style={box(MID - BIG_W / 2, bigTop, BIG_W)}>
+        {revealed < 100 && unlocked && <div className="absolute inset-0 grayscale brightness-75 contrast-75">{result}</div>}
+        {revealed <= 0 && !unlocked && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center [container-type:inline-size]">
+            <span className="text-[90cqw] font-black leading-none text-gray-800">?</span>
+          </div>
+        )}
+        <div className="relative" aria-hidden={unlocked && revealed < 100 ? true : undefined} style={revealed >= 100 ? undefined : revealed <= 0 ? { visibility: "hidden" } : { clipPath: `inset(-20% -20% ${100 - revealed}% -20%)` }}>{result}</div>
+      </div>
     </div>
   );
 }

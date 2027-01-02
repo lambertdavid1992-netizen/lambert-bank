@@ -3,10 +3,10 @@
 import { useEffect, type ReactNode } from "react";
 import { Multiplier } from "@/components/Multiplier";
 import { PetAura } from "@/components/PetAura";
-import { CollectionCard, collectionCardTier, petCopyLabel } from "@/components/PetCollectionArt";
-import { formatRetail } from "@/lib/money";
+import { CollectionCard, collectionCardTier } from "@/components/PetCollectionArt";
+import { PET_DAYS_LABEL, formatPetDays, formatPetPoints, formatPetValue, type PetCard } from "@/lib/petGrowth";
 import { holdPetOverlayPlay } from "@/lib/petPlayHold";
-import { formatCarePoints, petLook, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
+import { petLook } from "@/lib/pets";
 import { lockPageScroll } from "@/lib/scrollLock";
 
 export const CARD_WINDOW_MAIN = "w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60";
@@ -21,34 +21,28 @@ function Row({ label, children, tone = "text-gray-900" }: { label: string; child
   );
 }
 
-/** Sell or trade window for one kind of card, sized like the collection details window. */
+/** Sell or trade window for one card, sized like the collection details window. */
 export function PetCardWindow({
   title,
   petNo,
   variation,
-  copies,
-  take,
+  card,
   loaded,
   valueLabel,
   busy,
-  onTake,
   onClose,
   onBack,
   action,
   children,
   extra,
-  nickname = "",
 }: {
-  nickname?: string;
   title: string;
   petNo: number;
   variation: number;
-  copies: number;
-  take: number;
+  card?: PetCard;
   loaded: boolean;
   valueLabel: string;
   busy: boolean;
-  onTake?: (next: number) => void;
   onClose: () => void;
   onBack?: () => void;
   action: ReactNode;
@@ -66,8 +60,9 @@ export function PetCardWindow({
   }, [busy, onClose]);
 
   const look = petLook(petNo, variation);
-  const each = petRaiseCostCents(petNo, variation);
-  const points = petVariationTotal(petNo, variation);
+  const nickname = card?.nickname ?? "";
+  const points = formatPetPoints(card?.points ?? 0);
+  const value = formatPetValue(card?.cents ?? 0);
 
   return (
     <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
@@ -92,8 +87,8 @@ export function PetCardWindow({
                   nickname={nickname}
                   tier={collectionCardTier(petNo, variation, look.variation.name)}
                   focus
-                  mult={formatCarePoints(points)}
-                  value={formatRetail(each)}
+                  mult={card ? points : undefined}
+                  value={card ? value : undefined}
                 >
                   <PetAura variation={look.variation.name} age={11} petNo={petNo} playLayer="front" />
                 </CollectionCard>
@@ -101,20 +96,15 @@ export function PetCardWindow({
             )}
           </div>
           <div className="pet-detail-info mx-auto w-full max-w-md shrink-0 space-y-2">
-            {loaded && copies < 1 && <p className="text-center text-xs font-bold text-gray-500">This pet is no longer in your collection.</p>}
-            {onTake && copies > 0 && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-brand bg-white px-2 py-1.5">
-                <button type="button" aria-label="Fewer pets" disabled={take <= 1} className="h-7 w-7 cursor-pointer rounded bg-slate-100 text-sm font-black text-gray-900 disabled:cursor-default disabled:opacity-40" onClick={() => onTake(take - 1)}>-</button>
-                <span className="text-xs font-black text-gray-900">{take} of {copies}</span>
-                <button type="button" aria-label="More pets" disabled={take >= copies} className="h-7 w-7 cursor-pointer rounded bg-slate-100 text-sm font-black text-gray-900 disabled:cursor-default disabled:opacity-40" onClick={() => onTake(take + 1)}>+</button>
+            {loaded && !card && <p className="text-center text-xs font-bold text-gray-500">This pet is no longer in your collection.</p>}
+            {card && (
+              <div>
+                {nickname && <Row label="Name">{nickname}</Row>}
+                <Row label={PET_DAYS_LABEL}>{formatPetDays(card.days)}</Row>
+                <Row label="Money multiplier" tone="text-blue-600"><Multiplier value={points} /></Row>
+                <Row label={valueLabel} tone="text-money">{value}</Row>
               </div>
             )}
-            <div>
-              {nickname && <Row label="Name">{nickname}</Row>}
-              <Row label="Cards">{petCopyLabel(take)}</Row>
-              <Row label="Money multiplier" tone="text-blue-600"><Multiplier value={formatCarePoints(points * take)} /></Row>
-              <Row label={valueLabel} tone="text-money">{formatRetail(each * take)}</Row>
-            </div>
             {children}
             {action}
             <div className="flex gap-2">

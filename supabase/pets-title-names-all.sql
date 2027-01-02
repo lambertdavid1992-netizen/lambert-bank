@@ -1,8 +1,9 @@
--- Every pet gets a random name when it hatches or rehatches. Needs pets-nicknames.sql.
--- Run pets-name-seeds.sql first, which provides deez_draw_pet_name. Safe to run again.
+-- Every pet now starts with its own title and can be renamed in the card title while raising.
+-- Removes random names and the word lists behind them. Safe to run again.
 
 begin;
 
+-- Any rehatch gives up the chosen name and returns to the default title.
 create or replace function public.deez_auto_pet_name()
 returns trigger
 language plpgsql
@@ -12,29 +13,20 @@ as $$
 declare
   ctx text;
 begin
-  if tg_op = 'INSERT' then
-    if new.nickname is null then
-      new.nickname := public.deez_draw_pet_name(new.username);
-    end if;
-    return new;
-  end if;
-  -- Any rehatch gives up the old name and draws a new one.
   get diagnostics ctx = pg_context;
   if ctx like '%deez_rehatch_pet(%' or ctx like '%deez_rebirth_pet(%' then
-    new.nickname := public.deez_draw_pet_name(new.username, old.nickname);
+    new.nickname := null;
   end if;
   return new;
 end $$;
 
 revoke all on function public.deez_auto_pet_name() from public, anon, authenticated;
-drop trigger if exists pet_raises_clear_rehatch_name on public.pet_raises;
-drop function if exists public.deez_clear_rehatch_name();
 drop trigger if exists pet_raises_auto_name on public.pet_raises;
 create trigger pet_raises_auto_name
-before insert or update of pet_no on public.pet_raises
+before update of pet_no on public.pet_raises
 for each row execute function public.deez_auto_pet_name();
 
--- Clearing a name draws a new random one.
+-- Clearing a name restores the default title.
 create or replace function public.deez_name_pet(p_name text)
 returns json
 language plpgsql
@@ -43,7 +35,6 @@ set search_path = ''
 as $$
 declare
   me text;
-  current_name text;
   clean text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
 begin
   select username into me from public.profiles where user_id = (select auth.uid());
@@ -57,23 +48,26 @@ begin
     raise exception 'Use only letters, numbers, spaces and full stops in a pet name.';
   end if;
   perform 1 from public.profiles where username = me for update;
-  select r.nickname into current_name from public.pet_raises r where r.username = me for update;
+  update public.pet_raises set nickname = nullif(clean, '') where username = me;
   if not found then
     raise exception 'Pets can only be named while they are being raised.';
   end if;
-  if clean = '' then
-    clean := public.deez_draw_pet_name(me, current_name);
-  end if;
-  update public.pet_raises set nickname = clean where username = me;
   return public.deez_pet_state();
 end $$;
 
 revoke all on function public.deez_name_pet(text) from public, anon;
 grant execute on function public.deez_name_pet(text) to authenticated;
 
--- Name the pets already being raised.
-update public.pet_raises set nickname = public.deez_draw_pet_name(username) where nickname is null;
+drop function if exists public.deez_draw_pet_name(text, text);
+drop function if exists public.deez_pet_name_at(integer);
+drop function if exists public.deez_pet_name_slot(bigint, integer);
+drop function if exists public.deez_pet_name_seed();
+drop table if exists public.pet_name_seeds;
 
 commit;
 
 notify pgrst, 'reload schema';
+
+select count(*) as leftover from pg_proc
+where pronamespace = 'public'::regnamespace
+  and (prosrc ilike '%deez_draw_pet_name%' or prosrc ilike '%deez_pet_name_%' or prosrc ilike '%pet_name_seeds%');

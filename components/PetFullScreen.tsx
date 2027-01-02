@@ -1,10 +1,44 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { lockPageScroll } from "@/lib/scrollLock";
 
 function leaveFullScreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+
+let detailWanted = false;
+let detailOwned = false;
+
+/** Call from the click that opens a pet's details. */
+export function enterDetailFullScreen() {
+  detailWanted = true;
+  if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  document.documentElement.requestFullscreen().then(() => {
+    if (detailWanted) detailOwned = true;
+    else leaveFullScreen();
+  }).catch(() => {});
+}
+
+/** Leaves full screen with the details, and closes the details when the browser leaves full screen. */
+export function useDetailFullScreen(open: boolean, close: () => void) {
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const onChange = () => {
+      if (document.fullscreenElement) return;
+      detailOwned = false;
+      closeRef.current();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      detailWanted = false;
+      if (detailOwned) leaveFullScreen();
+      detailOwned = false;
+    };
+  }, [open]);
 }
 
 /** Keeps the browser's full screen in step with the raised card view. */

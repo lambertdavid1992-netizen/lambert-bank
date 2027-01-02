@@ -8,16 +8,21 @@ import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { holdPetOverlayPlay, holdPetPagePlay } from "@/lib/petPlayHold";
 import { CollectionCard, VariationBadge, collectionCardTier } from "@/components/PetCollectionArt";
+import { PetTitleName } from "@/components/PetNickname";
 import { FitText } from "@/components/FitText";
 import { PetAgeLabel, PetSceneAge } from "@/components/PetAgeLabel";
 import { PetRaiseBar, PetRaiseXp } from "@/components/PetRaiseDesign";
-import { formatRetail } from "@/lib/money";
+import { PetWorthBreakdown } from "@/components/PetWorth";
+import { PET_DAYS_LABEL, formatPetDays, formatPetPoints, formatPetValue, petCardAt, type PetCard } from "@/lib/petGrowth";
+import { usePetClock } from "@/lib/petCards";
 import { lockPageScroll } from "@/lib/scrollLock";
 import {
-  petRaiseTitle,
+  petFullName,
+  petAgeName,
   petShownVariation,
   petCareClicksNeeded,
-  formatCarePoints,
+  type PetCardCopy,
+  type PetWorth,
   formatHatchChance,
   isSpecialPet,
   petHatchChance,
@@ -33,9 +38,10 @@ export type PetDetailView = {
   points: number;
   collection?: boolean;
   nickname?: string;
-  names?: string;
   card?: number;
-  /** Opened from a trade: same card window, with the number of copies. */
+  worth?: PetWorth & Partial<Pick<PetCardCopy, "born" | "rate" | "days">>;
+  days?: number;
+  /** Opened from a trade or sale: same card window. */
   trade?: boolean;
   raising?: {
     points: number;
@@ -48,6 +54,10 @@ export type PetDetailView = {
     ready?: boolean;
   };
 };
+
+export function petCardDetail(card: PetCard): PetDetailView {
+  return { petNo: card.petNo, variation: card.variation, age: 11, copies: 1, points: card.points, trade: true, nickname: card.nickname, card: card.id, worth: card, days: card.days };
+}
 
 function ShamrockIcon({ className }: { className?: string }) {
   return (
@@ -67,12 +77,15 @@ function StatRow({ label, value, valueClass = "text-gray-900" }: { label: string
   );
 }
 
-export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView; onClose: () => void; actions?: ReactNode }) {
+export function PetDetailDialog({ pet, onClose, actions, onRename }: { pet: PetDetailView; onClose: () => void; actions?: ReactNode; onRename?: (name: string) => Promise<string> }) {
   const look = petLook(pet.petNo, pet.variation);
   const special = isSpecialPet(pet.petNo, pet.variation);
-  const each = petRaiseCostCents(pet.petNo, pet.variation);
+  const now = usePetClock();
+  const worth = pet.worth && petCardAt(pet.worth, now);
+  const days = worth?.days ?? pet.days;
+  const each = worth?.cents ?? petRaiseCostCents(pet.petNo, pet.variation);
   const raising = pet.raising;
-  const multiplier = raising ? raising.points : pet.points;
+  const multiplier = worth?.points ?? (raising ? raising.points : pet.points);
   const finale = pet.age >= 11;
   const unnamed = pet.copies < 1 && !pet.raising;
   const [filmReady, setFilmReady] = useState(false);
@@ -112,6 +125,8 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
   const levelClicks = needed * 4;
   const raiseDesign = Boolean(raising) || Boolean(pet.collection);
   const cardView = Boolean(pet.collection || pet.trade || raising);
+  const titleName = pet.nickname || "";
+  const fullName = petFullName(petShownVariation(pet.petNo, look.variation.name), look.pet.name);
   const levelDone = !raising
     ? 0
     : raising.ready
@@ -142,7 +157,7 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
       <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
         <div className={`flex shrink-0 items-center justify-between bg-black font-bold text-white ${cardView ? "px-4 py-3" : "p-4"}`}>
           <h3 className="mr-3 min-w-0 flex-1 text-base font-bold text-white">
-            {cardView ? <span className="pet-fit-title"><FitText text={petRaiseTitle(look.variation.name, look.pet.name, pet.age)} widthOnly /></span> : unnamed ? petShownVariation(pet.petNo, look.variation.name) : look.pet.name}
+            {cardView ? <span className="pet-fit-title"><FitText text={titleName || fullName} widthOnly /></span> : unnamed ? petShownVariation(pet.petNo, look.variation.name) : titleName || fullName}
           </h3>
           <button type="button" aria-label="Close" onClick={onClose} className="shrink-0 cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
             ✕
@@ -160,11 +175,11 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
               name={look.pet.name}
               age={pet.age}
               nickname={pet.nickname}
-              raisedScene={Boolean(raising)}
+              shortTitle={Boolean(pet.collection)}
               tier={collectionCardTier(pet.petNo, pet.variation, look.variation.name)}
               focus
-              mult={formatCarePoints(pet.trade && pet.copies > 0 ? multiplier / pet.copies : multiplier)}
-              value={raising ? undefined : formatRetail(each)}
+              mult={formatPetPoints(multiplier)}
+              value={raising && !raising.ready ? undefined : formatPetValue(each)}
               care={raising && !raising.ready ? { age: pet.age, counts: raising } : undefined}
             >
               <div className={raising ? "pet-raise-scene" : "contents"}>
@@ -181,6 +196,7 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
               )}
               </div>
             </CollectionCard>
+            {onRename && <PetTitleName name={titleName} fallback={fullName} onSave={onRename} />}
             {actions}
           </div>
           </div>
@@ -204,7 +220,7 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
                 </span>
               )}
               <span className="absolute bottom-2 left-2 z-10 rounded bg-white/85 px-1 py-0.5 text-xs font-black text-blue-600">
-                <Multiplier value={formatCarePoints(multiplier)} />
+                <Multiplier value={formatPetPoints(multiplier)} />
               </span>
               {raising && !special && (
                 <span className="absolute bottom-2 right-2 z-10 text-xs font-black text-white">{raising.rebirths}</span>
@@ -217,21 +233,24 @@ export function PetDetailDialog({ pet, onClose, actions }: { pet: PetDetailView;
             )}
           </div>
           )}
-          <div className={cardView ? `pet-detail-info mx-auto w-full max-w-md shrink-0 ${raising ? "grid grid-cols-2 gap-x-4" : ""}` : undefined}>
-            {pet.nickname && <StatRow label={pet.names?.includes(",") ? "Names" : "Name"} value={pet.names || pet.nickname} />}
+          <div className={cardView ? "pet-detail-info mx-auto grid max-h-[50%] w-full max-w-md shrink-0 grid-cols-2 gap-x-4 overflow-y-auto" : undefined}>
+            {pet.nickname && <StatRow label="Name" value={pet.nickname} />}
+            {!unnamed && <StatRow label="Pet type" value={look.pet.name} />}
+            <StatRow label="Variation" value={petShownVariation(pet.petNo, look.variation.name)} />
+            {cardView && <StatRow label="Age" value={petAgeName(pet.age)} />}
+            {days !== undefined && <StatRow label={PET_DAYS_LABEL} value={formatPetDays(days)} />}
             <StatRow label="Sex" value={look.pet.sex === "female" ? "Female" : "Male"} />
-            <StatRow label="Money multiplier" value={<Multiplier value={formatCarePoints(multiplier)} />} valueClass="text-blue-600" />
-            {pet.trade && <StatRow label="Cards" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />}
+            <StatRow label="Money multiplier" value={<Multiplier value={formatPetPoints(multiplier)} />} valueClass="text-blue-600" />
             {!raising && !pet.collection && !pet.trade && <StatRow label="In collections" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />}
-            {!raising && <StatRow label="Retail value" value={formatRetail(pet.trade ? each * Math.max(1, pet.copies) : each)} valueClass="text-money" />}
+            {(!raising || worth) && <StatRow label="Retail value" value={formatPetValue(each)} valueClass="text-money" />}
             {!special && <StatRow label="Chance to hatch" value={formatHatchChance(petHatchChance(pet.petNo, pet.variation))} />}
             {raising && (
               <>
                 {!special && <StatRow label="Rehatches" value={String(raising.rebirths)} />}
                 {!special && <StatRow label="Rehatch luck" value={`${raising.luck}%`} valueClass="text-money" />}
-                <StatRow label="Retail value" value={raising ? undefined : formatRetail(each)} valueClass="text-money" />
               </>
             )}
+            {worth && <PetWorthBreakdown worth={worth} petNo={pet.petNo} variation={pet.variation} raising={Boolean(raising)} />}
           </div>
         </div>
       </div>

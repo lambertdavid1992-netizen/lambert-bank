@@ -82,7 +82,7 @@ function TxnName({ username }: { username: string }) {
 }
 
 function LedgerTitle({ text }: { text: string }) {
-  const shown = text.startsWith("Pet merge · ") ? text.replace(/ - Secret$/, " - Ultimate").replace(/ - Rainbow$/, "") : text;
+  const shown = text.startsWith("Pet merge · ") ? text.replace(/ - Secret$/, " - Ultimate").replace(/ - Rainbow$/, "").replace(/· (Abygail|Skye|Elysha|Timmy|Darleya) - \w+$/, "· Mystery $1") : text;
   const parts = shown.split(/(@[A-Za-z0-9]+)/g);
   return (
     <>

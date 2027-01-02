@@ -629,11 +629,10 @@ img[src*="/notoemoji/"],
     min-width: 16rem;
     max-height: 100%;
     margin: 0;
-    overflow-y: auto;
   }
 
   .pet-detail-body > .pet-detail-info > .border-b {
-    padding-block: 0.75rem;
+    padding-block: min(0.75rem, 1.4dvh);
   }
 
   .pet-detail-body .pet-detail-info .border-b > span {
@@ -682,6 +681,12 @@ img[src*="/notoemoji/"],
   justify-content: center;
   min-height: 0;
   container-type: size;
+}
+
+/* Short screens keep every detail in view without scrolling. */
+@media (max-height: 560px) {
+  .pet-detail-body .pet-detail-info > .border-b { padding-block: 0.2rem; }
+  .pet-detail-body .pet-detail-info .border-b > span { font-size: 0.8rem; line-height: 1.1rem; }
 }
 
 .pet-fan-card.pet-detail-card {
@@ -813,7 +818,7 @@ img[src*="/notoemoji/"],
 
 @media (max-width: 639.98px) {
   .pet-fan-deck {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1277,96 +1282,40 @@ img[src*="/notoemoji/"],
   translate: 0 50%;
 }
 
-/* A pet's own name sits under the XP bar, or under its feet on cards without one. */
-.pet-nickname-layer {
+/* Editable title, laid over the raise card's title bar. */
+.pet-title-layer {
   position: absolute;
-  left: var(--art-l);
-  top: var(--art-t);
-  z-index: 5;
-  width: var(--art-w);
-  height: var(--art-h);
-  container-type: size;
+  inset: 0;
+  z-index: 25;
+  container-type: inline-size;
   pointer-events: none;
+  --card-ink: #fff8e8;
 }
-
-.pet-raise-card > .pet-nickname-layer { z-index: 25; }
-
-:is(.pet-raise-card, .pet-collectible:has(> .pet-nickname-layer.is-raised)) {
-  --xp-gap: 2cqw;
-  --xp-h: 0.875rem;
-  --xp-floor: calc(var(--xp-h) + 17cqw);
-}
-.pet-raise-full .pet-raise-card { --xp-h: 4cqw; }
-
-.pet-nickname {
-  --name-size: max(7px, 5cqw);
-  --name-h: calc(var(--name-size) * 1.6);
-  position: absolute;
-  left: 50%;
-  top: min(calc(100cqh - var(--name-h) - 5cqw), calc(var(--foot) * 100cqh + 3cqw));
-  translate: -50% 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: max-content;
-  max-width: 72cqw;
-  height: var(--name-h);
-  font-size: var(--name-size);
-  font-weight: 900;
-  line-height: 1.2;
-  text-align: center;
-}
-
-.pet-nickname-layer.is-raised .pet-nickname {
-  --side: max(100cqw, 100cqh);
-  --xp-top: min(calc(var(--side) - var(--xp-floor)), calc(var(--foot) * var(--side) + var(--xp-gap)));
-  top: calc(100cqh - var(--side) + var(--xp-top) + var(--xp-h) + 1cqw);
-  max-width: 60cqw;
-  transition: top 2s ease-in-out;
-}
-
-.pet-nickname-layer.is-bare .pet-nickname {
-  top: min(calc(100cqh - var(--name-h) - 5cqw), calc(100cqh - (1 - var(--foot)) * var(--side) + 3cqw));
-}
-
-.pet-nickname-tag,
-.pet-nickname-field {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  padding: 0.2em 0.4em;
+.pet-fan-card:has(.pet-collectible[data-aura="Nature"]) > .pet-title-layer { --card-ink: #f4ffe8; }
+.pet-fan-card:has(.pet-collectible[data-aura="Aqua"]) > .pet-title-layer { --card-ink: #eef9ff; }
+.pet-fan-card:has(.pet-collectible[data-aura="Shadow"]) > .pet-title-layer { --card-ink: #f6f0ff; }
+.pet-fan-card:has(.pet-collectible[data-aura="Inferno"]) > .pet-title-layer { --card-ink: #fff1e8; }
+.pet-fan-card:has(.pet-collectible[data-aura="Volt"]) > .pet-title-layer { --card-ink: #f4f7fb; }
+.pet-fan-card:has(.pet-collectible[data-aura="King"]) > .pet-title-layer { --card-ink: #ffe9a8; }
+.pet-fan-card:has(.pet-collectible[data-aura="Secret"]) > .pet-title-layer { --card-ink: #3a2406; }
+.pet-fan-card:has(.pet-collectible[data-aura="Secret"]) > .pet-title-layer .pet-collectible-name { text-shadow: none; }
+.pet-fan-card:has(.pet-collectible[data-aura="Rainbow"]) > .pet-title-layer { --card-ink: #f4fbff; }
+.pet-raise-card:has(> .pet-title-layer) > button .pet-collectible-name,
+.pet-detail-card:has(> .pet-title-layer) > .pet-collectible > .pet-collectible-name { visibility: hidden; }
+.pet-title-edit {
+  padding: 0;
   background: none;
-  color: #fff;
-  white-space: nowrap;
-  /* On the wrapper so the clipped text inside keeps its glow. */
-  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000) drop-shadow(0 0 0.4em rgb(255 214 90 / 0.9));
-}
-
-.pet-nickname-tag > span { overflow: hidden; text-overflow: ellipsis; }
-.pet-nickname-tag.is-editable { pointer-events: auto; cursor: text; }
-.pet-nickname-tag.is-editable:hover { filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000) drop-shadow(0 0 0.6em rgb(255 214 90)); }
-.pet-nickname-tag.is-empty { font-size: 0.85em; }
-
-.pet-nickname-form {
-  display: flex;
-  align-items: center;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
   pointer-events: auto;
-  /* Balances the tick so the text stays centred. */
-  padding-left: 1.3em;
+  cursor: text;
 }
-
-.pet-nickname-field {
-  display: inline-grid;
-  min-width: 1.5em;
-  padding-inline: 0.15em;
-}
-.pet-nickname-field::after {
-  content: attr(data-value) " ";
-  grid-area: 1 / 1;
-  visibility: hidden;
-  white-space: pre;
-}
-.pet-nickname-field input {
+.pet-title-edit:hover { text-decoration: underline dotted; text-underline-offset: 0.15em; }
+.pet-title-form { display: flex; align-items: center; pointer-events: auto; }
+.pet-title-field { display: inline-grid; min-width: 1em; box-shadow: 0 1px 0 currentColor; }
+.pet-title-field::after { content: attr(data-value) "\200b"; grid-area: 1 / 1; visibility: hidden; white-space: pre; }
+.pet-title-field input {
   grid-area: 1 / 1;
   width: 100%;
   min-width: 0;
@@ -1374,24 +1323,23 @@ img[src*="/notoemoji/"],
   border: 0;
   background: none;
   color: inherit;
-  caret-color: #fff;
   font: inherit;
   letter-spacing: inherit;
-  text-align: center;
+  text-shadow: inherit;
   outline: none;
 }
-.pet-nickname-field input[aria-invalid] { color: #ff6b6b; }
-
-.pet-nickname-form button {
+.pet-title-field input[aria-invalid] { color: #ff6b6b; }
+.pet-title-form button {
   flex: none;
-  width: 1.3em;
-  height: 1.3em;
+  width: 1.2em;
+  height: 1.2em;
+  margin-left: 0.3em;
   background: none;
   color: var(--color-money-bright);
   filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 1px #000);
   cursor: pointer;
 }
-.pet-nickname-form button svg { width: 100%; height: 100%; }
+.pet-title-form button svg { width: 100%; height: 100%; }
 
 .pet-detail-card .pet-scene-luck { gap: 0.6cqw; }
 .pet-detail-card .pet-scene-luck svg { width: max(16px, 5cqw); height: max(16px, 5cqw); }
@@ -1411,12 +1359,12 @@ img[src*="/notoemoji/"],
   display: grid;
   grid-template-columns: repeat(2, auto);
   align-content: center;
-  gap: 0.45em 0.7em;
+  gap: 0.25em 0.45em;
   transition: scale 0.15s ease;
-  font-size: min(10cqw, 28cqh, calc(96cqw / (var(--chars) * 1.16 + 3.4)));
+  font-size: 10cqw;
   font-weight: 800;
   line-height: 1;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
 }
 
 .pet-collectible[data-frame="shadow"] .pet-care-prices { translate: -5% 0; }
@@ -1428,13 +1376,13 @@ img[src*="/notoemoji/"],
 .pet-care-prices > span {
   display: flex;
   align-items: center;
-  gap: 0.25em;
+  gap: 0.15em;
 }
 
 .pet-care-prices svg {
   flex: none;
-  width: 1.1em;
-  height: 1.1em;
+  width: 1em;
+  height: 1em;
   stroke-width: 2.6;
 }
 
@@ -1534,6 +1482,8 @@ img[src*="/notoemoji/"],
 .pet-raise-full .pet-scene-luck span { font-size: 1em; }
 
 .pet-raise-full .pet-raise-xp { height: 4cqw; }
+.pet-raise-full .pet-raise-xp-wrap { --xp-floor: 14cqw; }
+.pet-raise-full .pet-raise-age { font-size: 3.4cqw; }
 .pet-raise-full .pet-raise-xp > span { font-size: 2.3cqw; }
 
 .pet-full-close {

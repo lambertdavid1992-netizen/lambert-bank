@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { petFullName } from "@/lib/pets";
+import { petAgeName, petFullName } from "@/lib/pets";
 import { VariationBar } from "@/components/PetCollectionArt";
 import { petLevelProgress, petStageFootBetween, petStageFootTop } from "@/lib/petStageFit";
 
@@ -18,7 +18,7 @@ export function CareXpBar({ count, total, className = "", muted = false }: { cou
 }
 
 function xpTop(foot: number) {
-  return `min(calc(100% - var(--xp-floor, 3rem)), calc(${(foot * 100).toFixed(2)}% + var(--xp-gap, 0.75rem)))`;
+  return `min(calc(100% - var(--xp-floor, 4rem)), calc(${(foot * 100).toFixed(2)}% + var(--xp-gap, 0.75rem)))`;
 }
 
 export function PetRaiseXp({
@@ -49,10 +49,11 @@ export function PetRaiseXp({
   return (
     <span
       ref={barRef}
-      className="pointer-events-none absolute left-1/2 z-10 flex w-[42%] -translate-x-1/2 flex-col whitespace-nowrap"
+      className="pet-raise-xp-wrap pointer-events-none absolute left-1/2 z-10 flex w-[42%] -translate-x-1/2 flex-col whitespace-nowrap"
       style={{ top: xpTop(petStageFootTop(from ?? stage)) }}
     >
       <CareXpBar count={count} total={total} className="pet-raise-xp w-full shadow-sm" />
+      <span className="pet-raise-age mt-1 self-center text-[11px] font-black leading-none text-white [filter:drop-shadow(0_0_1px_#000)_drop-shadow(0_0_2px_#000)_drop-shadow(0_1px_2px_#000)]">{petAgeName(stage)}</span>
     </span>
   );
 }

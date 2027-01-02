@@ -1,22 +1,37 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { fetchTradeCards, useLiveCards } from "@/lib/petCards";
+import { createClient } from "@/lib/supabase/client";
 import { createPortal } from "react-dom";
-import { PetTradeFace, petCopyLabel } from "@/components/PetCollectionArt";
+import { PetTradeFace } from "@/components/PetCollectionArt";
 import { armSounds, playEffect } from "@/lib/sfx";
-import { petNicknameLabel, petLook, type PetTradeItem } from "@/lib/pets";
+import { PET_DAYS_LABEL, formatPetDays, petTradeCards, petTradeCount } from "@/lib/petGrowth";
+import { petLook, type PetTradeItem } from "@/lib/pets";
 import { holdPetPagePlay } from "@/lib/petPlayHold";
 
 const SPARKS = ["#fde68a", "#fbbf24", "#86efac", "#7dd3fc", "#ffffff", "#fb7185"];
 
-export function PetOpenShow({ items, onDone }: { items: PetTradeItem[]; onDone: () => void }) {
-  const ordered = useMemo(
-    () => [...items].sort((a, b) => a.pet_no - b.pet_no || a.variation - b.variation),
-    [items]
-  );
+export function PetOpenShow({ tradeId, items, onDone }: { tradeId: string; items: PetTradeItem[]; onDone: () => void }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [start] = useState(items);
+  const [loaded, setLoaded] = useState(() => petTradeCards(start));
+  const ordered = useLiveCards(loaded);
+  const [failed, setFailed] = useState(false);
+  const total = failed ? loaded.length : petTradeCount(start);
   const [index, setIndex] = useState(0);
-  const current = ordered[index];
-  const shown = current ? petLook(current.pet_no, current.variation) : null;
+  const current = ordered[Math.min(index, ordered.length - 1)];
+  const have = loaded.length;
+  useEffect(() => {
+    if (have >= total || index < have - 3) return;
+    let alive = true;
+    fetchTradeCards(supabase, tradeId, start, have).then(
+      (page) => alive && setLoaded((cards) => (cards.length === have ? [...cards, ...page.cards] : cards)),
+      () => alive && setFailed(true),
+    );
+    return () => { alive = false; };
+  }, [supabase, tradeId, start, have, total, index]);
+  const shown = current ? petLook(current.petNo, current.variation) : null;
   const pet = shown?.pet ?? null;
   const look = shown?.variation ?? null;
 
@@ -68,24 +83,27 @@ export function PetOpenShow({ items, onDone }: { items: PetTradeItem[]; onDone: 
       </div>
         <div className="pet-detail-stage relative w-full">
           <div
-            key={`${current.pet_no}-${current.variation}-${index}`}
+            key={`${current.petNo}-${current.variation}-${index}`}
             className="mx-auto w-[min(100cqw,75cqh)] shrink-0"
             style={{ animation: "pet-open-pop 900ms ease-out both" }}
           >
-            <PetTradeFace nickname={petNicknameLabel(current.nicknames)} petNo={current.pet_no} variation={current.variation} copies={current.copies} points={current.points} large count={false} />
+            <PetTradeFace card={current} large />
           </div>
         </div>
-          <p className="relative text-sm font-bold text-white">{(current.nicknames?.length ?? 0) > 1 && `${current.nicknames?.join(", ")} · `}{petCopyLabel(current.copies)}, {index + 1} of {ordered.length}</p>
+          <p className="relative text-sm font-bold text-white">{PET_DAYS_LABEL}: {formatPetDays(current.days)} · {index + 1} of {total}</p>
           <button
             type="button"
             onClick={() => {
-              if (index + 1 >= ordered.length) onDone();
-              else setIndex((value) => value + 1);
+              if (index + 1 >= total) onDone();
+              else if (index + 1 < ordered.length) setIndex((value) => value + 1);
             }}
             className="relative w-full max-w-md shrink-0 cursor-pointer rounded bg-brand py-2.5 text-sm font-bold text-gray-900"
           >
-            {index + 1 >= ordered.length ? "Done" : "Next pet"}
+            {index + 1 >= total ? "Done" : "Next pet"}
           </button>
+          {total - index > 2 && (
+            <button type="button" onClick={onDone} className="relative shrink-0 cursor-pointer px-3 py-1 text-xs font-bold text-white">Skip all</button>
+          )}
       </div>
     </div>,
     document.body

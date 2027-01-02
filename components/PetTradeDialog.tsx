@@ -1,22 +1,13 @@
 "use client";
 
-import { Multiplier } from "@/components/Multiplier";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { PetBonusWarning } from "@/components/PetBonusWarning";
 import RecipientLookup from "@/components/RecipientLookup";
-import { CARD_WINDOW_MAIN, PetCardWindow } from "@/components/PetCardWindow";
-import { PetTradeFace } from "@/components/PetCollectionArt";
-import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
+import { PetCardPicker, PetCardReview, PetCardTotals, usePetCardPick } from "@/components/PetCardPicker";
+import { CARD_WINDOW_MAIN, CARD_WINDOW_PLAIN, PetCardWindow } from "@/components/PetCardWindow";
 import { openSiteNotice } from "@/components/SiteNotice";
-import { createClient } from "@/lib/supabase/client";
-import { formatRetail } from "@/lib/money";
-import { petPickItems, petPickRows, type PetPickRow, formatCarePoints, normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
+import { formatPetValue } from "@/lib/petGrowth";
 import { paymentIdPrefix } from "@/lib/search";
-import { utcStamp } from "@/lib/utc";
-import { holdPetPagePlay } from "@/lib/petPlayHold";
-
-function stamp() {
-  return utcStamp();
-}
 
 function dollarsToCents(value: string) {
   const cleaned = value.replace(/[^0-9.]/g, "");
@@ -49,8 +40,6 @@ export function PetTradeHandIcon({ className }: { className?: string }) {
   );
 }
 
-type OwnedPet = PetPickRow;
-
 export function PetTradeDialog({
   viewer,
   recipient,
@@ -70,52 +59,18 @@ export function PetTradeDialog({
   onClose: () => void;
   onSent?: (recipient: string) => void;
 }) {
-  const supabase = useMemo(() => createClient(), []);
+  const pick = usePetCardPick(petNo, variation, card);
   const priceRef = useRef<HTMLInputElement>(null);
   const [to, setTo] = useState(recipient || "");
   const [salePrice, setSalePrice] = useState("");
-  const [owned, setOwned] = useState<OwnedPet[]>([]);
-  const [qty, setQty] = useState<Record<string, number>>({});
   const [step, setStep] = useState<"pets" | "price">("pets");
   const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const [belowRetail, setBelowRetail] = useState(false);
-  const [detail, setDetail] = useState<PetDetailView | null>(null);
   const social = Boolean(roomId);
-
-  useEffect(() => holdPetPagePlay(), []);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const { data, error } = await supabase.rpc("deez_pet_state");
-      if (!alive || error) return;
-      const state = normalizePetEconomy(data);
-      const rows = petPickRows(state.collection, petNo && variation ? { petNo, variation, card } : undefined);
-      setOwned(rows);
-      setLoaded(true);
-      if (petNo && variation) setQty({ [`${petNo}-${variation}`]: 1 });
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [supabase, petNo, variation, card]);
-
-  const onlyOne = Boolean(petNo && variation);
-  const selected = owned
-    .map((row) => ({ ...row, take: Math.min(row.copies, Math.max(0, qty[row.key] || 0)) }))
-    .filter((row) => row.take > 0);
-  const selectedCount = selected.reduce((sum, row) => sum + row.take, 0);
-  const retailCents = selected.reduce((sum, row) => sum + petRaiseCostCents(row.petNo, row.variation) * row.take, 0);
-  const retailMultiplier = selected.reduce((sum, row) => sum + petVariationTotal(row.petNo, row.variation) * row.take, 0);
-
-  const setTake = (row: OwnedPet, next: number) => {
-    const key = row.key;
-    setQty((current) => ({ ...current, [key]: Math.max(0, Math.min(row.copies, next)) }));
-  };
+  const warning = <PetBonusWarning sets={pick.lost} action="Trading" />;
 
   const send = async (allowBelow = false) => {
-    if (busy || selectedCount < 1) return;
+    if (busy || !pick.ids.length) return;
     const target = paymentIdPrefix(recipient || to);
     const cents = dollarsToCents(salePrice);
     if (!social && !target) {
@@ -127,16 +82,15 @@ export function PetTradeDialog({
       priceRef.current?.reportValidity();
       return;
     }
-    if (!allowBelow && cents < retailCents) {
+    if (!allowBelow && cents < pick.cents) {
       setBelowRetail(true);
       return;
     }
     setBusy(true);
-    const { data, error } = await supabase.rpc("deez_offer_pet_trade_items", {
+    const { data, error } = await pick.supabase.rpc("deez_offer_pet_trade_cards", {
       p_recipient: social ? "" : target,
-      p_items: petPickItems(selected),
+      p_cards: pick.ids,
       p_cents: cents,
-      p_timestamp_str: stamp(),
       p_room_id: roomId || null,
     });
     setBusy(false);
@@ -191,7 +145,7 @@ export function PetTradeDialog({
             <div className="h-1 bg-brand" />
             <div className="space-y-3 p-5">
               <p className="text-xs font-medium leading-relaxed text-gray-700">
-                These pets have a total value of {formatRetail(retailCents)}. Your trading price is below that value.
+                These pets have a total value of {formatPetValue(pick.cents)}. Your trading price is below that value.
               </p>
               <button
                 type="button"
@@ -212,149 +166,59 @@ export function PetTradeDialog({
         </div>
       );
 
+  const action = step === "pets" ? (
+    <button type="button" disabled={!pick.ids.length} onClick={() => setStep("price")} className={CARD_WINDOW_MAIN}>Proceed</button>
+  ) : (
+    <button type="button" disabled={busy} onClick={() => void send()} className={CARD_WINDOW_MAIN}>Send trade</button>
+  );
+
   if (petNo && variation) {
-    const one = owned[0];
     return (
       <PetCardWindow
         title={step === "pets" ? "Trade pet" : "Trading price"}
         petNo={petNo}
         variation={variation}
-        nickname={one?.nickname}
-        copies={one?.copies ?? 0}
-        take={selectedCount}
-        loaded={loaded}
+        card={pick.one}
+        loaded={pick.loaded}
         valueLabel="Retail value"
         busy={busy}
-        onTake={step === "pets" && one && !one.nickname ? (next) => setTake(one, next) : undefined}
         onClose={onClose}
         onBack={step === "price" ? () => setStep("pets") : undefined}
-        action={step === "pets" ? (
-          <button type="button" disabled={selectedCount < 1} onClick={() => setStep("price")} className={CARD_WINDOW_MAIN}>Proceed</button>
-        ) : (
-          <button type="button" disabled={busy} onClick={() => void send()} className={CARD_WINDOW_MAIN}>Send trade</button>
-        )}
+        action={action}
         extra={belowRetailWarning}
       >
         {step === "price" && priceForm}
+        {step === "price" && warning}
       </PetCardWindow>
     );
   }
 
   return (
     <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
-      <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
-        <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
-          <h3 className="text-base font-bold text-white">{step === "pets" ? (onlyOne ? "Trade pet" : "Trade pets") : "Trading price"}</h3>
-          <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
-            ✕
-          </button>
-        </div>
-        <div className="h-1 bg-brand" />
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
-          {step === "pets" ? (
-            <>
-              <p className="text-xs font-medium leading-relaxed text-gray-700">
-                {onlyOne ? "Choose how many to trade." : "Choose the pets and how many to trade."} {selectedCount} selected.
-              </p>
-              <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(9rem,45%),12rem))] gap-3">
-                {owned.map((row) => {
-                  const take = qty[row.key] || 0;
-                  return (
-                    <div key={row.key} className={`min-w-0 rounded-xl border-2 bg-white p-1 ${take > 0 ? "border-brand" : "border-transparent"}`}>
-                      <button
-                        type="button"
-                        className="block w-full cursor-pointer text-left"
-                        onClick={() => setDetail({
-                          trade: true,
-                          nickname: row.nickname,
-                          petNo: row.petNo,
-                          variation: row.variation,
-                          age: 11,
-                          copies: take > 0 ? take : row.copies,
-                          points: take > 0 && row.copies > 0 ? (row.points / row.copies) * take : row.points,
-                        })}
-                      >
-                        <PetTradeFace nickname={row.nickname} petNo={row.petNo} variation={row.variation} copies={take > 0 ? take : row.copies} points={take > 0 && row.copies > 0 ? (row.points / row.copies) * take : row.points} />
-                      </button>
-                      <div className="flex items-center justify-between gap-1 bg-white px-2 py-1.5">
-                        <button type="button" aria-label="Fewer pets" className="h-7 w-7 cursor-pointer rounded bg-slate-100 text-sm font-black" onClick={() => setTake(row, take - 1)}>-</button>
-                        <span className="text-xs font-black">{take}</span>
-                        <button type="button" aria-label="More pets" className="h-7 w-7 cursor-pointer rounded bg-slate-100 text-sm font-black" onClick={() => setTake(row, take + 1)}>+</button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              {owned.length === 0 && <p className="text-xs font-bold text-gray-500">No collected pets to trade.</p>}
-            </>
-          ) : (
-            <>
-              <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(9rem,45%),12rem))] gap-3">
-                {selected.map((row) => (
-                  <div key={row.key} className="min-w-0">
-                    <button
-                      type="button"
-                      className="block w-full cursor-pointer text-left"
-                      onClick={() => setDetail({
-                          trade: true,
-                          nickname: row.nickname,
-                        petNo: row.petNo,
-                        variation: row.variation,
-                        age: 11,
-                        copies: row.take,
-                        points: row.copies > 0 ? (row.points / row.copies) * row.take : 0,
-                      })}
-                    >
-                      <PetTradeFace
-                        nickname={row.nickname}
-                        petNo={row.petNo}
-                        variation={row.variation}
-                        copies={row.take}
-                        points={row.copies > 0 ? (row.points / row.copies) * row.take : 0}
-                      />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-800">
-                <p className="text-money">Value: {formatRetail(retailCents)}</p>
-                <p className="text-blue-600">Multiplier: <Multiplier value={formatCarePoints(retailMultiplier)} /></p>
-              </div>
-              {priceForm}
-            </>
-          )}
-        </div>
-        <div className="shrink-0 space-y-2 border-t border-gray-200 bg-white p-4">
-          {step === "pets" ? (
-            <button
-              type="button"
-              disabled={selectedCount < 1}
-              onClick={() => setStep("price")}
-              className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
-            >
-              Proceed
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void send()}
-                className="w-full cursor-pointer rounded bg-brand py-2 text-xs font-bold text-gray-900 shadow hover:bg-brand-hover disabled:opacity-60"
-              >
-                Send trade
-              </button>
-              <button type="button" disabled={busy} onClick={() => setStep("pets")} className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800">
-                Back
-              </button>
-            </>
-          )}
-          <button type="button" disabled={busy} onClick={onClose} className="w-full cursor-pointer rounded bg-slate-100 py-2 text-xs font-bold text-gray-800">
-            Cancel
-          </button>
+      <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
+        <h3 className="text-base font-bold text-white">{step === "pets" ? "Trade pets" : "Trading price"}</h3>
+        <button type="button" aria-label="Close" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">✕</button>
+      </div>
+      <div className="h-1 bg-brand" />
+      <div key={step} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+        {step === "pets" ? (
+          <PetCardPicker pick={pick} empty="No collected pets to trade." />
+        ) : (
+          <>
+            {priceForm}
+            <PetCardReview pick={pick} />
+          </>
+        )}
+      </div>
+      <div className="shrink-0 space-y-2 border-t border-gray-200 bg-white p-4">
+        {step === "price" && warning}
+        <PetCardTotals pick={pick} label="Total value" />
+        {action}
+        <div className="flex gap-2">
+          {step === "price" && <button type="button" disabled={busy} onClick={() => setStep("pets")} className={CARD_WINDOW_PLAIN}>Back</button>}
+          <button type="button" disabled={busy} onClick={onClose} className={CARD_WINDOW_PLAIN}>Cancel</button>
         </div>
       </div>
-      {detail && <PetDetailDialog pet={detail} onClose={() => setDetail(null)} />}
       {belowRetailWarning}
     </div>
   );

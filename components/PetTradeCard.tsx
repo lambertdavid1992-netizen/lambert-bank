@@ -1,27 +1,32 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { fetchTradeCards, syncPetClock, useLiveCards, usePetCardList } from "@/lib/petCards";
 import { createPortal } from "react-dom";
 import Handle, { atName } from "@/components/AdminBadge";
-import { PetTradeFace, petCopyLabel } from "@/components/PetCollectionArt";
+import { PetTradeFace } from "@/components/PetCollectionArt";
 import { preloadPetLevelFilm } from "@/components/PetLevelFilm";
-import { petRaiseTitle, petNicknameLabel, type PetTradeItem, petLook, petNameOnlyLabel, petRaiseCostCents, petVariationTotal, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
-import { formatMoney, formatRetail } from "@/lib/money";
+import { type PetTradeItem, petLook, petNameOnlyLabel, petVariationTotal, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
+import { formatMoney } from "@/lib/money";
+import { formatPetValue, petCardNames, petTradeCards, petTradeCount, petTradeValue, type PetCard } from "@/lib/petGrowth";
 import { PetOpenShow } from "@/components/PetOpenShow";
-import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
+import { PetDetailDialog, petCardDetail, type PetDetailView } from "@/components/PetDetailDialog";
 import { createClient } from "@/lib/supabase/client";
 import { aimDebit, showDebit } from "@/lib/replyCharge";
 import { armSounds } from "@/lib/sfx";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { utcStamp } from "@/lib/utc";
 
-function PetTradeOfferArt({ petNo, variation, copies, points, nickname }: { nickname?: string; petNo: number; variation: number; copies: number; points: number }) {
+const SHOWN_CARDS = 6;
+
+function PetTradeOfferArt({ card }: { card: PetCard }) {
+  const { petNo, variation } = card;
   const variationName = petLook(petNo, variation)?.variation.name;
   useEffect(() => {
     if (!variationName) return;
     preloadPetLevelFilm({ variation: variationName, petNo, end: true });
   }, [variationName, petNo]);
-  return <PetTradeFace nickname={nickname} petNo={petNo} variation={variation} copies={copies} points={points} count={false} layer="page" />;
+  return <PetTradeFace card={card} layer="page" />;
 }
 
 const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
@@ -53,28 +58,38 @@ export function PetTradeCard({
   fallbackVariation?: number;
   onOpened?: () => void;
 }) {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [trade, setTrade] = useState<PetTradeState | null>(null);
   const [busy, setBusy] = useState(false);
   const [showOpen, setShowOpen] = useState(false);
   const [detail, setDetail] = useState<PetDetailView | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const mine = (viewer || "").toLowerCase() === (sender || "").toLowerCase();
   const buyer = trade?.recipient || recipient;
   const openSale = Boolean(trade?.room_id) && !buyer;
   const cents = trade?.cents ?? fallbackCents;
   const status = trade?.status ?? "offered";
   const canAccept = status === "offered" && !mine && (openSale || (buyer || "").toLowerCase() === (viewer || "").toLowerCase());
-  const items: PetTradeItem[] = trade
+  const items: PetTradeItem[] = useMemo(() => trade
     ? petTradeItems(trade)
     : fallbackPetNo && fallbackVariation
       ? [{ pet_no: fallbackPetNo, variation: fallbackVariation, copies: 1, points: petVariationTotal(fallbackPetNo, fallbackVariation), pet_name: petNameOnlyLabel(fallbackName), variation_name: "" }]
-      : [];
+      : [], [trade, fallbackPetNo, fallbackVariation, fallbackName]);
+  const firstCards = useMemo(() => petTradeCards(items).slice(0, SHOWN_CARDS), [items]);
+  const preview = useLiveCards(firstCards);
+  const count = petTradeCount(items);
+  const loadAll = useCallback((offset: number) => fetchTradeCards(supabase, tradeId, items, offset), [supabase, tradeId, items]);
+  const all = usePetCardList(showAll ? loadAll : null);
+  const cards = showAll && all.cards.length ? all.cards : preview;
 
   const load = async () => {
     const { data, error } = await supabase.rpc("deez_pet_trade", { p_id: tradeId });
     if (error) return;
     const next = normalizePetTrade(data);
-    if (next) setTrade(next);
+    if (next) {
+      syncPetClock(next.now);
+      setTrade(next);
+    }
   };
 
   useEffect(() => {
@@ -103,42 +118,36 @@ export function PetTradeCard({
 
   // Chat bubbles shrink to fit, and the cards have no width of their own.
   const card = `${wide ? "w-full" : "w-[17rem] max-w-full"} block rounded-2xl border border-amber-300 bg-white px-3 py-2 text-center text-xs text-gray-900`;
-  const totalValue = items.reduce((sum, item) => sum + petRaiseCostCents(item.pet_no, item.variation) * Math.max(0, item.copies), 0);
+  const totalValue = petTradeValue(items);
 
   return (
     <div className={card}>
       <p className="font-black">Pet trade</p>
-      <div className={`mx-auto mt-2 grid gap-2 ${items.length > 1 ? "max-w-[24.5rem] grid-cols-2" : "max-w-[12rem] grid-cols-1"}`}>
-        {items.map((item) => {
-          const look = petLook(item.pet_no, item.variation);
-          const petName = petNameOnlyLabel(item.pet_name || look?.pet.name || fallbackName);
-          const variationName = look?.variation.name ?? "";
-          return (
-            <div key={`${item.pet_no}-${item.variation}`} className="min-w-0 text-center">
-              <button
-                type="button"
-                aria-label={petRaiseTitle(variationName, petName, 11)}
-                className="block w-full cursor-pointer text-left"
-                onClick={() => setDetail({
-                  petNo: item.pet_no,
-                  variation: item.variation,
-                  age: 11,
-                  copies: item.copies,
-                  points: item.points,
-                  trade: true,
-                  nickname: petNicknameLabel(item.nicknames),
-                  names: item.nicknames?.join(", "),
-                })}
-              >
-                <PetTradeOfferArt nickname={petNicknameLabel(item.nicknames)} petNo={item.pet_no} variation={item.variation} copies={item.copies} points={item.points} />
-              </button>
-              <p className="mt-1 text-[10px] font-black text-gray-900">{petCopyLabel(item.copies)}</p>
-            </div>
-          );
-        })}
+      <div className={`mx-auto mt-2 grid gap-2 ${count > 1 ? "max-w-[24.5rem] grid-cols-2" : "max-w-[12rem] grid-cols-1"}`}>
+        {cards.map((one) => (
+          <button
+            key={one.id}
+            type="button"
+            aria-label={one.nickname || petCardNames(one.petNo, one.variation).full}
+            className="block w-full min-w-0 cursor-pointer text-left"
+            onClick={() => setDetail(petCardDetail(one))}
+          >
+            <PetTradeOfferArt card={one} />
+          </button>
+        ))}
       </div>
+      {showAll && all.ready && all.cards.length < all.total && (
+        <button type="button" disabled={all.more} onClick={(event) => { event.stopPropagation(); void all.loadMore(); }} className="mr-2 mt-2 cursor-pointer rounded bg-slate-100 px-3 py-1 text-[10px] font-bold text-gray-800">
+          Show more ({all.total - all.cards.length} left)
+        </button>
+      )}
+      {count > SHOWN_CARDS && (
+        <button type="button" onClick={(event) => { event.stopPropagation(); setShowAll(!showAll); }} className="mt-2 cursor-pointer rounded bg-slate-100 px-3 py-1 text-[10px] font-bold text-gray-800">
+          {showAll ? "Show fewer" : `Show all ${count} pets`}
+        </button>
+      )}
       {items.length === 0 && <p className="mt-1 font-bold">{petNameOnlyLabel(fallbackName)}</p>}
-      {items.length > 0 && <p className="mt-2 text-[10px] font-black text-money">Total value: {formatRetail(totalValue)}</p>}
+      {items.length > 0 && <p className="mt-2 text-[10px] font-black text-money">Total value: {formatPetValue(totalValue)}</p>}
       <p className="mt-2 text-[10px] font-bold text-scarlet">{mine ? "Trading price" : "Asking price"}: {formatMoney(cents)}</p>
       <p className="mt-0.5 text-[10px] text-gray-600">
         {mine ? "From you" : <>From <Handle name={sender} /></>}
@@ -160,7 +169,10 @@ export function PetTradeCard({
                 }
                 showDebit(cents);
                 const next = normalizePetTrade(data);
-                if (next) setTrade(next);
+                if (next) {
+      syncPetClock(next.now);
+      setTrade(next);
+    }
                 window.dispatchEvent(new CustomEvent("deez-paid"));
               });
             }}
@@ -253,7 +265,7 @@ export function PetTradeCard({
         <p className="mt-2 text-[10px] font-bold text-money">{mine ? `${atName(buyer)} opened this trade.` : (buyer || "").toLowerCase() === (viewer || "").toLowerCase() ? "These pets are in your collections." : `${atName(buyer)} bought these pets.`}</p>
       )}
       {status === "cancelled" && <p className="mt-2 text-[10px] font-bold text-gray-500">This trade was cancelled.</p>}
-      {showOpen && items.length > 0 && <PetOpenShow items={items} onDone={() => setShowOpen(false)} />}
+      {showOpen && items.length > 0 && <PetOpenShow tradeId={tradeId} items={items} onDone={() => setShowOpen(false)} />}
       {detail && createPortal(
         // Keep clicks in the window from reaching the chat bubble behind it.
         <div className="contents" onClick={stop} onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onPointerCancel={stop} onContextMenu={stop}>

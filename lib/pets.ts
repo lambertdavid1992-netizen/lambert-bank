@@ -190,13 +190,20 @@ export function petVariationLabel(name: string) {
   return name === "Violet" ? "Shadow" : name;
 }
 
+const MYSTERY_NAMES = "(?:Abygail|Skye|Elysha|Timmy|Darleya)";
+
+function withMystery(text: string) {
+  return text.replace(new RegExp(`(?<!Mystery )\\b(${MYSTERY_NAMES})\\b(?:\\s-\\s${PET_VARIATION_LABEL})?`, "g"), "Mystery $1");
+}
+
 /** Stored pet text still says Secret; players see Ultimate. */
 export function petShownText(text: string) {
-  return String(text || "").replace(/\bSecret\b/g, "Ultimate").replace(/\bRainbow\b/g, "OP");
+  return withMystery(String(text || "").replace(/\bSecret\b/g, "Ultimate").replace(/\bRainbow\b/g, "OP"));
 }
 
 /** Variation name shown to players. The five variation merge pets all show as Mystery. */
 export function petShownVariation(petNo: number, variation: string) {
+  if (isKingPet(petNo, PET_MERGE_VARIATION)) return "Royal";
   return isRowPet(petNo, PET_MERGE_VARIATION) ? "Mystery" : petVariationLabel(variation);
 }
 
@@ -209,11 +216,14 @@ function petStoredName(petNo: number, name: string) {
 export function petFullName(variation: string, name: string) {
   const shown = petVariationLabel(variation);
   if (!name) return shown;
+  const bare = name.replace(/^Mystery /, "");
+  if (MERGE_PETS.slice(0, 5).some((pet) => pet.name === bare)) return `Mystery ${bare}`;
+  if (shown === "King" || shown === "Royal") return name;
   return shown === "OP" && name.startsWith("OP") ? name : `${shown} ${name}`;
 }
 
 export function petNameOnlyLabel(value: string) {
-  return String(value || "").replace(new RegExp(`\\s-\\s${PET_VARIATION_LABEL}(?=\\s·|$)`, "g"), "");
+  return withMystery(String(value || "").replace(new RegExp(`\\s-\\s${PET_VARIATION_LABEL}(?=\\s·|$)`, "g"), ""));
 }
 
 export function petLook(petNo: number, variation: number): { pet: PetKind; variation: PetVariation } | null {
@@ -341,23 +351,34 @@ export function petAllRowRaiseCostCents() {
   return total;
 }
 
-export function petMergeCostCents(petNo: number, variation = PET_SECRET_VARIATION) {
-  if (petNo === PET_KING_NO || isKingPet(petNo, variation)) return petAllRowRaiseCostCents();
-  if (petNo === PET_OP_NO || isOpPet(petNo, variation)) return petAllSecretRaiseCostCents();
-  if (isRowPet(petNo, variation)) return (petRowRaiseCostCents(rowVariationForPet(petNo)) * 3) / 4;
-  if (isSecretPet(petNo, variation) || (petNo >= 1 && petNo <= PETS.length && variation === PET_SECRET_VARIATION)) {
-    return (petKindRaiseCostCents(petNo) * 5) / 8;
-  }
+/** The cards one merge uses. Matches deez_pet_recipe. */
+export function petRecipe(petNo: number, variation: number): { petNo: number; variation: number }[] {
+  if (isSecretPet(petNo, variation)) return Array.from({ length: PET_VARIATION_COUNT }, (_, i) => ({ petNo, variation: i + 1 }));
+  if (isOpPet(petNo, variation)) return PETS.map((_, i) => ({ petNo: i + 1, variation: PET_SECRET_VARIATION }));
+  if (isRowPet(petNo, variation)) return PETS.map((_, i) => ({ petNo: i + 1, variation: rowVariationForPet(petNo) }));
+  if (isKingPet(petNo, variation)) return Array.from({ length: PET_VARIATION_COUNT }, (_, i) => ({ petNo: rowPetNo(i + 1), variation: PET_MERGE_VARIATION }));
+  return [];
+}
+
+/** Base value of the cards that go into a merge. */
+export function petPartsCents(petNo: number, variation: number) {
+  if (isKingPet(petNo, variation)) return petAllRowRaiseCostCents();
+  if (isOpPet(petNo, variation)) return petAllSecretRaiseCostCents();
+  if (isRowPet(petNo, variation)) return petRowRaiseCostCents(rowVariationForPet(petNo));
+  if (isSecretPet(petNo, variation)) return petKindRaiseCostCents(petNo);
   return 0;
 }
 
+/** Merging is free. Raising costs exactly the value it adds. */
 export function petTrainCostCents(petNo: number, variation: number) {
-  if (isKingPet(petNo, variation) || isOpPet(petNo, variation)) return petMergeCostCents(petNo, variation);
-  return isSpecialPet(petNo, variation) ? petMergeCostCents(petNo, variation) : normalRaiseCostCents(petNo, variation);
+  return petRaiseCostCents(petNo, variation) - petPartsCents(petNo, variation);
 }
 
+/** Base value of a fully raised pet. */
 export function petRaiseCostCents(petNo: number, variation: number) {
-  if (isSpecialPet(petNo, variation)) return petMergeCostCents(petNo, variation) + petTrainCostCents(petNo, variation);
+  if (isKingPet(petNo, variation) || isOpPet(petNo, variation)) return petPartsCents(petNo, variation) * 2;
+  if (isRowPet(petNo, variation)) return (petPartsCents(petNo, variation) * 3) / 2;
+  if (isSecretPet(petNo, variation)) return (petPartsCents(petNo, variation) * 5) / 4;
   return normalRaiseCostCents(petNo, variation);
 }
 
@@ -408,8 +429,7 @@ function splitPaidCents(total: number, clickNo: number) {
 
 export function petCarePriceCents(petNo: number, variation: number, age: number, clicksDone: number, raiseClicksDone = 0) {
   if (isSpecialPet(petNo, variation)) {
-    const oldEach = Math.floor(petTrainCostCents(petNo, variation) / 200);
-    return splitPaidCents(oldEach * 200, Math.max(0, raiseClicksDone) + 1);
+    return splitPaidCents(petTrainCostCents(petNo, variation), Math.max(0, raiseClicksDone) + 1);
   }
   const slot = petRaiseSlot(petNo, variation);
   const step = Math.max(1, Math.min(CARE_STEPS, petCareClicksBefore(age) + Math.max(0, clicksDone) + 1));
@@ -540,8 +560,17 @@ export function nextPetName(petNo: number) {
   return PETS[petNo]?.name ?? null;
 }
 
+/** Base multiplier of the cards that go into a merge. */
+export function petPartsPoints(petNo: number, variation: number) {
+  if (isKingPet(petNo, variation)) return petAllRowMultiplier();
+  if (isOpPet(petNo, variation)) return petAllSecretMultiplier();
+  if (isRowPet(petNo, variation)) return petRowMultiplier(rowVariationForPet(petNo));
+  if (isSecretPet(petNo, variation)) return petKindMultiplier(petNo);
+  return 0;
+}
+
 export function petClickPoints(petNo: number, variation: number, age: number) {
-  return (petVariationTotal(petNo, variation) * (Math.max(0, age) + 1)) / PET_POINT_SPAN;
+  return ((petVariationTotal(petNo, variation) - petPartsPoints(petNo, variation)) * (Math.max(0, age) + 1)) / PET_POINT_SPAN;
 }
 
 export function formatCarePoints(value: number) {
@@ -569,13 +598,44 @@ export type PetRaiseState = {
   rebirth_count: number;
   luck_bonus: number;
   nickname?: string;
+  cents?: number;
+  carried_points?: number;
+  carried_cents?: number;
 };
 
-export type PetCardCopy = { id: number; nickname: string };
+/** Where a pet's multiplier and value come from. The server works these out. */
+export type PetWorth = {
+  base_points: number;
+  carried_points: number;
+  grown_points: number;
+  points: number;
+  base_cents: number;
+  carried_cents: number;
+  grown_cents: number;
+  cents: number;
+};
+
+/** born is in seconds; 0 means the numbers are a fixed snapshot. */
+export type PetCardCopy = PetWorth & { id: number; nickname: string; days: number; born: number; rate: number; unseen?: boolean };
+
+/** A brand-new card, used for previews and for trades made before cards were tracked. */
+export function petBaseCard(petNo: number, variation: number, id = 0, nickname = ""): PetCardCopy {
+  const points = petVariationTotal(petNo, variation);
+  const cents = petRaiseCostCents(petNo, variation);
+  return { id, nickname, days: 0, born: 0, rate: 0, base_points: points, carried_points: 0, grown_points: 0, points, base_cents: cents, carried_cents: 0, grown_cents: 0, cents };
+}
+
+export function normalizePetCard(card: Partial<PetCardCopy>, petNo: number, variation: number): PetCardCopy {
+  const next = petBaseCard(petNo, variation, Number(card.id) || 0, String(card.nickname || ""));
+  if (card.cents === undefined) return next;
+  for (const key of Object.keys(next) as (keyof PetCardCopy)[]) {
+    if (key !== "nickname" && key !== "unseen") next[key] = Number(card[key]) || 0;
+  }
+  next.unseen = Boolean(card.unseen);
+  return next;
+}
 
 export type PetCollectionState = {
-  /** Each copy, oldest first. */
-  cards?: PetCardCopy[];
   pet_no: number;
   variation: number;
   copies: number;
@@ -590,6 +650,11 @@ export type PetTradeItem = {
   pet_name: string;
   variation_name: string;
   nicknames?: string[];
+  /** Only the first few cards of a trade arrive with it. */
+  cards?: PetCardCopy[];
+  /** False for trades made before cards were tracked. */
+  tracked?: boolean;
+  cents?: number;
 };
 
 export type PetTradeState = {
@@ -605,6 +670,7 @@ export type PetTradeState = {
   pet_name: string;
   variation_name: string;
   items: PetTradeItem[];
+  now?: number;
 };
 
 export function petRaiseTitle(variation: string, name: string, age: number) {
@@ -615,47 +681,6 @@ export function petRaiseTitle(variation: string, name: string, age: number) {
 export function petNicknameLabel(names?: string[]) {
   if (!names?.length) return "";
   return names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
-}
-
-export type PetPickRow = { key: string; petNo: number; variation: number; copies: number; points: number; cards: number[]; nickname: string };
-
-/** Rows to sell or trade. Each named pet gets its own row so the right copy is chosen. */
-export function petPickRows(collection: PetCollectionState[], only?: { petNo: number; variation: number; card?: number }): PetPickRow[] {
-  const rows: PetPickRow[] = [];
-  for (const row of collection) {
-    if (row.copies < 1 || (only && (row.pet_no !== only.petNo || row.variation !== only.variation))) continue;
-    const base = { petNo: row.pet_no, variation: row.variation };
-    const key = `${row.pet_no}-${row.variation}`;
-    const cards = row.cards ?? [];
-    const named = cards.filter((card) => card.nickname);
-    if (only) {
-      const one = named.find((card) => card.id === only.card);
-      if (one) rows.push({ ...base, key, copies: 1, points: row.points / row.copies, cards: [one.id], nickname: one.nickname });
-      else if (!named.length) rows.push({ ...base, key, copies: row.copies, points: row.points, cards: [], nickname: "" });
-      else {
-        const plain = cards.filter((card) => !card.nickname).map((card) => card.id).reverse();
-        if (plain.length) rows.push({ ...base, key, copies: plain.length, points: (row.points / row.copies) * plain.length, cards: plain, nickname: "" });
-      }
-      continue;
-    }
-    const plain = row.copies - named.length;
-    if (plain > 0) rows.push({ ...base, key, copies: plain, points: (row.points / row.copies) * plain, cards: [], nickname: "" });
-    for (const card of named) rows.push({ ...base, key: `${key}-${card.id}`, copies: 1, points: row.points / row.copies, cards: [card.id], nickname: card.nickname });
-  }
-  return rows.sort((a, b) => a.petNo - b.petNo || a.variation - b.variation);
-}
-
-/** The server takes one entry per pet and variation. */
-export function petPickItems(rows: (PetPickRow & { take: number })[]) {
-  const items = new Map<string, { pet_no: number; variation: number; copies: number; cards: number[] }>();
-  for (const row of rows) {
-    const key = `${row.petNo}-${row.variation}`;
-    const item = items.get(key) ?? { pet_no: row.petNo, variation: row.variation, copies: 0, cards: [] };
-    item.copies += row.take;
-    item.cards.push(...row.cards.slice(0, row.take));
-    items.set(key, item);
-  }
-  return [...items.values()];
 }
 
 export function petTradeItems(trade: Pick<PetTradeState, "items" | "pet_no" | "variation" | "points" | "pet_name" | "variation_name">): PetTradeItem[] {
@@ -679,6 +704,9 @@ export type PetEconomyState = {
   care_points: number;
   pending_cents: number;
   checkpoint_seconds: number;
+  /** Multiplier points gained per year. */
+  growth_rate: number;
+  now: number;
   balance_cents: number;
   rehatch_count: number;
   raise: PetRaiseState | null;
@@ -694,7 +722,55 @@ export function petRehatchPriceCents(used: number) {
 }
 
 export function petCollectionBonusCents(petNo: number) {
-  return Math.max(1, petNo) * 1000000;
+  return PET_SET_BONUSES.find((set) => set.id === petNo)?.cents ?? Math.max(1, petNo) * 1000000;
+}
+
+export type PetBonusSet = { id: number; name: string; cents: number; cards: { petNo: number; variationNo: number }[] };
+
+const bonusCards = (variations: number[]) =>
+  PETS.flatMap((_, i) => variations.map((variationNo) => ({ petNo: i + 1, variationNo })));
+const mysteryCards = MERGE_PETS.slice(0, 5).map((_, i) => ({ petNo: rowPetNo(i + 1), variationNo: PET_MERGE_VARIATION }));
+
+/** Ids and amounts match deez_claim_pet_collection. */
+export const PET_SET_BONUSES: PetBonusSet[] = [
+  { id: 101, name: "Ultimate set", cents: 80000000, cards: bonusCards([PET_SECRET_VARIATION]) },
+  { id: 102, name: "Mystery set", cents: 100000000, cards: mysteryCards },
+  {
+    id: 103,
+    name: "All cards set",
+    cents: 600000000,
+    cards: [
+      ...bonusCards([1, 2, 3, 4, 5, PET_SECRET_VARIATION]),
+      ...mysteryCards,
+      { petNo: PET_OP_NO, variationNo: PET_OP_VARIATION },
+      { petNo: PET_KING_NO, variationNo: PET_MERGE_VARIATION },
+    ],
+  },
+];
+
+/** Unclaimed bonuses that are complete now and would be broken up by giving away these cards. */
+export function petLostBonuses(
+  collection: { pet_no: number; variation: number; copies: number }[],
+  claimed: number[],
+  taken: { pet_no: number; variation: number; copies: number }[],
+): PetBonusSet[] {
+  const held = new Map(collection.map((row) => [`${row.pet_no}-${row.variation}`, row.copies]));
+  const gone = new Map<string, number>();
+  for (const row of taken) gone.set(`${row.pet_no}-${row.variation}`, (gone.get(`${row.pet_no}-${row.variation}`) ?? 0) + row.copies);
+  const sets: PetBonusSet[] = [
+    ...PETS.map((pet, i) => ({
+      id: i + 1,
+      name: pet.name,
+      cents: petCollectionBonusCents(i + 1),
+      cards: Array.from({ length: PET_VARIATION_COUNT }, (_, v) => ({ petNo: i + 1, variationNo: v + 1 })),
+    })),
+    ...PET_SET_BONUSES,
+  ];
+  return sets.filter((set) => {
+    if (claimed.includes(set.id)) return false;
+    const keys = set.cards.map((card) => `${card.petNo}-${card.variationNo}`);
+    return keys.every((key) => (held.get(key) ?? 0) > 0) && keys.some((key) => (held.get(key) ?? 0) - (gone.get(key) ?? 0) < 1);
+  });
 }
 
 export function parsePetTradeMessage(content: string): { id: string; pet_no: number; variation: number; cents: number; name: string } | null {
@@ -721,6 +797,9 @@ export function normalizePetTrade(value: unknown): PetTradeState | null {
           pet_name: petStoredName(Number(next.pet_no) || 0, String(next.pet_name || "")),
           variation_name: petVariationLabel(String(next.variation_name || "")),
           nicknames: Array.isArray(next.nicknames) ? next.nicknames.map(String).filter(Boolean) : [],
+        cards: Array.isArray(next.cards) ? next.cards.map((card) => normalizePetCard(card, Number(next.pet_no) || 0, Number(next.variation) || 0)) : [],
+          tracked: Boolean(next.tracked),
+          cents: Number(next.cents) || 0,
         };
       }).filter((item) => item.pet_no > 0 && item.variation > 0)
     : [];
@@ -737,6 +816,7 @@ export function normalizePetTrade(value: unknown): PetTradeState | null {
     pet_name: petStoredName(Number(row.pet_no) || 0, String(row.pet_name || "")),
     variation_name: petVariationLabel(String(row.variation_name || "")),
     items,
+    now: Number(row.now) || 0,
   };
   return { ...trade, items: petTradeItems(trade) };
 }
@@ -751,9 +831,11 @@ export function normalizePetEconomy(value: unknown): PetEconomyState {
     care_points: Number(row.care_points) || 0,
     pending_cents: Number(row.pending_cents) || 0,
     checkpoint_seconds: Number(row.checkpoint_seconds) || 0,
+    growth_rate: Number(row.growth_rate) || 0,
+    now: Number(row.now) || 0,
     balance_cents: Number(row.balance_cents) || 0,
     rehatch_count: Math.max(0, Math.floor(Number(row.rehatch_count) || 0)),
-    claimed: claimed.map((item) => Number(item) || 0).filter((item) => item >= 1 && item <= PETS.length),
+    claimed: claimed.map((item) => Number(item) || 0).filter((item) => (item >= 1 && item <= PETS.length) || PET_SET_BONUSES.some((set) => set.id === item)),
     trades: trades.map((item) => normalizePetTrade(item)).filter((item): item is PetTradeState => Boolean(item)),
     raise: raise
       ? {
@@ -769,6 +851,9 @@ export function normalizePetEconomy(value: unknown): PetEconomyState {
           rebirth_count: Math.max(0, Math.floor(Number(raise.rebirth_count) || 0)),
           luck_bonus: Math.max(0, Math.floor(Number(raise.luck_bonus) || 0)),
           nickname: String(raise.nickname || ""),
+          cents: Number(raise.cents) || 0,
+          carried_points: Number(raise.carried_points) || 0,
+          carried_cents: Number(raise.carried_cents) || 0,
         }
       : null,
     collection: collection.map((item) => ({
@@ -776,7 +861,6 @@ export function normalizePetEconomy(value: unknown): PetEconomyState {
       variation: Number(item.variation) || 0,
       copies: Number(item.copies) || 0,
       points: Number(item.points) || 0,
-      cards: Array.isArray(item.cards) ? item.cards.map((card) => ({ id: Number(card.id) || 0, nickname: String(card.nickname || "") })) : [],
     })),
   };
 }

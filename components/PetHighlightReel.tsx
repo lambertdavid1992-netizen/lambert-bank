@@ -7,7 +7,7 @@ import { PetLevelFilm } from "@/components/PetLevelFilm";
 import { petHighlightClips, type PetHighlightClip } from "@/lib/petHighlight";
 import { preloadPetFilm } from "@/lib/petFilm";
 import { petStageSrc } from "@/lib/petStageFit";
-import { petLook, petShownVariation } from "@/lib/pets";
+import { petLook, petShownVariation, petFullName } from "@/lib/pets";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { holdPetPagePlay } from "@/lib/petPlayHold";
 import { lockPageScroll } from "@/lib/scrollLock";
@@ -170,7 +170,7 @@ export function PetHighlightReel({
       <div className="flex h-full w-full flex-col overflow-hidden bg-black">
         <div className="flex shrink-0 items-center justify-between bg-black px-4 py-3 text-white">
           <h3 className="text-base font-bold">
-            {look.pet.name} {petShownVariation(petNo, look.variation.name) === "OP" ? "" : `${petShownVariation(petNo, look.variation.name)} `}highlights
+            {petFullName(petShownVariation(petNo, look.variation.name), look.pet.name)} highlights
           </h3>
           <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white" aria-label="Close highlights">
             ✕
