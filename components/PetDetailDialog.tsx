@@ -5,8 +5,9 @@ import { PetAura } from "@/components/PetAura";
 import { petFinaleSound } from "@/components/PetFeedFilm";
 import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
+import { holdPetOverlayPlay, holdPetPagePlay } from "@/lib/petPlayHold";
 import { VariationBadge } from "@/components/PetCollectionArt";
-import { PetAgeLabel } from "@/components/PetAgeLabel";
+import { PetAgeLabel, PetSceneAge } from "@/components/PetAgeLabel";
 import { PetRaiseBar, PetRaiseXp } from "@/components/PetRaiseDesign";
 import { PET_CARE_LABEL } from "@/components/PetCareIcon";
 import { formatRetail } from "@/lib/money";
@@ -70,6 +71,15 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
   const stopFilmSound = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    const releasePage = holdPetPagePlay();
+    const releaseOverlay = holdPetOverlayPlay();
+    return () => {
+      releasePage();
+      releaseOverlay();
+    };
+  }, []);
+
+  useEffect(() => {
     if (finale) {
       preloadEffect(petFinaleSound(pet.petNo));
       const look = petLook(pet.petNo, pet.variation);
@@ -115,7 +125,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
           <div className="mx-auto w-full max-w-[20rem] overflow-hidden rounded-lg border border-gray-200">
             {raiseDesign && <PetRaiseBar name={look.pet.name} variation={look.variation.name} age={pet.age} />}
             <div className="relative isolate aspect-square overflow-hidden bg-black">
-              <PetAura variation={look.variation.name} age={pet.age} petNo={pet.petNo} hidePet={finale && filmReady && !filmDone} />
+              <PetAura variation={look.variation.name} age={pet.age} petNo={pet.petNo} hidePet={finale && filmReady && !filmDone} playLayer="front" />
               {finale && !filmDone && (
                 <PetLevelFilm
                   variation={look.variation.name}
@@ -135,6 +145,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                 />
               )}
               {raising && <PetRaiseXp stage={pet.age} count={levelDone} total={levelClicks} />}
+              {raiseDesign && <PetSceneAge age={pet.age} named />}
               {!raiseDesign && (
                 <span className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
                   <VariationBadge name={unnamed ? "" : look.pet.name} variation={look.variation.name} large />
@@ -163,7 +174,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
             <StatRow label="Sex" value={look.pet.sex === "female" ? "Female" : "Male"} />
             <StatRow label="Money multiplier" value={`x${formatCarePoints(multiplier)}`} valueClass="text-blue-600" />
             {!raising && <StatRow label="In collections" value={`${pet.copies} ${pet.copies === 1 ? "pet" : "pets"}`} />}
-            {!raising && <StatRow label="Fully raised value" value={formatRetail(each)} valueClass="text-money" />}
+            {!raising && <StatRow label="Retail value" value={formatRetail(each)} valueClass="text-money" />}
             {!special && <StatRow label="Chance to hatch" value={formatHatchChance(petHatchChance(pet.petNo, pet.variation))} />}
             {raising && (
               <>
@@ -173,7 +184,7 @@ export function PetDetailDialog({ pet, onClose }: { pet: PetDetailView; onClose:
                 <StatRow label={PET_CARE_LABEL.feed} value={`${Math.min(raising.feed, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
                 <StatRow label={PET_CARE_LABEL.play} value={`${Math.min(raising.play, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
                 <StatRow label={PET_CARE_LABEL.train} value={`${Math.min(raising.train, petCareClicksNeeded(pet.age))}/${petCareClicksNeeded(pet.age)}`} />
-                <StatRow label="Retail Value (Fully Raised)" value={formatRetail(each)} valueClass="text-money" />
+                <StatRow label="Retail value" value={formatRetail(each)} valueClass="text-money" />
               </>
             )}
           </div>

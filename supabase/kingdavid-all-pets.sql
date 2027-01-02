@@ -1,12 +1,11 @@
--- Give KingDavid at least one copy of every pet, including secrets and OP.
--- Existing extra copies stay. Safe to run again.
+-- Give KingDavid exactly one copy of every pet card (73 total),
+-- including secrets, OP, mystery pets and King David. Safe to run again.
 
 do $$
 declare
   king text;
   v_pet integer;
   v_variation integer;
-  unit numeric;
   old_points numeric;
   new_points numeric;
 begin
@@ -15,31 +14,18 @@ begin
     raise exception 'KingDavid profile not found.';
   end if;
 
+  perform public.deez_pet_settle(king);
   select coalesce(sum(points), 0) into old_points from public.pet_collection where username = king;
 
-  for v_pet in 1..10 loop
-    for v_variation in 1..6 loop
-      unit := public.deez_pet_total(v_pet, v_variation);
+  for v_pet in 1..18 loop
+    for v_variation in 1..(case when v_pet <= 11 then 6 else 1 end) loop
       insert into public.pet_collection (username, pet_no, variation, copies, points)
-      values (king, v_pet, v_variation, 1, unit)
+      values (king, v_pet, v_variation, 1, public.deez_pet_total(v_pet, v_variation))
       on conflict (username, pet_no, variation) do update
-        set copies = greatest(public.pet_collection.copies, 1),
-            points = case
-              when public.pet_collection.copies < 1 then excluded.points
-              else public.pet_collection.points
-            end;
+        set copies = 1,
+            points = excluded.points;
     end loop;
   end loop;
-
-  unit := public.deez_pet_total(11, 1);
-  insert into public.pet_collection (username, pet_no, variation, copies, points)
-  values (king, 11, 1, 1, unit)
-  on conflict (username, pet_no, variation) do update
-    set copies = greatest(public.pet_collection.copies, 1),
-        points = case
-          when public.pet_collection.copies < 1 then excluded.points
-          else public.pet_collection.points
-        end;
 
   select coalesce(sum(points), 0) into new_points from public.pet_collection where username = king;
   update public.profiles

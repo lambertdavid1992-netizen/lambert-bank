@@ -101,6 +101,21 @@ const LEVEL_SOUND: Record<number, string> = {
   10: "/sfx/pet-legendary-level.wav",
 };
 
+const IDLE_SOUND: Record<number, string> = {
+  0: "/sfx/pet-hatchling-idle.wav",
+  1: "/sfx/pet-newborn-idle.wav",
+  2: "/sfx/pet-infant-idle.wav",
+  3: "/sfx/pet-juvenile-idle.wav",
+  4: "/sfx/pet-adolescent-idle.wav",
+  5: "/sfx/pet-young-idle.wav",
+  6: "/sfx/pet-adult-idle.wav",
+  7: "/sfx/pet-elder-idle.wav",
+  8: "/sfx/pet-ancient-idle.wav",
+  9: "/sfx/pet-archaic-idle.wav",
+  10: "/sfx/pet-legendary-idle.wav",
+  11: "/sfx/pet-apocalyptic-idle.wav",
+};
+
 const CARE_FILE: Record<string, string> = {
   Nature: "nature",
   Aqua: "aqua",
@@ -158,6 +173,10 @@ export function petFinaleSound(petNo = 1) {
 
 export function petHatchSound(petNo = 1) {
   return petSfx("/sfx/pet-hatch-film.wav", petNo);
+}
+
+export function petIdleSound(age: number, petNo = 1) {
+  return petSfx(IDLE_SOUND[age] ?? IDLE_SOUND[0], petNo);
 }
 
 export function petCareSound(kind: PetCareFilmKind, age: number, petNo = 1) {

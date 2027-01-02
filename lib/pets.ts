@@ -86,7 +86,7 @@ const PET_NAMES = [
   "Ember",
   "Nimble",
   "Bramble",
-  "Moko",
+  "Roku",
   "Luna",
 ] as const;
 
@@ -104,7 +104,7 @@ const PET_SEX = [
   "female",
 ] as const;
 
-const VARIATION_NAMES = ["Nature", "Aqua", "Violet", "Inferno", "Volt"] as const;
+const VARIATION_NAMES = ["Nature", "Aqua", "Shadow", "Inferno", "Volt"] as const;
 
 function variationsFor(petId: string): PetVariation[] {
   return VARIATION_NAMES.map((name, index) => {
@@ -138,7 +138,7 @@ export const OP_PET: PetKind = {
 export const MERGE_PETS: PetKind[] = [
   { id: "pet-13", name: "Abygail", sex: "female", variations: [{ id: "pet-13-1", name: "Nature", image: "" }] },
   { id: "pet-14", name: "Skye", sex: "female", variations: [{ id: "pet-14-1", name: "Aqua", image: "" }] },
-  { id: "pet-15", name: "Elysha", sex: "female", variations: [{ id: "pet-15-1", name: "Violet", image: "" }] },
+  { id: "pet-15", name: "Elysha", sex: "female", variations: [{ id: "pet-15-1", name: "Shadow", image: "" }] },
   { id: "pet-16", name: "Timmy", sex: "male", variations: [{ id: "pet-16-1", name: "Inferno", image: "" }] },
   { id: "pet-17", name: "Darleya", sex: "female", variations: [{ id: "pet-17-1", name: "Volt", image: "" }] },
   { id: "pet-18", name: "King David", sex: "male", variations: [{ id: "pet-18-1", name: "King", image: "" }] },
@@ -183,6 +183,10 @@ export function rowPetNo(variation: number) {
 }
 
 const PET_VARIATION_LABEL = "(?:Nature|Aqua|Shadow|Violet|Inferno|Volt|Secret|Rainbow|King)";
+
+export function petVariationLabel(name: string) {
+  return name === "Violet" ? "Shadow" : name;
+}
 
 export function petNameOnlyLabel(value: string) {
   return String(value || "").replace(new RegExp(`\\s-\\s${PET_VARIATION_LABEL}(?=\\s·|$)`, "g"), "");
@@ -573,7 +577,9 @@ export type PetTradeState = {
 
 export function petTradeItems(trade: Pick<PetTradeState, "items" | "pet_no" | "variation" | "points" | "pet_name" | "variation_name">): PetTradeItem[] {
   if (trade.items?.length) {
-    return [...trade.items].sort((a, b) => a.pet_no - b.pet_no || a.variation - b.variation);
+    return [...trade.items]
+      .map((item) => ({ ...item, variation_name: petVariationLabel(item.variation_name) }))
+      .sort((a, b) => a.pet_no - b.pet_no || a.variation - b.variation);
   }
   if (!trade.pet_no || !trade.variation) return [];
   return [{
@@ -582,7 +588,7 @@ export function petTradeItems(trade: Pick<PetTradeState, "items" | "pet_no" | "v
     copies: 1,
     points: trade.points,
     pet_name: trade.pet_name,
-    variation_name: trade.variation_name,
+    variation_name: petVariationLabel(trade.variation_name),
   }];
 }
 
@@ -630,7 +636,7 @@ export function normalizePetTrade(value: unknown): PetTradeState | null {
           copies: Math.max(1, Math.floor(Number(next.copies) || 1)),
           points: Number(next.points) || 0,
           pet_name: String(next.pet_name || ""),
-          variation_name: String(next.variation_name || ""),
+          variation_name: petVariationLabel(String(next.variation_name || "")),
         };
       }).filter((item) => item.pet_no > 0 && item.variation > 0)
     : [];
@@ -645,7 +651,7 @@ export function normalizePetTrade(value: unknown): PetTradeState | null {
     cents: Number(row.cents) || 0,
     status,
     pet_name: String(row.pet_name || ""),
-    variation_name: String(row.variation_name || ""),
+    variation_name: petVariationLabel(String(row.variation_name || "")),
     items,
   };
   return { ...trade, items: petTradeItems(trade) };

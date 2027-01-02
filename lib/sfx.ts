@@ -285,7 +285,7 @@ function startBuffer(
 export function followEffect(
   video: HTMLVideoElement | null,
   url: string,
-  options?: { volume?: number; rate?: number; maxMs?: number; onEnded?: () => void }
+  options?: { volume?: number; rate?: number; maxMs?: number; onEnded?: () => void; loop?: boolean }
 ) {
   if (!video) {
     void playEffect(url, options);
@@ -294,6 +294,8 @@ export function followEffect(
   let handle: Playing | null = null;
   let stopped = false;
   let started = false;
+  let lastTime = video.currentTime || 0;
+  const looping = Boolean(options?.loop);
 
   const start = () => {
     if (stopped || started) return;
@@ -308,16 +310,48 @@ export function followEffect(
     });
   };
 
+  const restart = () => {
+    handle?.stop();
+    handle = null;
+    started = false;
+    if (!video.paused && !video.ended) start();
+  };
+
   const onPlaying = () => {
     if (!started) start();
     else handle?.resume(video.currentTime);
   };
   const onWaiting = () => handle?.pause();
-  const onEnded = () => handle?.stop();
+  const onEnded = () => {
+    if (looping) restart();
+    else handle?.stop();
+  };
+  const onSeeked = () => {
+    if (!looping || !handle) return;
+    const time = video.currentTime || 0;
+    const jumped = Math.abs(time - lastTime) > 0.25 || time < 0.05;
+    lastTime = time;
+    if (!jumped) return;
+    if (video.paused || video.ended) {
+      handle.pause();
+      return;
+    }
+    handle.pause();
+    handle.resume(time);
+  };
+  const onTimeUpdate = () => {
+    const time = video.currentTime || 0;
+    if (looping && time + 0.35 < lastTime) restart();
+    lastTime = time;
+  };
 
   video.addEventListener("playing", onPlaying);
   video.addEventListener("waiting", onWaiting);
   video.addEventListener("ended", onEnded);
+  if (looping) {
+    video.addEventListener("seeked", onSeeked);
+    video.addEventListener("timeupdate", onTimeUpdate);
+  }
   if (!video.paused && !video.ended) onPlaying();
 
   return () => {
@@ -326,6 +360,8 @@ export function followEffect(
     video.removeEventListener("playing", onPlaying);
     video.removeEventListener("waiting", onWaiting);
     video.removeEventListener("ended", onEnded);
+    video.removeEventListener("seeked", onSeeked);
+    video.removeEventListener("timeupdate", onTimeUpdate);
   };
 }
 

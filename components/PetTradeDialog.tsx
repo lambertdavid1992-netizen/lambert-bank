@@ -10,6 +10,7 @@ import { formatRetail } from "@/lib/money";
 import { formatCarePoints, normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
 import { paymentIdPrefix } from "@/lib/search";
 import { utcStamp } from "@/lib/utc";
+import { holdPetPagePlay } from "@/lib/petPlayHold";
 
 function stamp() {
   return utcStamp();
@@ -77,14 +78,18 @@ export function PetTradeDialog({
   const [detail, setDetail] = useState<PetDetailView | null>(null);
   const social = Boolean(roomId);
 
+  useEffect(() => holdPetPagePlay(), []);
+
   useEffect(() => {
     let alive = true;
     (async () => {
       const { data, error } = await supabase.rpc("deez_pet_state");
       if (!alive || error) return;
       const state = normalizePetEconomy(data);
+      const onlyOne = Boolean(petNo && variation);
       const rows = state.collection
         .filter((row) => row.copies > 0)
+        .filter((row) => !onlyOne || (row.pet_no === petNo && row.variation === variation))
         .map((row) => ({ petNo: row.pet_no, variation: row.variation, copies: row.copies, points: row.points }))
         .sort((a, b) => a.petNo - b.petNo || a.variation - b.variation);
       setOwned(rows);
@@ -95,6 +100,7 @@ export function PetTradeDialog({
     };
   }, [supabase, petNo, variation]);
 
+  const onlyOne = Boolean(petNo && variation);
   const selected = owned
     .map((row) => ({ ...row, take: Math.min(row.copies, Math.max(0, qty[`${row.petNo}-${row.variation}`] || 0)) }))
     .filter((row) => row.take > 0);
@@ -147,7 +153,7 @@ export function PetTradeDialog({
     <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
       <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
         <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
-          <h3 className="text-base font-bold text-white">{step === "pets" ? "Trade pet" : "Selling price"}</h3>
+          <h3 className="text-base font-bold text-white">{step === "pets" ? (onlyOne ? "Trade pet" : "Trade pets") : "Selling price"}</h3>
           <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
             ✕
           </button>
@@ -157,7 +163,7 @@ export function PetTradeDialog({
           {step === "pets" ? (
             <>
               <p className="text-xs font-medium leading-relaxed text-gray-700">
-                Choose the pets and how many to trade. {selectedCount} selected.
+                {onlyOne ? "Choose how many to trade." : "Choose the pets and how many to trade."} {selectedCount} selected.
               </p>
               <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
                 {owned.map((row) => {

@@ -9,6 +9,7 @@ import { preloadPetFilm } from "@/lib/petFilm";
 import { petStageSrc } from "@/lib/petStageFit";
 import { petLook } from "@/lib/pets";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
+import { holdPetPagePlay } from "@/lib/petPlayHold";
 
 function ReelClip({
   clip,
@@ -96,6 +97,8 @@ export function PetHighlightReel({
   const waiting = useRef(false);
   const clip = clips[index] ?? null;
   const upcoming = clips[index + 1] ?? null;
+
+  useEffect(() => holdPetPagePlay(), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -186,6 +189,7 @@ export function PetHighlightReel({
             hidePet
             eggScene={hatch}
             instantScene
+            playLayer="front"
             advance={advance}
           />
           <ReelClip
@@ -231,19 +235,19 @@ export function PetHighlightReel({
   );
 }
 
-export function PetReelButton({ onClick }: { onClick: () => void }) {
+export function PetReelButton({ onClick, label = "Play highlights reel", className = "text-white" }: { onClick: () => void; label?: string; className?: string }) {
   return (
     <button
       type="button"
-      aria-label="Play highlights reel"
-      title="Highlights reel"
+      aria-label={label}
+      title={label}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
         onClick();
       }}
       onPointerDown={(event) => event.stopPropagation()}
-      className="absolute left-1 top-1/2 z-10 flex h-4 w-4 -translate-y-1/2 cursor-pointer items-center justify-center rounded-[3px] bg-black/80 text-white"
+      className={`relative z-10 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center ${className}`}
     >
       <svg viewBox="0 0 16 16" className="h-3 w-3" fill="currentColor" aria-hidden="true">
         <path d="M2.2 3.2h2.1v9.6H2.2zm9.5 0h2.1v9.6h-2.1zM6.1 4.1 12 8 6.1 11.9z" />

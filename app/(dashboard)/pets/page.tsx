@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   petCareClicksNeeded,
   petRaiseClicksDone,
   MERGE_PETS,
-  OP_PET,
   PETS,
   PET_KING_NO,
   PET_MERGE_VARIATION,
@@ -16,10 +16,7 @@ import {
   isSpecialPet,
   nextPetName,
   normalizePetEconomy,
-  ownsKingRecipe,
-  ownsOpRecipe,
-  ownsRowRecipe,
-  ownsSecretRecipe,
+  PET_VARIATION_COUNT,
   rowPetNo,
   petCarePriceCents,
   petCollectionBonusCents,
@@ -29,11 +26,11 @@ import {
   petRebirthOdds,
   petRehatchPriceCents,
   petVariationTotal,
-  secretVariationFor,
   variationNumber,
   publishPetEconomy,
   type CareActionId,
   type PetEconomyState,
+  petRaiseCostCents,
   type PetKind,
   type PetRaiseState,
   type PetVariation,
@@ -46,20 +43,19 @@ import { aimDebit, showDebit } from "@/lib/replyCharge";
 import { armSounds, followEffect, preloadEffect } from "@/lib/sfx";
 import { openCreditNotice, openSiteNotice } from "@/components/SiteNotice";
 import { PET_CARE_LABEL, PetCareGlyph, type PetCareAction } from "@/components/PetCareIcon";
-import { ActionMenu } from "@/components/ActionMenu";
 import { MiniMessenger } from "@/components/ReplyChat";
 import { PetTradeCard } from "@/components/PetTradeCard";
 import { PetTradeDialog } from "@/components/PetTradeDialog";
-import { COLLECTION_BAR_HEIGHT, PetCollectionArt, VariationBadge, variationInk } from "@/components/PetCollectionArt";
+import { CollectionCard, PetCollectionArt, VariationBadge } from "@/components/PetCollectionArt";
 import { CareXpBar, PetRaiseBar, PetRaiseXp } from "@/components/PetRaiseDesign";
 import { PetAura } from "@/components/PetAura";
-import { PetPawIcon, PetTradeHandIcon } from "@/components/PetTradeDialog";
+import { PetTradeHandIcon } from "@/components/PetTradeDialog";
 import { PetSellDialog } from "@/components/PetSellDialog";
 import { HatchFilm } from "@/components/PetHatchFilm";
 import { hasPetCareFilm, PetFeedFilm, petCareSound, petFinaleSound, petHatchSound, petLevelSound, type PetCareFilmKind } from "@/components/PetFeedFilm";
 import { PetLevelFilm, preloadPetLevelFilm } from "@/components/PetLevelFilm";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
-import { PetAgeLabel } from "@/components/PetAgeLabel";
+import { PetAgeLabel, PetSceneAge } from "@/components/PetAgeLabel";
 import { PetHighlightReel, PetReelButton } from "@/components/PetHighlightReel";
 import { petStageSrc } from "@/lib/petStageFit";
 
@@ -121,28 +117,25 @@ function PawIcon({ className }: { className?: string }) {
 const PETS_TABS = [
   { id: "raising", label: "Raising pet" },
   { id: "collections", label: "Collections" },
+  { id: "bonus", label: "Bonus" },
   { id: "trades", label: "Trades" },
 ] as const;
 
 type PetsTab = (typeof PETS_TABS)[number]["id"];
 type TradeSide = "sent" | "received";
 
-function petsTabFromSearch(search: string): PetsTab {
-  const tab = new URLSearchParams(search).get("tab");
-  return tab === "collections" || tab === "trades" ? tab : "raising";
+function petsQuery(search: { tab?: string | string[]; side?: string | string[] }) {
+  const tabValue = Array.isArray(search.tab) ? search.tab[0] : search.tab;
+  const sideValue = Array.isArray(search.side) ? search.side[0] : search.side;
+  const tab: PetsTab = tabValue === "collections" || tabValue === "bonus" || tabValue === "trades" ? tabValue : "raising";
+  const side: TradeSide = sideValue === "received" ? "received" : "sent";
+  return { tab, side };
 }
 
-function tradeSideFromSearch(search: string): TradeSide {
-  return new URLSearchParams(search).get("side") === "received" ? "received" : "sent";
-}
-
-function writePetsTab(tab: PetsTab, side: TradeSide) {
-  const url = new URL(window.location.href);
-  if (tab === "raising") url.searchParams.delete("tab");
-  else url.searchParams.set("tab", tab);
-  if (tab === "trades" && side === "received") url.searchParams.set("side", "received");
-  else url.searchParams.delete("side");
-  window.history.replaceState(window.history.state, "", url);
+function petsHref(tab: PetsTab, side: TradeSide) {
+  if (tab === "trades" && side === "received") return "/pets?tab=trades&side=received";
+  if (tab === "raising") return "/pets";
+  return `/pets?tab=${tab}`;
 }
 
 const CARE_ACTIONS: PetCareAction[] = ["water", "feed", "play", "train"];
@@ -288,6 +281,7 @@ function RaiseArt({
           />
         )}
         <PetRaiseXp stage={sceneAge} count={levelDone} total={levelClicks} advance={advance} />
+        <PetSceneAge age={sceneAge} named />
         {!special && (
           <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 text-brand">
             <ShamrockIcon className="h-4 w-4" />
@@ -312,23 +306,306 @@ function CollectionArt({
   variation,
   copies,
   points,
+  still = false,
+  focus = false,
+  value = true,
 }: {
   pet: PetKind;
   variation: PetVariation;
   copies: number;
   points: number;
+  still?: boolean;
+  focus?: boolean;
+  value?: boolean;
 }) {
   const owned = copies > 0;
   if (owned) {
-    return <PetCollectionArt petNo={petNumber(pet.id)} variation={variationNumber(variation.id)} copies={copies} points={points} menu />;
+    return <PetCollectionArt petNo={petNumber(pet.id)} variation={variationNumber(variation.id)} copies={copies} points={points} menu still={still} focus={focus} value={value} />;
   }
   return (
-    <div className="bg-white text-center">
-      <div className={COLLECTION_BAR_HEIGHT} />
-      <div className="relative flex aspect-square flex-col items-center justify-center overflow-hidden bg-slate-200 text-slate-500">
-        <span className="text-4xl font-black leading-none">?</span>
-      </div>
-      <p className="px-1.5 py-1 text-[10px] font-black text-gray-500">&nbsp;</p>
+    <CollectionCard petNo={petNumber(pet.id)} variationNo={variationNumber(variation.id)} variation={variation.name} name="" tier="common">
+      <span className="text-4xl font-black leading-none text-slate-200">?</span>
+    </CollectionCard>
+  );
+}
+
+const DECK_ORDER_KEY = "deez-pet-deck-order";
+
+type CollectionDeckCard = {
+  id: string;
+  pet: PetKind;
+  variation: PetVariation;
+  petNo: number;
+  variationNo: number;
+  copies: number;
+  points: number;
+};
+
+type MergeAsk = { kind: "secret"; petNo: number } | { kind: "op" } | { kind: "row"; variation: number } | { kind: "king" };
+
+function deckCardId(petNo: number, variation: number, copy: number) {
+  return `${petNo}:${variation}:${copy}`;
+}
+
+function collectionCardIds(collection: { pet_no: number; variation: number; copies: number }[]) {
+  const ids: string[] = [];
+  for (const row of collection) {
+    const copies = Math.max(0, Math.floor(row.copies));
+    for (let copy = 0; copy < copies; copy += 1) ids.push(deckCardId(row.pet_no, row.variation, copy));
+  }
+  return ids;
+}
+
+function readDeckOrder(username: string) {
+  if (typeof window === "undefined" || !username) return [] as string[];
+  try {
+    const key = `${DECK_ORDER_KEY}:${username.toLowerCase()}`;
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const order = Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+    const flipKey = `${key}:front`;
+    if (!window.localStorage.getItem(flipKey)) {
+      const flipped = [...order].reverse();
+      window.localStorage.setItem(key, JSON.stringify(flipped));
+      window.localStorage.setItem(flipKey, "1");
+      return flipped;
+    }
+    return order;
+  } catch {
+    return [];
+  }
+}
+
+function moveDeckCard(order: string[], fromId: string, toId: string | null) {
+  if (!fromId || fromId === toId) return order;
+  const next = order.filter((id) => id !== fromId);
+  if (!toId) {
+    next.push(fromId);
+    return next;
+  }
+  const at = next.indexOf(toId);
+  if (at < 0) next.push(fromId);
+  else next.splice(at, 0, fromId);
+  return next;
+}
+
+function writeDeckOrder(username: string, order: string[]) {
+  if (typeof window === "undefined" || !username) return;
+  window.localStorage.setItem(`${DECK_ORDER_KEY}:${username.toLowerCase()}`, JSON.stringify(order));
+}
+
+function reconcileDeckOrder(order: string[], collection: { pet_no: number; variation: number; copies: number }[]) {
+  const allowed = collectionCardIds(collection);
+  const keep = new Set(allowed);
+  const next = order.filter((id) => keep.has(id));
+  const have = new Set(next);
+  const added = allowed.filter((id) => !have.has(id));
+  return [...added, ...next];
+}
+
+function sortDeckOnce(username: string, order: string[]) {
+  if (typeof window === "undefined" || username.toLowerCase() !== "kingdavid") return order;
+  const key = `${DECK_ORDER_KEY}:kingdavid:sorted`;
+  if (window.localStorage.getItem(key)) return order;
+  const parts = (id: string) => id.split(":").map(Number);
+  if (new Set(order.map((id) => parts(id).slice(0, 2).join(":"))).size < 73) return order;
+  window.localStorage.setItem(key, "1");
+  return [...order].sort((a, b) => {
+    const [petA, varA] = parts(a);
+    const [petB, varB] = parts(b);
+    return petRaiseCostCents(petA, varA) - petRaiseCostCents(petB, varB) || petA - petB || varA - varB;
+  });
+}
+
+function deckCardFromId(id: string, owned: Map<string, { copies: number; points: number }>): CollectionDeckCard | null {
+  const [petNoText, variationText] = id.split(":");
+  const petNo = Number(petNoText) || 0;
+  const variationNo = Number(variationText) || 0;
+  const look = petLook(petNo, variationNo);
+  const row = owned.get(`${petNo}-${variationNo}`);
+  if (!look || !row || row.copies < 1) return null;
+  return {
+    id,
+    pet: look.pet,
+    variation: look.variation,
+    petNo,
+    variationNo,
+    copies: row.copies,
+    points: row.copies > 0 ? row.points / row.copies : row.points,
+  };
+}
+
+function mergeRecipeCards(ask: MergeAsk): { petNo: number; variationNo: number }[] {
+  if (ask.kind === "secret") {
+    return Array.from({ length: PET_VARIATION_COUNT }, (_, index) => ({ petNo: ask.petNo, variationNo: index + 1 }));
+  }
+  if (ask.kind === "row") {
+    return PETS.map((_, index) => ({ petNo: index + 1, variationNo: ask.variation }));
+  }
+  if (ask.kind === "op") {
+    return PETS.map((_, index) => ({ petNo: index + 1, variationNo: PET_SECRET_VARIATION }));
+  }
+  return MERGE_PETS.slice(0, 5).map((pet) => ({ petNo: petNumber(pet.id), variationNo: PET_MERGE_VARIATION }));
+}
+
+function mergeRecipeTitle(ask: MergeAsk) {
+  if (ask.kind === "secret") return `${PETS[ask.petNo - 1]?.name ?? "Pet"} Secret`;
+  if (ask.kind === "row") return MERGE_PETS[ask.variation - 1]?.name ?? "Merge pet";
+  if (ask.kind === "op") return "OP Brimstone";
+  return "King David";
+}
+
+function mergeResultCard(ask: MergeAsk) {
+  if (ask.kind === "secret") return { petNo: ask.petNo, variationNo: PET_SECRET_VARIATION };
+  if (ask.kind === "row") return { petNo: rowPetNo(ask.variation), variationNo: PET_MERGE_VARIATION };
+  if (ask.kind === "op") return { petNo: PET_OP_NO, variationNo: PET_OP_VARIATION };
+  return { petNo: PET_KING_NO, variationNo: PET_MERGE_VARIATION };
+}
+
+function availableMerges(owned: Map<string, { copies: number; points: number }>) {
+  const asks: MergeAsk[] = [];
+  for (let petNo = 1; petNo <= PETS.length; petNo += 1) asks.push({ kind: "secret", petNo });
+  for (let variation = 1; variation <= PET_VARIATION_COUNT; variation += 1) asks.push({ kind: "row", variation });
+  asks.push({ kind: "op" }, { kind: "king" });
+  return asks.filter((ask) => mergeRecipeCards(ask).every((card) => (owned.get(`${card.petNo}-${card.variationNo}`)?.copies ?? 0) > 0));
+}
+
+function EmptyDeckCard() {
+  return (
+    <div className="w-[12rem]">
+      <CollectionCard petNo={1} variationNo={1} variation="Nature" name="" tier="common">
+        <span className="text-4xl font-black leading-none text-slate-200">?</span>
+      </CollectionCard>
+    </div>
+  );
+}
+
+function CollectionDeck({
+  cards,
+  onOpen,
+  onReel,
+  onSell,
+  onTrade,
+  onDragStart,
+  draggingId = null,
+  dropTargetId = null,
+  dragCard = null,
+}: {
+  cards: CollectionDeckCard[];
+  onOpen: (card: CollectionDeckCard) => void;
+  onReel: (card: CollectionDeckCard) => void;
+  onSell: (card: CollectionDeckCard) => void;
+  onTrade: (card: CollectionDeckCard) => void;
+  onDragStart: (card: CollectionDeckCard, x: number, y: number) => void;
+  draggingId?: string | null;
+  dropTargetId?: string | null;
+  dragCard?: CollectionDeckCard | null;
+}) {
+  const dragFrom = useRef<{ id: string; x: number; y: number } | null>(null);
+  const dragged = useRef(false);
+  const activeId = cards[0]?.id ?? null;
+
+  return (
+    <div className="pet-fan-deck">
+      {cards.length < 1 ? <EmptyDeckCard /> : cards.map((card, index) => {
+            const focused = card.id === activeId;
+            const dropTarget = Boolean(dropTargetId === card.id && draggingId && draggingId !== card.id);
+            return (
+              <div
+                key={card.id}
+                data-card-menu=""
+                data-deck-card={card.id}
+                className={`pet-fan-card select-none [-webkit-touch-callout:none]${focused ? " is-focus" : ""}${draggingId === card.id ? " is-dragging" : ""}${dropTarget ? " is-drop-target" : ""}`}
+                style={{
+                  zIndex: focused ? 100 : dropTarget ? 90 : cards.length - index,
+                }}
+              >
+                <button
+                  type="button"
+                  onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    dragFrom.current = { id: card.id, x: event.clientX, y: event.clientY };
+                    dragged.current = false;
+                  }}
+                  onPointerMove={(event) => {
+                    const start = dragFrom.current;
+                    if (!start || start.id !== card.id || dragged.current) return;
+                    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8) return;
+                    dragged.current = true;
+                    onDragStart(card, event.clientX, event.clientY);
+                  }}
+                  onPointerUp={() => {
+                    dragFrom.current = null;
+                  }}
+                  onPointerCancel={() => {
+                    dragFrom.current = null;
+                  }}
+                  onClick={() => {
+                    if (dragged.current) {
+                      dragged.current = false;
+                      return;
+                    }
+                    onOpen(card);
+                  }}
+                  className="block w-full cursor-pointer text-left"
+                  aria-label={`${card.variation.name} ${card.pet.name}`}
+                >
+                  <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} still={!focused} focus value />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Open card details"
+                  title="Card details"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onOpen(card);
+                  }}
+                  className="pet-collectible-action is-search"
+                >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <circle cx="6.6" cy="6.6" r="3.7" />
+                    <path d="M9.5 9.5 13.2 13.2" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <PetReelButton className="pet-collectible-action is-play" onClick={() => onReel(card)} />
+                <button
+                  type="button"
+                  aria-label="Sell pet"
+                  title="Sell pet"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onSell(card);
+                  }}
+                  className="pet-collectible-action is-sell"
+                >
+                  <span aria-hidden="true">$</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Trade"
+                  title="Trade"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onTrade(card);
+                  }}
+                  className="pet-collectible-action is-trade"
+                >
+                  <PetTradeHandIcon />
+                </button>
+                {dropTarget && dragCard && (
+                  <div className="pet-drop-preview" aria-hidden="true">
+                    <CollectionArt pet={dragCard.pet} variation={dragCard.variation} copies={1} points={dragCard.points} still />
+                  </div>
+                )}
+              </div>
+            );
+          })}
     </div>
   );
 }
@@ -379,7 +656,13 @@ function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-export default function PetsPage() {
+export default function PetsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const query = petsQuery(use(searchParams));
+  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const [economy, setEconomy] = useState<PetEconomyState | null>(null);
   const [me, setMe] = useState("");
@@ -395,13 +678,15 @@ export default function PetsPage() {
   const [finishOpen, setFinishOpen] = useState(false);
   const [rebirthWarn, setRebirthWarn] = useState(false);
   const [rehatchWarn, setRehatchWarn] = useState(false);
-  const [mergeAsk, setMergeAsk] = useState<{ kind: "secret"; petNo: number } | { kind: "op" } | { kind: "row"; variation: number } | { kind: "king" } | null>(null);
-  const [sellAsk, setSellAsk] = useState<{ petNo: number; variation: number } | null>(null);
+  const [mergeAsk, setMergeAsk] = useState<MergeAsk | null>(null);
+  const [deckOrder, setDeckOrder] = useState<string[]>([]);
+  const [dragCard, setDragCard] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [sellAsk, setSellAsk] = useState<{ petNo?: number; variation?: number } | null>(null);
   const [tradeAsk, setTradeAsk] = useState<{ petNo?: number; variation?: number } | null>(null);
   const [messageTo, setMessageTo] = useState("");
-  const [petsTab, setPetsTab] = useState<PetsTab>("raising");
-  const [tradeSide, setTradeSide] = useState<TradeSide>("sent");
-  const petsTabReady = useRef(false);
+  const [petsTab, setPetsTab] = useState<PetsTab>(query.tab);
+  const [tradeSide, setTradeSide] = useState<TradeSide>(query.side);
   const [detail, setDetail] = useState<PetDetailView | null>(null);
   const [reel, setReel] = useState<{ petNo: number; variation: number } | null>(null);
   const [egg, setEgg] = useState<{ variation: string; petNo: number; data: unknown } | null>(null);
@@ -425,17 +710,12 @@ export default function PetsPage() {
     applyState(data);
   }
 
-  useLayoutEffect(() => {
-    const search = window.location.search;
-    setPetsTab(petsTabFromSearch(search));
-    setTradeSide(tradeSideFromSearch(search));
-    petsTabReady.current = true;
-  }, []);
-
   useEffect(() => {
-    if (!petsTabReady.current) return;
-    writePetsTab(petsTab, tradeSide);
-  }, [petsTab, tradeSide]);
+    const href = petsHref(petsTab, tradeSide);
+    if (`${window.location.pathname}${window.location.search}` !== href) {
+      router.replace(href, { scroll: false });
+    }
+  }, [petsTab, tradeSide, router]);
 
   useEffect(() => {
     if (petsTab !== "collections") return;
@@ -443,6 +723,49 @@ export default function PetsPage() {
     stage.fetchPriority = "high";
     stage.src = petStageSrc(11);
   }, [petsTab]);
+
+  useEffect(() => {
+    if (!economy) return;
+    setDeckOrder((current) => {
+      const stored = current.length > 0 ? current : readDeckOrder(me);
+      const next = sortDeckOnce(me, reconcileDeckOrder(stored, economy.collection));
+      writeDeckOrder(me, next);
+      return next;
+    });
+  }, [economy, me]);
+
+  useEffect(() => {
+    if (!dragCard) return;
+    const dragId = dragCard.id;
+    const move = (event: globalThis.PointerEvent) => {
+      setDragCard((current) => (current ? { ...current, x: event.clientX, y: event.clientY } : current));
+      const node = document.elementFromPoint(event.clientX, event.clientY);
+      const deckCard = node instanceof Element ? node.closest("[data-deck-card]") : null;
+      const targetId = deckCard?.getAttribute("data-deck-card") ?? null;
+      setDropTargetId(targetId && targetId !== dragId ? targetId : null);
+    };
+    const drop = (event: globalThis.PointerEvent) => {
+      const node = document.elementFromPoint(event.clientX, event.clientY);
+      const deckCard = node instanceof Element ? node.closest("[data-deck-card]") : null;
+      const deck = node instanceof Element ? node.closest(".pet-fan-deck") : null;
+      if (deckCard || deck) {
+        const targetId = deckCard?.getAttribute("data-deck-card") ?? null;
+        setDeckOrder((current) => {
+          const next = moveDeckCard(current, dragId, targetId);
+          writeDeckOrder(me, next);
+          return next;
+        });
+      }
+      setDragCard(null);
+      setDropTargetId(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", drop);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", drop);
+    };
+  }, [dragCard?.id, me]);
 
   useEffect(() => {
     let alive = true;
@@ -749,9 +1072,10 @@ export default function PetsPage() {
   const rehatchPrice = specialRaise ? null : petRehatchPriceCents(economy?.rehatch_count ?? 0);
   const rehatchLeft = Math.max(0, 3 - (economy?.rehatch_count ?? 0));
   const raisingNow = Boolean(raise);
-  const collectionRows = economy?.collection ?? [];
-  const canMergeOp = ownsOpRecipe(collectionRows);
-  const canMergeKing = ownsKingRecipe(collectionRows);
+  const deckCards = deckOrder
+    .map((id) => deckCardFromId(id, owned))
+    .filter((card): card is CollectionDeckCard => Boolean(card));
+  const mergeOptions = availableMerges(owned);
   const sentTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() === me.toLowerCase());
   const receivedTrades = (economy?.trades ?? []).filter((trade) => trade.sender.toLowerCase() !== me.toLowerCase());
   const visibleTrades = tradeSide === "sent" ? sentTrades : receivedTrades;
@@ -764,7 +1088,7 @@ export default function PetsPage() {
           ? `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya into King David. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts King David as a Hatchling.`
           : `Merge one of every Abygail, Skye, Elysha, Timmy, and Darleya. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(PET_KING_NO, PET_MERGE_VARIATION))} and starts a new pet as a Hatchling.`
         : mergeAsk.kind === "row"
-          ? `Merge one of every ${["Nature", "Aqua", "Violet", "Inferno", "Volt"][mergeAsk.variation - 1] ?? "variation"} pet into ${mergeResultName(owned.get(`${rowPetNo(mergeAsk.variation)}-${PET_MERGE_VARIATION}`)?.copies ?? 0, MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet")}. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(rowPetNo(mergeAsk.variation), PET_MERGE_VARIATION))} and starts ${mergeResultName(owned.get(`${rowPetNo(mergeAsk.variation)}-${PET_MERGE_VARIATION}`)?.copies ?? 0, MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet")} as a Hatchling.`
+          ? `Merge one of every ${["Nature", "Aqua", "Shadow", "Inferno", "Volt"][mergeAsk.variation - 1] ?? "variation"} pet into ${mergeResultName(owned.get(`${rowPetNo(mergeAsk.variation)}-${PET_MERGE_VARIATION}`)?.copies ?? 0, MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet")}. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(rowPetNo(mergeAsk.variation), PET_MERGE_VARIATION))} and starts ${mergeResultName(owned.get(`${rowPetNo(mergeAsk.variation)}-${PET_MERGE_VARIATION}`)?.copies ?? 0, MERGE_PETS[mergeAsk.variation - 1]?.name ?? "the new pet")} as a Hatchling.`
           : `Merge one of every ${PETS[mergeAsk.petNo - 1]?.name ?? "pet"} variation into the Secret pet. Extra copies stay in collections. This merge costs ${formatMoney(petMergeCostCents(mergeAsk.petNo, PET_SECRET_VARIATION))} and starts the Secret pet as a Hatchling.`;
 
   return (
@@ -787,18 +1111,7 @@ export default function PetsPage() {
         </div>
         <div className="h-1 bg-brand" />
         <div className="flex items-stretch gap-1 p-1.5">
-          <button
-            type="button"
-            disabled={!me}
-            title="Trade pets"
-            aria-label="Trade pets"
-            onClick={() => setTradeAsk({})}
-            className="flex shrink-0 cursor-pointer items-center justify-center rounded-lg px-3 py-2 text-gray-700 hover:bg-gray-100 disabled:cursor-default disabled:opacity-60"
-          >
-            <PetTradeHandIcon className="h-4 w-4" />
-          </button>
-          <div className="w-px shrink-0 self-stretch bg-gray-200" aria-hidden="true" />
-          <div role="tablist" aria-label="Pets" className="grid min-w-0 flex-1 grid-cols-3 gap-1">
+          <div role="tablist" aria-label="Pets" className="grid min-w-0 flex-1 grid-cols-4 gap-1">
             {PETS_TABS.map((tab) => {
               const selected = petsTab === tab.id;
               return (
@@ -1082,269 +1395,142 @@ export default function PetsPage() {
           <h2 className="text-sm font-black text-gray-900">Collections</h2>
           <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">{collected} collected</span>
         </div>
-        <div className="space-y-4 p-4">
-          {PETS.map((pet, petIndex) => {
-            const petNo = petIndex + 1;
-            const complete = pet.variations.every((_, variationIndex) => (owned.get(`${petNo}-${variationIndex + 1}`)?.copies ?? 0) > 0);
-            const already = claimed.has(petNo);
-            const bonus = petCollectionBonusCents(petNo);
-            const secret = secretVariationFor(pet);
-            const secretRow = owned.get(`${petNo}-${PET_SECRET_VARIATION}`);
-            const canMergeSecret = ownsSecretRecipe(collectionRows, petNo);
-            const cards = [...pet.variations, secret];
+        <div className="space-y-4 p-3 sm:p-4">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!me}
+              onClick={() => setSellAsk({})}
+              className="cursor-pointer rounded-lg bg-brand px-3 py-1.5 text-[11px] font-black text-gray-900 shadow-xs hover:bg-brand-hover disabled:cursor-default disabled:opacity-60"
+            >
+              Sell pets
+            </button>
+            <button
+              type="button"
+              disabled={!me}
+              onClick={() => setTradeAsk({})}
+              className="cursor-pointer rounded-lg bg-brand px-3 py-1.5 text-[11px] font-black text-gray-900 shadow-xs hover:bg-brand-hover disabled:cursor-default disabled:opacity-60"
+            >
+              Trade pets
+            </button>
+          </div>
+          <CollectionDeck
+            cards={deckCards}
+            onOpen={(card) => setDetail({
+              petNo: card.petNo,
+              variation: card.variationNo,
+              age: 11,
+              copies: card.copies,
+              points: card.points,
+              collection: true,
+            })}
+            onReel={(card) => setReel({ petNo: card.petNo, variation: card.variationNo })}
+            onSell={(card) => setSellAsk({ petNo: card.petNo, variation: card.variationNo })}
+            onTrade={(card) => setTradeAsk({ petNo: card.petNo, variation: card.variationNo })}
+            onDragStart={(card, x, y) => setDragCard({ id: card.id, x, y })}
+            draggingId={dragCard?.id ?? null}
+            dropTargetId={dropTargetId}
+            dragCard={dragCard ? deckCardFromId(dragCard.id, owned) : null}
+          />
+          {dragCard && (() => {
+            const card = deckCardFromId(dragCard.id, owned);
+            if (!card) return null;
             return (
-              <div key={pet.id} className="pet-collection-row border-t border-gray-200 pt-4">
-                <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                  {cards.map((variation, variationIndex) => {
-                    const variationNo = variationIndex < pet.variations.length ? variationIndex + 1 : PET_SECRET_VARIATION;
-                    const row = variationNo === PET_SECRET_VARIATION ? secretRow : owned.get(`${petNo}-${variationNo}`);
-                    const copies = row?.copies ?? 0;
-                    return (
-                      <div key={variation.id} data-card-menu="" className="relative overflow-visible rounded-lg border border-gray-200 bg-white shadow-xs select-none [-webkit-touch-callout:none]">
+              <div className="pet-drag-card" style={{ left: dragCard.x, top: dragCard.y }}>
+                <CollectionArt pet={card.pet} variation={card.variation} copies={1} points={card.points} still focus />
+              </div>
+            );
+          })()}
+        </div>
+      </section>
+      )}
+
+      {petsTab === "bonus" && (
+      <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3">
+          <h2 className="text-sm font-black text-gray-900">Bonus</h2>
+        </div>
+        <div className="space-y-4 p-3 sm:p-4">
+          <div>
+            <h3 className="mb-2 text-xs font-black text-gray-900">AVAILABLE MERGES</h3>
+            {mergeOptions.length < 1 ? (
+              <p className="text-[11px] font-bold text-gray-500">No merges available.</p>
+            ) : (
+              <div className="space-y-3">
+                {mergeOptions.map((ask) => {
+                  const cards = mergeRecipeCards(ask);
+                  const result = mergeResultCard(ask);
+                  const resultLook = petLook(result.petNo, result.variationNo);
+                  const resultRow = owned.get(`${result.petNo}-${result.variationNo}`);
+                  const key = ask.kind === "secret" ? `secret-${ask.petNo}` : ask.kind === "row" ? `row-${ask.variation}` : ask.kind;
+                  return (
+                    <div key={key} className="rounded-lg border border-gray-200 p-2">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-black text-gray-900">{mergeRecipeTitle(ask)}</p>
                         <button
                           type="button"
-                          disabled={copies < 1}
-                          onClick={() => {
-                            if (copies < 1) return;
-                            setDetail({
-                              petNo,
-                              variation: variationNo,
-                              age: 11,
-                              copies,
-                              points: row?.points ?? 0,
-                              collection: true,
-                            });
-                          }}
-                          className={`block w-full text-left ${copies > 0 ? "cursor-pointer" : "cursor-default"}`}
+                          disabled={busy}
+                          onClick={() => setMergeAsk(ask)}
+                          className="cursor-pointer rounded-lg bg-scarlet px-3 py-1.5 text-[11px] font-black text-white shadow-xs disabled:opacity-60"
                         >
-                          <div className="overflow-hidden rounded-lg">
-                            <CollectionArt
-                              pet={pet}
-                              variation={variation}
-                              copies={copies}
-                              points={row?.points ?? 0}
-                            />
-                          </div>
+                          Pet merge
                         </button>
-                        {copies > 0 && (
-                          <div className="absolute bottom-0 left-0 z-20 h-[1.625rem] w-6">
-                            <PetReelButton onClick={() => setReel({ petNo, variation: variationNo })} />
-                          </div>
-                        )}
-                        {copies > 0 && (
-                          <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
-                            <ActionMenu
-                              dock
-                              tone={variationInk(variation.name)}
-                              cardMenu
-                              choices={[
-                                {
-                                  label: "Sell pet",
-                                  icon: <PetPawIcon className="h-3 w-3" />,
-                                  onClick: () => setSellAsk({
-                                    petNo,
-                                    variation: variationNo,
-                                  }),
-                                },
-                                {
-                                  label: "Trade",
-                                  icon: <PetTradeHandIcon className="h-3 w-3" />,
-                                  onClick: () => {
-                                    setTradeAsk({ petNo, variation: variationNo });
-                                  },
-                                },
-                              ]}
-                            />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {cards.map((recipe) => {
+                          const look = petLook(recipe.petNo, recipe.variationNo);
+                          const row = owned.get(`${recipe.petNo}-${recipe.variationNo}`);
+                          if (!look || !row) return null;
+                          return (
+                            <div key={`${recipe.petNo}-${recipe.variationNo}`} className="w-[4.75rem]">
+                              <CollectionArt pet={look.pet} variation={look.variation} copies={1} points={row.copies > 0 ? row.points / row.copies : row.points} still value={false} />
+                            </div>
+                          );
+                        })}
+                        <span className="text-sm font-black text-gray-500">=</span>
+                        {resultLook && (
+                          <div className="w-[4.75rem]">
+                            <CollectionArt pet={resultLook.pet} variation={resultLook.variation} copies={1} points={resultRow && resultRow.copies > 0 ? resultRow.points / resultRow.copies : 0} still value={false} />
                           </div>
                         )}
                       </div>
-                    );
-                  })}
-                </div>
-                {(complete || already || canMergeSecret) && (
-                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                    {complete && !already ? (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void claimCollection(petNo)}
-                        className="cursor-pointer rounded-lg bg-money px-4 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
-                      >
-                        Claim {formatMoney(bonus)}
-                      </button>
-                    ) : already ? (
-                      <p className="text-center text-[11px] font-bold text-gray-400">Claimed</p>
-                    ) : null}
-                    {canMergeSecret && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setMergeAsk({ kind: "secret", petNo })}
-                        className="cursor-pointer rounded-lg bg-scarlet px-4 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
-                      >
-                        Pet merge
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          <div className="pet-collection-row border-t border-gray-200 pt-4">
-            <div className="mx-auto max-w-[12rem] overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs">
-              <div data-card-menu="" className="relative select-none [-webkit-touch-callout:none]">
-                <button
-                  type="button"
-                  disabled={(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) < 1}
-                  onClick={() => {
-                    const copies = owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0;
-                    if (copies < 1) return;
-                    setDetail({
-                      petNo: PET_OP_NO,
-                      variation: PET_OP_VARIATION,
-                      age: 11,
-                      copies,
-                      points: owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0,
-                      collection: true,
-                    });
-                  }}
-                  className={`block w-full text-left ${(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 ? "cursor-pointer" : "cursor-default"}`}
-                >
-                  <CollectionArt
-                    pet={OP_PET}
-                    variation={{ id: "pet-12-1", name: "Rainbow", image: "" }}
-                    copies={owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0}
-                    points={owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.points ?? 0}
-                  />
-                </button>
-                {(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 && (
-                  <div className="absolute bottom-0 left-0 z-20 h-[1.625rem] w-6">
-                    <PetReelButton onClick={() => setReel({ petNo: PET_OP_NO, variation: PET_OP_VARIATION })} />
-                  </div>
-                )}
-                {(owned.get(`${PET_OP_NO}-${PET_OP_VARIATION}`)?.copies ?? 0) > 0 && (
-                  <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
-                    <ActionMenu
-                      dock
-                      tone={variationInk("Rainbow")}
-                      cardMenu
-                      choices={[
-                        {
-                          label: "Sell pet",
-                          icon: <PetPawIcon className="h-3 w-3" />,
-                          onClick: () => setSellAsk({ petNo: PET_OP_NO, variation: PET_OP_VARIATION }),
-                        },
-                        {
-                          label: "Trade",
-                          icon: <PetTradeHandIcon className="h-3 w-3" />,
-                          onClick: () => setTradeAsk({ petNo: PET_OP_NO, variation: PET_OP_VARIATION }),
-                        },
-                      ]}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-            {canMergeOp && (
-              <div className="mt-3 flex justify-center">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setMergeAsk({ kind: "op" })}
-                  className="cursor-pointer rounded-lg bg-scarlet px-4 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
-                >
-                  Pet merge
-                </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
-          <div className="pet-collection-row border-t border-gray-200 pt-4">
-            <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              {MERGE_PETS.map((pet) => {
-                const petNo = petNumber(pet.id);
-                const variation = pet.variations[0];
-                const row = owned.get(`${petNo}-${PET_MERGE_VARIATION}`);
-                const copies = row?.copies ?? 0;
-                const rowVariation = petNo < PET_KING_NO ? petNo - 12 : 0;
-                const canMergeRow = rowVariation > 0 && ownsRowRecipe(collectionRows, rowVariation);
-                return (
-                  <div key={pet.id} className="min-w-0">
-                    <div data-card-menu="" className="relative overflow-visible rounded-lg border border-gray-200 bg-white shadow-xs select-none [-webkit-touch-callout:none]">
-                      <button
-                        type="button"
-                        disabled={copies < 1}
-                        onClick={() => {
-                          if (copies < 1) return;
-                          setDetail({
-                            petNo,
-                            variation: PET_MERGE_VARIATION,
-                            age: 11,
-                            copies,
-                            points: row?.points ?? 0,
-                            collection: true,
-                          });
-                        }}
-                        className={`block w-full text-left ${copies > 0 ? "cursor-pointer" : "cursor-default"}`}
-                      >
-                        <CollectionArt
-                          pet={pet}
-                          variation={variation}
-                          copies={copies}
-                          points={row?.points ?? 0}
-                        />
-                      </button>
-                      {copies > 0 && (
-                        <div className="absolute bottom-0 left-0 z-20 h-[1.625rem] w-6">
-                          <PetReelButton onClick={() => setReel({ petNo, variation: PET_MERGE_VARIATION })} />
-                        </div>
-                      )}
-                      {copies > 0 && (
-                        <div className={`absolute right-0.5 top-0 z-20 flex items-center ${COLLECTION_BAR_HEIGHT}`}>
-                          <ActionMenu
-                            dock
-                            tone={variationInk(variation.name)}
-                            cardMenu
-                            choices={[
-                              {
-                                label: "Sell pet",
-                                icon: <PetPawIcon className="h-3 w-3" />,
-                                onClick: () => setSellAsk({ petNo, variation: PET_MERGE_VARIATION }),
-                              },
-                              {
-                                label: "Trade",
-                                icon: <PetTradeHandIcon className="h-3 w-3" />,
-                                onClick: () => setTradeAsk({ petNo, variation: PET_MERGE_VARIATION }),
-                              },
-                            ]}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    {canMergeRow && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setMergeAsk({ kind: "row", variation: rowVariation })}
-                        className="mt-2 w-full cursor-pointer rounded-lg bg-scarlet px-2 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
-                      >
-                        Pet merge
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            {canMergeKing && (
-              <div className="mt-3 flex justify-center">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setMergeAsk({ kind: "king" })}
-                  className="cursor-pointer rounded-lg bg-scarlet px-4 py-2 text-center text-xs font-black text-white shadow-xs disabled:opacity-60"
-                >
-                  Pet merge
-                </button>
+          <div>
+            <h3 className="mb-2 text-xs font-black text-gray-900">Claim bonuses</h3>
+            {PETS.some((_, petIndex) => {
+              const petNo = petIndex + 1;
+              const complete = PETS[petIndex]?.variations.every((_, variationIndex) => (owned.get(`${petNo}-${variationIndex + 1}`)?.copies ?? 0) > 0);
+              return Boolean(complete);
+            }) ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {PETS.map((pet, petIndex) => {
+                  const petNo = petIndex + 1;
+                  const complete = pet.variations.every((_, variationIndex) => (owned.get(`${petNo}-${variationIndex + 1}`)?.copies ?? 0) > 0);
+                  const already = claimed.has(petNo);
+                  if (!complete) return null;
+                  if (already) {
+                    return <p key={pet.id} className="text-[11px] font-bold text-gray-400">{pet.name} claimed</p>;
+                  }
+                  return (
+                    <button
+                      key={pet.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void claimCollection(petNo)}
+                      className="cursor-pointer rounded-lg bg-money px-3 py-1.5 text-center text-[11px] font-black text-white shadow-xs disabled:opacity-60"
+                    >
+                      Claim {pet.name} {formatMoney(petCollectionBonusCents(petNo))}
+                    </button>
+                  );
+                })}
               </div>
+            ) : (
+              <p className="text-[11px] font-bold text-gray-500">No claim bonuses available.</p>
             )}
           </div>
         </div>

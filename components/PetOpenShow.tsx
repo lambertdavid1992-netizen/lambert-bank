@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { PetTradeFace } from "@/components/PetCollectionArt";
 import { armSounds, playEffect } from "@/lib/sfx";
 import { petLook, type PetTradeItem } from "@/lib/pets";
+import { holdPetPagePlay } from "@/lib/petPlayHold";
 
 const SPARKS = ["#fde68a", "#fbbf24", "#86efac", "#7dd3fc", "#ffffff", "#fb7185"];
 
@@ -18,6 +19,8 @@ export function PetOpenShow({ items, onDone }: { items: PetTradeItem[]; onDone: 
   const shown = current ? petLook(current.pet_no, current.variation) : null;
   const pet = shown?.pet ?? null;
   const look = shown?.variation ?? null;
+
+  useEffect(() => holdPetPagePlay(), []);
 
   useEffect(() => {
     if (!current) return;

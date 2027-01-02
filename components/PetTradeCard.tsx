@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import Handle, { atName } from "@/components/AdminBadge";
 import { PetCardTitle, petCopyLabel } from "@/components/PetCollectionArt";
+import { PetSceneAge } from "@/components/PetAgeLabel";
 import { PetAura } from "@/components/PetAura";
 import { preloadPetLevelFilm } from "@/components/PetLevelFilm";
-import { petLook, petNameOnlyLabel, petRaiseCostCents, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
+import { petLook, petNameOnlyLabel, petRaiseCostCents, petVariationLabel, normalizePetTrade, petTradeItems, type PetTradeState } from "@/lib/pets";
 import { formatMoney, formatRetail } from "@/lib/money";
 import { PetOpenShow } from "@/components/PetOpenShow";
 import { PetDetailDialog, type PetDetailView } from "@/components/PetDetailDialog";
@@ -24,7 +25,8 @@ function PetTradeOfferArt({ petNo, variation }: { petNo: number; variation: numb
   }, [variationName, petNo]);
   return (
     <div className="relative isolate aspect-square overflow-hidden bg-black">
-      <PetAura variation={look?.variation.name ?? "Nature"} age={11} compact petNo={petNo} />
+      <PetAura variation={look?.variation.name ?? "Nature"} age={11} compact petNo={petNo} idleSound={false} />
+      <PetSceneAge age={11} />
     </div>
   );
 }
@@ -112,7 +114,7 @@ export function PetTradeCard({
         {items.map((item) => {
           const look = petLook(item.pet_no, item.variation);
           const petName = petNameOnlyLabel(item.pet_name || look?.pet.name || fallbackName);
-          const variationName = item.variation_name || look?.variation.name || "";
+          const variationName = petVariationLabel(item.variation_name || look?.variation.name || "");
           return (
             <div key={`${item.pet_no}-${item.variation}`} className="text-center">
               {variationName ? <PetCardTitle name={petName} variation={variationName} /> : <p className="px-1.5 pt-1 text-xs font-black leading-none text-gray-900">{petName}</p>}

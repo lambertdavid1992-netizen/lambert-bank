@@ -1,5 +1,5 @@
 import { petMediaUrl } from "@/lib/petFilm";
-import { petArtRoot } from "@/lib/pets";
+import { isKingPet, isOpPet, isRowPet, isSecretPet, petArtRoot } from "@/lib/pets";
 
 const AURA_FILES: Record<string, string> = {
   Nature: "nature",
@@ -49,4 +49,37 @@ export function petCollectionStillSrc(variation: string, petNo = 1) {
 export function petCollectionIdleSrc(variation: string, petNo = 1) {
   const folder = PET_FOLDERS[variation] ?? "nature";
   return petMediaUrl(`${collectionRoot(petNo)}/idles/${folder}.webm`);
+}
+
+const CARD_FRAMES: Record<string, string> = {
+  Nature: "nature",
+  Aqua: "aqua",
+  Shadow: "shadow",
+  Violet: "shadow",
+  Inferno: "inferno",
+  Volt: "volt",
+  Secret: "secret",
+  Rainbow: "op",
+  King: "king",
+};
+
+const MYSTERY_FRAMES: Record<string, string> = {
+  Nature: "mystery-nature",
+  Aqua: "mystery-aqua",
+  Shadow: "mystery-shadow",
+  Violet: "mystery-shadow",
+  Inferno: "mystery-inferno",
+  Volt: "mystery-volt",
+};
+
+export function petCollectionCardFrameKey(petNo: number, variationNo: number, variation: string) {
+  if (isKingPet(petNo, variationNo) || variation === "King") return "king";
+  if (isOpPet(petNo, variationNo) || variation === "Rainbow") return "op";
+  if (isSecretPet(petNo, variationNo) || variation === "Secret") return "secret";
+  if (isRowPet(petNo, variationNo)) return MYSTERY_FRAMES[variation] ?? "mystery-nature";
+  return CARD_FRAMES[variation] ?? "nature";
+}
+
+export function petCollectionCardFrame(petNo: number, variationNo: number, variation: string) {
+  return petMediaUrl(`/pets/collections/cards/${petCollectionCardFrameKey(petNo, variationNo, variation)}.webp?v=20270102`);
 }

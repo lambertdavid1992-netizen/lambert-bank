@@ -1,10 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { PetAgeCircle } from "@/components/PetAgeLabel";
+import { useEffect, useRef } from "react";
 import { VariationBar } from "@/components/PetCollectionArt";
 import { petLevelProgress, petStageFootBetween, petStageFootTop } from "@/lib/petStageFit";
-import { petAgeName } from "@/lib/pets";
 
 export function CareXpBar({ count, total, className = "", muted = false }: { count: number; total: number; className?: string; muted?: boolean }) {
   const width = total > 0 ? Math.max(0, Math.min(100, (count / total) * 100)) : 0;
@@ -58,26 +56,10 @@ export function PetRaiseXp({
   );
 }
 
-export function PetRaiseBar({ name, variation, age, inset = false }: { name: string; variation: string; age: number; inset?: boolean }) {
-  const [shown, setShown] = useState(age);
-  const [motion, setMotion] = useState(false);
-  if (shown !== age) {
-    setShown(age);
-    setMotion(true);
-  }
-  useEffect(() => {
-    if (!motion) return;
-    const id = window.setTimeout(() => setMotion(false), 1400);
-    return () => window.clearTimeout(id);
-  }, [motion, age]);
+export function PetRaiseBar({ name, variation, inset = false }: { name: string; variation: string; age?: number; inset?: boolean }) {
   return (
     <VariationBar variation={variation} inset={inset}>
-      <span className={`flex shrink-0 items-center gap-1${motion ? " pet-age-name" : ""}`}>
-        <PetAgeCircle age={age} />
-        <span>{petAgeName(age)}</span>
-      </span>
-      <span className="shrink-0">-</span>
-      <span className="truncate leading-tight">{name}</span>
+      <span className="truncate leading-tight">{variation} {name}</span>
     </VariationBar>
   );
 }

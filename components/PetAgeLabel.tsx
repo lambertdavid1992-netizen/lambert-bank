@@ -52,6 +52,15 @@ export function PetAgeCircle({ age }: { age: number }) {
   );
 }
 
+export function PetSceneAge({ age, named = false }: { age: number; named?: boolean }) {
+  return (
+    <span className="pointer-events-none absolute left-1.5 top-1.5 z-10 inline-flex items-center gap-1 rounded bg-black/70 px-1 py-0.5 text-[10px] font-black leading-none text-white">
+      <PetAgeCircle age={age} />
+      {named ? <span>{petAgeName(age)}</span> : null}
+    </span>
+  );
+}
+
 export function PetAgeLabel({ age, ink = false }: { age: number; ink?: boolean }) {
   const stage = Math.max(0, Math.min(11, Math.floor(age)));
   return (

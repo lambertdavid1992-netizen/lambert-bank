@@ -8,6 +8,7 @@ import { formatRetail } from "@/lib/money";
 import { formatCarePoints, normalizePetEconomy, petRaiseCostCents, petVariationTotal } from "@/lib/pets";
 import { finishPetSalePayout, holdPetSalePayout } from "@/lib/moneySounds";
 import { utcStamp } from "@/lib/utc";
+import { holdPetPagePlay } from "@/lib/petPlayHold";
 
 function stamp() {
   return utcStamp();
@@ -32,14 +33,18 @@ export function PetSellDialog({
   const [step, setStep] = useState<"pets" | "confirm">("pets");
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => holdPetPagePlay(), []);
+
   useEffect(() => {
     let alive = true;
     (async () => {
       const { data, error } = await supabase.rpc("deez_pet_state");
       if (!alive || error) return;
       const state = normalizePetEconomy(data);
+      const onlyOne = Boolean(petNo && variation);
       const rows = state.collection
         .filter((row) => row.copies > 0)
+        .filter((row) => !onlyOne || (row.pet_no === petNo && row.variation === variation))
         .map((row) => ({ petNo: row.pet_no, variation: row.variation, copies: row.copies, points: row.points }))
         .sort((a, b) => a.petNo - b.petNo || a.variation - b.variation);
       setOwned(rows);
@@ -50,6 +55,7 @@ export function PetSellDialog({
     };
   }, [supabase, petNo, variation]);
 
+  const onlyOne = Boolean(petNo && variation);
   const selected = owned
     .map((row) => ({ ...row, take: Math.min(row.copies, Math.max(0, qty[`${row.petNo}-${row.variation}`] || 0)) }))
     .filter((row) => row.take > 0);
@@ -82,10 +88,10 @@ export function PetSellDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-2xl">
+    <div className="fixed inset-0 z-[100001] flex flex-col overflow-hidden overscroll-none bg-white text-left">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-white text-left">
         <div className="flex items-center justify-between bg-black p-4 font-bold text-white">
-          <h3 className="text-base font-bold text-white">{step === "pets" ? "Sell pet" : "Confirm sale"}</h3>
+          <h3 className="text-base font-bold text-white">{step === "pets" ? (onlyOne ? "Sell pet" : "Sell pets") : "Confirm sale"}</h3>
           <button type="button" onClick={onClose} className="cursor-pointer text-lg leading-none text-gray-400 hover:text-white">
             ✕
           </button>
@@ -95,7 +101,7 @@ export function PetSellDialog({
           {step === "pets" ? (
             <>
               <p className="text-xs font-medium leading-relaxed text-gray-700">
-                Choose the pets and how many to sell. {selectedCount} selected.
+                {onlyOne ? "Choose how many to sell." : "Choose the pets and how many to sell."} {selectedCount} selected.
               </p>
               <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
                 {owned.map((row) => {
